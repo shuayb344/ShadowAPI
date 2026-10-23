@@ -1,0 +1,176 @@
+# ShadowAPI — Roadmap
+
+> Phases are ordered, not dated. No scheduling estimates are given. Planned work is not
+> completed work; see `PROJECT_STATUS.md` for verified progress.
+
+## Phase 0 — Discovery and architecture
+
+**Outcome:** An architecture review that confirms requirements and the stack, and records
+decisions.
+
+Tasks:
+
+- Confirm requirements in `PRODUCT_BRIEF.md`.
+- Validate or revise proposed technology choices.
+- Design the same-origin proxy authentication boundary (ADR-004).
+- Define data relationships, deletion semantics (ADR-014), resource limits (ADR-013), and URL
+  routing.
+- Record architecture decisions in `DECISIONS.md`.
+- Define local development and test strategy (monorepo layout, Docker Compose, separate test
+  database).
+
+**Exit criteria**
+
+- [ ] All `[NEEDS VALIDATION]` items in `PRODUCT_BRIEF.md` are resolved or explicitly
+      accepted as open with an owner.
+- [ ] `DECISIONS.md` contains no unlabeled assumptions presented as accepted decisions.
+- [ ] Authentication boundary and mock URL convention are documented and reviewed.
+- [ ] Data model (entities, keys, uniqueness, deletion behavior) is documented and reviewed.
+- [ ] Proposed resource limits and deletion semantics are recorded as proposals, not accepted
+      requirements.
+
+## Phase 1 — Foundation
+
+**Outcome:** A repository skeleton with conventions, connectivity, and guardrails.
+
+Tasks:
+
+- Establish repository conventions and environment configuration.
+- Set up the npm-workspace monorepo (`apps/web`, `apps/api`).
+- Establish database connectivity and migrations (pooled runtime connection; migrations via
+  Drizzle Kit), including Docker Compose for local PostgreSQL and a separate test database.
+- Establish validation, error handling, and test infrastructure.
+- Add CI.
+
+**Exit criteria**
+
+- [ ] Frontend and backend build successfully in CI.
+- [ ] Linting/formatting and type checking run in CI and pass.
+- [ ] A migration runs against a local or disposable database.
+- [ ] A separate test database is available for integration tests.
+- [ ] Health check endpoint responds.
+- [ ] Test infrastructure runs at least one real test unit and it is observed to pass.
+
+## Phase 2 — Authentication and projects
+
+**Outcome:** Users can register, sign in (including Google), and manage projects with enforced
+ownership isolation.
+
+Tasks:
+
+- Implement registration and sign-in.
+- Integrate Google sign-in.
+- Implement the same-origin proxy boundary and validate Better Auth with a small integration test.
+- Implement authorization and ownership checks.
+- Implement project management (create/list/view/rename/delete).
+- Test ownership isolation.
+
+**Exit criteria**
+
+- [ ] Unauthenticated management requests are rejected.
+- [ ] A user cannot read or modify another user's resources (test observed).
+- [ ] Public mock requests do not require ShadowAPI authentication.
+- [ ] Email/password and Google sign-in flows are verified end to end.
+- [ ] Better Auth is verified behind the same-origin proxy (session cookie and Google callback).
+- [ ] Project deletion behavior for related records is implemented and tested.
+
+## Phase 3 — Endpoints and scenarios
+
+**Outcome:** A user can create a project, define endpoints and scenarios, and receive
+configured mock responses over stable URLs.
+
+Tasks:
+
+- Implement endpoint management (create/view/edit/duplicate/enable/disable/delete).
+- Implement scenario management and the default `success` scenario.
+- Validate response configuration (status, JSON, headers, delay).
+- Implement stable mock routing.
+- Test status codes, JSON, headers, delays, and failure cases.
+
+**Exit criteria**
+
+- [ ] New endpoints receive a valid default `success` scenario (test observed).
+- [ ] Scenario selection works through the URL query parameter.
+- [ ] Status, body, headers, and delay are applied as configured.
+- [ ] Missing scenario defaults to `success`; unknown scenario and unknown endpoint return
+      predictable errors (tests observed).
+- [ ] Disabled endpoints do not serve configured responses.
+- [ ] Method mismatch and duplicate route behavior are defined and tested.
+- [ ] Proposed server-side scenario limit (10) is enforced and tested.
+- [ ] Proposed request/response body limits (64 KiB) and max delay (5,000 ms) are enforced and
+      tested.
+- [ ] Invalid JSON and unsafe headers are rejected (tests observed).
+
+## Phase 4 — Request history and dashboard tester
+
+**Outcome:** Best-effort bounded history is recorded and visible; the built-in tester executes
+and displays mock requests.
+
+Tasks:
+
+- Implement bounded, best-effort asynchronous history recording.
+- Implement the built-in request tester.
+- Add history views and retention behavior.
+- Test history failures and response correctness.
+
+**Exit criteria**
+
+- [ ] Successful history writes contain the expected metadata (test observed).
+- [ ] History-write failure does not prevent delivery of the mock response (test observed).
+- [ ] History failures are observable through logging.
+- [ ] No unhandled promise rejection occurs on history failure.
+- [ ] Proposed history retention (7 days) and page-size limits (50 default / 100 maximum) are
+      enforced and tested.
+- [ ] Tester displays status, body, headers, total duration, configured delay, and errors.
+
+## Phase 5 — Hardening and documentation
+
+**Outcome:** Security limits reviewed, critical workflows covered, user-facing errors improved,
+and behavior documented.
+
+Tasks:
+
+- Review security limits (sizes, rates, headers).
+- Complete integration and end-to-end coverage for critical workflows.
+- Improve user-facing errors.
+- Document the API and configuration behavior.
+- Verify CI.
+
+**Exit criteria**
+
+- [ ] Oversized request bodies are rejected (test observed).
+- [ ] Rate limiting behavior is implemented and tested.
+- [ ] Invalid routes and unsupported methods return consistent errors.
+- [ ] Critical end-to-end workflows are covered by automated tests.
+- [ ] API and configuration behavior is documented.
+- [ ] CI runs formatting/linting, type checking, tests, and builds successfully.
+
+## Phase 6 — Deployment and portfolio presentation
+
+**Outcome:** A publicly accessible deployment with documented constraints and presentation
+material.
+
+Tasks:
+
+- Deploy the frontend, backend, and database.
+- Configure secrets and environment variables safely.
+- Reassess backend hosting and free-tier limits before the public launch (no keep-alive
+  infrastructure added).
+- Run production smoke tests.
+- Document known limitations and deployment constraints.
+- Prepare screenshots, a demo, and an engineering explanation.
+
+**Exit criteria**
+
+- [ ] Frontend, backend, and database are deployed.
+- [ ] Secrets are configured outside version control.
+- [ ] Backend hosting reassessed against the documented free-tier limitations.
+- [ ] Production smoke tests pass for sign-in and a mock request round trip.
+- [ ] Known limitations (cold starts, history best-effort, free-tier caps) are documented.
+- [ ] Portfolio material (screenshots, demo, explanation) is prepared.
+
+## Cross-cutting constraints
+
+- No premature microservices, Redis, message brokers, or extra databases.
+- One small feature at a time, with approval before implementation and verification after.
+- Never claim a test passes unless it was actually run and its result observed.
