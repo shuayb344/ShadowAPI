@@ -5,9 +5,9 @@ developers. ShadowAPI lets you create hosted mock HTTP endpoints, configure mult
 scenarios, simulate delays and server errors, and inspect request history through a dashboard —
 without writing custom mocking code.
 
-> **Project status:** Phase 0 (discovery and architecture). No application code, tests, or
-> deployment exist yet. See `PROJECT_STATUS.md` for verified status and `DECISIONS.md` for
-> decisions under review.
+> **Project status:** Phase 0 (discovery and architecture) in progress. The initial application
+> foundation is implemented and locally verified — **not deployed**. See `PROJECT_STATUS.md` for
+> verified status and `DECISIONS.md` for decisions under review.
 
 ## Overview
 
@@ -39,8 +39,8 @@ See `PRODUCT_BRIEF.md` for the full requirement set and the deferred-feature lis
 - **Same-origin proxy boundary.** The browser talks only to the Next.js frontend, which proxies
   authentication and management API requests to Express; public mock requests may call the
   Express backend's public hostname directly. This keeps session cookies first-party.
-- **Repository layout.** A simple npm-workspace monorepo: `apps/web` (Next.js) and `apps/api`
-  (Express).
+- **Repository layout (implemented).** A simple npm-workspace monorepo: `apps/web` (Next.js) and
+  `apps/api` (Express).
 - **PostgreSQL** is the source of truth for users, projects, endpoints, scenarios, and history,
   accessed through a pooled runtime connection with migrations managed by Drizzle Kit.
 
@@ -58,43 +58,82 @@ origins still require architecture review and implementation validation (see `DE
 An omitted scenario selects `success`; unknown scenarios and endpoints return predictable
 errors; disabled endpoints do not serve configured responses.
 
-## Proposed technology stack
+## Technology stack
 
 | Layer | Technology | Status |
 |---|---|---|
-| Frontend | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui | Proposed |
-| Backend | Node.js, Express, TypeScript | Proposed |
-| Database | PostgreSQL + Drizzle ORM | Proposed |
+| Frontend | Next.js, React, TypeScript; Tailwind CSS and shadcn/ui planned | Partially implemented — Next.js, React, TypeScript |
+| Backend | Node.js, Express 5, TypeScript | Implemented — `GET /health` |
+| Database | PostgreSQL + Drizzle ORM | Planned |
 | Authentication | Better Auth | Proposed — integration validation in progress |
-| Frontend hosting | Vercel | Proposed — free-tier limits noted in `DECISIONS.md` |
-| Backend hosting | Render | Proposed — free-tier cold starts noted in `DECISIONS.md` |
-| Database hosting | Neon | Proposed — free-tier limits noted in `DECISIONS.md` |
-| Testing | Vitest, HTTP/database integration tests, small end-to-end suite | Proposed |
-| CI | GitHub Actions | Proposed |
-| Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Proposed |
+| Frontend hosting | Vercel | Planned — free-tier limits noted in `DECISIONS.md` |
+| Backend hosting | Render | Planned — free-tier cold starts noted in `DECISIONS.md` |
+| Database hosting | Neon | Planned — free-tier limits noted in `DECISIONS.md` |
+| Testing | Vitest, HTTP/database integration tests, small end-to-end suite | Partially implemented — Vitest + one backend HTTP integration test; database and end-to-end tests planned |
+| CI | GitHub Actions | Planned — not configured |
+| Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
 Do not treat these as accepted decisions; see `DECISIONS.md` for status of each.
 
 ## Development prerequisites
 
-- Node.js and a package manager (exact versions to be pinned when tooling is set up).
+- **Node.js >= 20.9.0** (declared in the root `package.json` `engines`; verified locally on
+  Node 24).
+- npm, using workspaces (verified locally with npm 11).
 - Git.
 - PostgreSQL — local via Docker Compose (proposed) or a hosted instance (Neon proposed).
-  A separate database is used for integration tests.
-- A Google OAuth client, if Google sign-in is exercised locally.
+  A separate database is used for integration tests. Not required for the current foundation.
+- A Google OAuth client, if Google sign-in is exercised locally (not required yet).
 
 ## Development setup
 
-**Pending — not yet available.** The repository structure, package manifests, scripts, and
-environment variable names have not been created or verified. Once Phase 1 establishes them,
-this section will list the exact, tested setup commands and required environment variables.
+The monorepo layout, package manifests, lockfile, and scripts below exist and have been
+verified locally.
 
-No install, build, migration, or run commands are documented here yet because none have been
-verified.
+Install dependencies from the repository root:
+
+```bash
+npm install
+```
+
+Run the backend (Express; listens on port **3001** by default, overridable with `PORT`):
+
+```bash
+npm run dev:api
+```
+
+Run the frontend (Next.js; listens on port **3000** by default):
+
+```bash
+npm run dev:web
+```
+
+Verify the API:
+
+```bash
+curl http://localhost:3001/health
+# {"status":"ok","service":"shadowapi-api"}
+```
+
+Check and build both apps:
+
+```bash
+npm test
+npm run typecheck
+npm run build
+```
+
+Environment variables: the API reads `PORT` only (default `3001`). No other environment
+variables are required for the current foundation; additional ones will be documented as they
+are introduced.
 
 ## Testing
 
-Testing strategy is planned but **not implemented**. Planned coverage:
+**Implemented:** one backend integration test (`apps/api/src/app.test.ts`) exercises
+`GET /health` through the Express app with Supertest and passes locally (`npm test`: 1 test
+file, 1 test passed).
+
+**Planned, not yet implemented** (no database, end-to-end, or CI tests exist yet):
 
 - Authentication and authorization (including cross-user isolation).
 - Project and endpoint CRUD, duplication, enable/disable, deletion behavior.
@@ -102,9 +141,8 @@ Testing strategy is planned but **not implemented**. Planned coverage:
 - Request history metadata and failure handling.
 - Operational safety (oversized bodies, rate limits, database errors, invalid routes).
 
-Planned tooling: Vitest for unit tests, plus HTTP and database integration tests and a small
-end-to-end suite for critical workflows. Exact commands will be documented once the test setup
-exists and has been run.
+Vitest runs the backend test suite (`npm test`). Database integration tests and a small
+end-to-end suite for critical workflows are planned but not implemented.
 
 ## Deployment
 
@@ -123,8 +161,10 @@ launch. No keep-alive infrastructure or silent provider switching is planned.
 
 ## Current status and limitations
 
-- Current phase: Phase 0 (discovery and architecture), in progress.
-- No implementation, tests, or deployment exist yet.
+- Current phase: Phase 0 (discovery and architecture), in progress; the first Phase 1
+  milestone (application foundation) is implemented and locally verified.
+- **Nothing is deployed.** Hosting is not configured or verified.
+- One backend integration test exists and passes locally; no database, end-to-end, or CI tests.
 - Request history is intentionally best-effort and may lose entries.
 - Free-tier hosting may introduce cold-start latency (Render spin-down; Neon scale-to-zero);
   Vercel Hobby is restricted to non-commercial use.

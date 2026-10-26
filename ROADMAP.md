@@ -33,6 +33,12 @@ Tasks:
 
 **Outcome:** A repository skeleton with conventions, connectivity, and guardrails.
 
+> **Progress: partially implemented.** The npm-workspace monorepo, Express 5 backend with
+> `GET /health`, minimal Next.js frontend, TypeScript configuration, root scripts, and one
+> observed-passing integration test are in place (`d04dfd3`). CI, linting/formatting, database
+> connectivity/migrations, and the separate test database remain outstanding. This phase is not
+> complete.
+
 Tasks:
 
 - Establish repository conventions and environment configuration.
@@ -48,8 +54,8 @@ Tasks:
 - [ ] Linting/formatting and type checking run in CI and pass.
 - [ ] A migration runs against a local or disposable database.
 - [ ] A separate test database is available for integration tests.
-- [ ] Health check endpoint responds.
-- [ ] Test infrastructure runs at least one real test unit and it is observed to pass.
+- [x] Health check endpoint responds.
+- [x] Test infrastructure runs at least one real test unit and it is observed to pass.
 
 ## Phase 2 — Authentication and projects
 

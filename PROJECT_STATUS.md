@@ -1,8 +1,8 @@
 # ShadowAPI — Project Status
 
 > **Evidence rule.** This file records only work that has actually been done and verified.
-> Preparing documentation is not implementation testing. No application code, tests, or
-> deployments exist yet.
+> Preparing documentation is not implementation testing. The initial application foundation has
+> been implemented and locally verified; **no deployment has occurred**.
 
 ## Current phase
 
@@ -10,7 +10,10 @@
 
 Phase 0 has produced the planning documents and a point-in-time validation of proposed
 external dependencies. It is **not complete**: several decisions remain "needs validation" and
-require architecture review before implementation begins.
+require architecture review (data model, authentication boundary, remaining limits).
+
+The first Phase 1 milestone — the application foundation — has been implemented and locally
+verified (see below). Phase 1 as a whole is **not complete**.
 
 ## Verified accomplishments
 
@@ -22,15 +25,23 @@ require architecture review before implementation begins.
   (see the Validation log in `DECISIONS.md`).
 - Repository inspected: it contained **no commits and no files** before these documents were
   created.
+- Initial application foundation implemented and committed as `d04dfd3 feat: establish initial
+  application foundation`: npm-workspace monorepo (`apps/web`, `apps/api`), Express 5 +
+  TypeScript API with `GET /health`, minimal Next.js App Router frontend, shared TypeScript
+  configuration, root scripts (`dev:api`, `dev:web`, `build`, `typecheck`, `test`), and
+  `.gitignore`.
+- Locally observed verification for the foundation: `npm test` passed (1 test file, 1 test —
+  `GET /health` returns HTTP 200 with `{"status":"ok","service":"shadowapi-api"}`);
+  `npm run typecheck` and `npm run build` succeeded for both apps; `npm run dev:api` started
+  and served the health check.
 
 ## Not yet done (and not claimed)
 
-- No application code (frontend or backend).
-- No scaffolding, package manifests, or lockfiles.
-- No database schema or migrations.
-- No tests written or run — **no test result has been observed**.
-- No deployment configured or verified.
-- No CI configured.
+- No database schema, migrations, or database connectivity.
+- No Docker Compose / local PostgreSQL setup and no separate test database.
+- No CI configuration and no lint/format tooling wired up.
+- No deployment configured or verified — **nothing is deployed**.
+- No frontend tests and no end-to-end tests.
 - No verification of any Better Auth, Neon, Render, or Vercel integration in a running system.
 
 ## Unresolved questions
@@ -61,7 +72,6 @@ validated.**
 
 - Same-origin proxy for authentication/management requests; direct public hostname for public
   mock requests.
-- npm-workspace monorepo (`apps/web`, `apps/api`).
 - Pooled runtime database connection, migrations via Drizzle Kit, Docker Compose for local
   PostgreSQL, and a separate test database.
 - Initial resource limits: 10 scenarios per endpoint, 64 KiB request body, 64 KiB JSON response
@@ -80,14 +90,19 @@ validated.**
 | Scope creep into deferred features | Time lost on non-essential work | Keep deferred list in `PRODUCT_BRIEF.md`; require explicit approval |
 | Unverified assumptions treated as facts | Misleading design | This log distinguishes Accepted / Proposed / Needs validation |
 
-## Next small task
+## Next small tasks
 
-Complete Phase 0 by validating the same-origin proxy authentication boundary and Better Auth
-requirements with a small integration test (ADR-004), documenting the data model (entities, keys,
-uniqueness, deletion semantics — ADR-014), and confirming the monorepo layout (ADR-012).
+Remaining **Phase 0** discovery/validation work:
 
-**Proposed first implementation task (requires approval before starting):** the Phase 1
-"walking skeleton" — establish repository layout, environment configuration, backend health
-check, database connectivity + first migration, and one observed-passing test, then wire CI.
+- Validate the same-origin proxy authentication boundary and Better Auth requirements with a
+  small integration test (ADR-004).
+- Document the data model (entities, keys, uniqueness, deletion semantics — ADR-014).
+- Resolve the remaining `[NEEDS VALIDATION]` items (mock URL convention, header limits).
 
-Nothing in this document should be read as approval to begin implementation.
+Remaining **Phase 1** foundation work (not yet started unless noted):
+
+- Database connectivity, the first migration, and a separate test database.
+- CI configuration and lint/format tooling.
+- Environment configuration beyond the current `PORT` default.
+
+Each task requires approval before implementation begins.
