@@ -1,0 +1,19 @@
+{
+  "name": "shadowapi",
+  "version": "0.0.0",
+  "private": true,
+  "description": "API mocking and failure-simulation platform (monorepo)",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace @shadowapi/api",
+    "dev:web": "npm run dev --workspace @shadowapi/web",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}

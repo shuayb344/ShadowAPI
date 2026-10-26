@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+.next/
+out/
+build/
+
+# Next.js generated type declarations
+apps/web/next-env.d.ts
+
+# TypeScript
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Test output
+coverage/
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
