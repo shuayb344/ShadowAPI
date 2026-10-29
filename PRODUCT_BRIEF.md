@@ -86,6 +86,11 @@ An endpoint defines at least:
 - Enabled/disabled state.
 - Creation and modification timestamps.
 
+**[APPROVED] Initial routing:** match exact paths only; parameterized paths and wildcard
+patterns are out of scope. Endpoint uniqueness is scoped to project, HTTP method, and normalized
+path. Exact path normalization rules (including trailing slashes, case, and percent encoding)
+remain unresolved and must be defined before implementation (see `DECISIONS.md`, ADR-015).
+
 Support common HTTP methods appropriate for mocking: GET, POST, PUT, PATCH, DELETE.
 **[NEEDS VALIDATION]** Whether any additional methods are needed.
 
@@ -117,9 +122,13 @@ Users must not be able to execute arbitrary JavaScript as part of response gener
 
 - Every new endpoint receives a default `success` scenario.
 - The default scenario returns HTTP 200 and a simple valid JSON response.
-- Users can create, edit, duplicate, and delete scenarios.
-- Scenario names are unique within their endpoint.
+- Users can create, edit, duplicate, delete, and rename scenarios, except that the reserved
+  `success` scenario cannot be renamed or deleted. Its response configuration can be edited.
+- Scenario names are unique within their endpoint and should be lowercase and URL-safe. The
+  exact allowed characters and validation rules remain unresolved (see `DECISIONS.md`, ADR-015).
 - Each scenario defines its own response configuration.
+- Every new endpoint and its default `success` scenario are created together in one database
+  transaction.
 - **[PROPOSED] Maximum 10 scenarios per endpoint** — a proposed initial default, not a
   permanently approved value. The limit must be enforced by the server; frontend-only
   validation is insufficient.
@@ -138,8 +147,9 @@ The built-in tester must let users choose a scenario and execute a request.
 
 ### 4.6 Mock URL structure — [APPROVED] shape, [NEEDS VALIDATION] final convention
 
-Use a stable project identifier rather than relying exclusively on a user-editable project
-name. Illustrative URLs:
+Use the project's UUID primary key as its stable public routing identifier, rather than relying
+on a user-editable project name. This public identifier is not proof of authorization for
+management operations. The exact public URL format remains unresolved. Illustrative URLs:
 
 ```
 https://<mock-host>/mock/<project-id>/products?scenario=success
@@ -163,8 +173,9 @@ Expected behavior:
 - Invalid requests fail safely.
 - One user's dashboard changes cannot unexpectedly alter another caller's selected scenario.
 
-How duplicate route definitions and HTTP method mismatches are handled must be defined and
-tested.
+Exact duplicate routes after the approved path normalization must be rejected by the endpoint
+uniqueness rule. Normalization remains unresolved. HTTP method mismatch behavior must be defined
+and tested.
 
 ### 4.7 Built-in tester — [APPROVED]
 
@@ -192,8 +203,11 @@ Request history is part of the first release. Record metadata such as:
 - Configured delay.
 - Whether endpoint and scenario matching succeeded.
 
-Do not store complete request or response bodies by default. These may contain personal
-information, authorization tokens, or other secrets.
+Do not store complete request or response bodies or arbitrary query strings. These may contain
+personal information, authorization tokens, or other secrets. If a scenario is deleted, retain
+its historical request records, clear the scenario reference, and preserve the scenario name
+when needed for display. Deleting an endpoint or project deletes its associated request history
+(see `DECISIONS.md`, ADR-014 and ADR-015).
 
 **[PROPOSED] Retention and paging.** Request-history retention: **7 days**. History page size:
 **50 by default, 100 maximum**. These are proposed initial values, subject to validation, and
@@ -219,17 +233,22 @@ Tests must verify that:
 Reconsider this approach if reliability requirements or observed usage justify durable
 asynchronous processing.
 
-### 4.9 Deletion semantics — [PROPOSED]
+### 4.9 Deletion semantics — [APPROVED]
 
-- Deleting a scenario removes it from future use.
-- An endpoint must retain at least one scenario; deleting the last scenario is rejected.
+- Use hard deletion initially; do not add soft-delete flags without an approved recovery or audit
+  requirement.
+- Deleting a scenario removes it from future use. The reserved `success` scenario cannot be
+  deleted, and an endpoint must retain at least one scenario. History for a deleted non-default
+  scenario is retained with the scenario reference cleared and its name preserved when needed for
+  display.
 - Deleting an endpoint deletes its scenarios and associated history.
 - Deleting a project deletes its endpoints, scenarios, and associated history.
-- Ownership must be verified for every relevant operation.
+- Ownership must be verified on the backend for every management operation.
+- User-deletion behavior must follow the eventual authentication and data-deletion policy and
+  remains unresolved.
 
-Database deletion behavior (foreign-key cascades or explicit cleanup) must be made consistent
-with these rules. Status: proposed, to be finalized during schema design (see `DECISIONS.md`,
-ADR-014).
+The database foreign-key actions or explicit cleanup strategy must implement these semantics;
+the implementation details remain for schema design (see `DECISIONS.md`, ADR-014 and ADR-015).
 
 ## 5. Non-functional requirements — [APPROVED]
 
@@ -325,28 +344,19 @@ remain subject to architecture review and implementation validation.
 
 Do not introduce microservices for the first release. **[APPROVED]**
 
-## 8. Data model candidates
+## 8. Initial data model
 
-**[NEEDS VALIDATION]** — evaluate during database design:
+**[APPROVED]** The initial resource hierarchy is user → project → endpoint → scenario, with
+request-history records for mock requests. The approved relationships and behavior are recorded
+in `DECISIONS.md` (ADR-014 and ADR-015). Project UUIDs are both database primary keys and public
+routing identifiers; they are not authorization credentials.
 
-- User and authentication/session records.
-- Project.
-- Endpoint.
-- Scenario.
-- Request-history entry.
-
-Likely relationships:
-
-- A user owns multiple projects.
-- A project contains multiple endpoints.
-- An endpoint contains multiple scenarios.
-- Request-history entries reference the relevant project, endpoint, and scenario when those
-  records are available.
-
-Deletion semantics (proposed in §4.9), foreign keys, indexes, timestamps, uniqueness
-constraints, and history retention must be determined and made consistent during schema design,
-before creating migrations. Prefer stable internal identifiers; do not make mutable display
-names the sole identifiers for public routing.
+Authentication-related tables and whether they share PostgreSQL remain unresolved. The exact
+foreign-key actions, indexes, schema implementation, path normalization, scenario-name validation,
+request-history retention, and unapproved resource limits must be finalized before migrations.
+History references to a deleted scenario are cleared while retaining history metadata; endpoint
+and project deletion removes associated history. Do not use mutable display names as public
+routing identifiers.
 
 ## 9. Product limitations and explicitly deferred features
 

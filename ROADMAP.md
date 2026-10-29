@@ -13,7 +13,8 @@ Tasks:
 - Confirm requirements in `PRODUCT_BRIEF.md`.
 - Validate or revise proposed technology choices.
 - Design the same-origin proxy authentication boundary (ADR-004).
-- Define data relationships, deletion semantics (ADR-014), resource limits (ADR-013), and URL
+- Record the approved data relationships and initial deletion semantics (ADR-014 and ADR-015);
+  resolve remaining path/name validation rules, resource limits (ADR-013), and exact public URL
   routing.
 - Record architecture decisions in `DECISIONS.md`.
 - Define local development and test strategy (monorepo layout, Docker Compose, separate test
@@ -25,9 +26,16 @@ Tasks:
       accepted as open with an owner.
 - [ ] `DECISIONS.md` contains no unlabeled assumptions presented as accepted decisions.
 - [ ] Authentication boundary and mock URL convention are documented and reviewed.
-- [ ] Data model (entities, keys, uniqueness, deletion behavior) is documented and reviewed.
-- [ ] Proposed resource limits and deletion semantics are recorded as proposals, not accepted
-      requirements.
+- [x] Approved initial data-model direction and product-level decisions (resource hierarchy,
+      project UUID identity, endpoint/scenario rules, metadata-only history, and initial deletion
+      behavior) are documented in ADR-014 and ADR-015. This milestone does not mean the detailed
+      database schema design is complete.
+- [ ] Detailed schema-level questions are resolved or explicitly accepted as open before
+      migrations, including authentication relationships, path normalization, constraints,
+      indexes, foreign-key behavior, scenario-name character rules, history retention, and the
+      exact public URL convention.
+- [x] Approved initial deletion semantics are recorded as accepted in ADR-014 and ADR-015.
+- [ ] Proposed resource limits are explicitly labeled as proposals until validated and approved.
 
 ## Phase 1 — Foundation
 
@@ -35,16 +43,17 @@ Tasks:
 
 > **Progress: partially implemented.** The npm-workspace monorepo, Express 5 backend with
 > `GET /health`, minimal Next.js frontend, TypeScript configuration, root scripts, and one
-> observed-passing integration test are in place (`d04dfd3`). CI, linting/formatting, database
-> connectivity/migrations, and the separate test database remain outstanding. This phase is not
-> complete.
+> observed-passing integration test are in place (`d04dfd3`). Local PostgreSQL with separate
+> development and test databases is also configured (`34cd4ab`). CI, linting/formatting, application
+> database connectivity, and migrations remain outstanding. This phase is not complete.
 
 Tasks:
 
 - Establish repository conventions and environment configuration.
 - Set up the npm-workspace monorepo (`apps/web`, `apps/api`).
-- Establish database connectivity and migrations (pooled runtime connection; migrations via
-  Drizzle Kit), including Docker Compose for local PostgreSQL and a separate test database.
+- Establish application database connectivity and migrations (pooled runtime connection;
+  migrations via Drizzle Kit). Docker Compose PostgreSQL and its separate development/test
+  databases are already configured (`34cd4ab`).
 - Establish validation, error handling, and test infrastructure.
 - Add CI.
 
@@ -53,7 +62,7 @@ Tasks:
 - [ ] Frontend and backend build successfully in CI.
 - [ ] Linting/formatting and type checking run in CI and pass.
 - [ ] A migration runs against a local or disposable database.
-- [ ] A separate test database is available for integration tests.
+- [x] A separate local PostgreSQL test database is available for integration tests (`34cd4ab`).
 - [x] Health check endpoint responds.
 - [x] Test infrastructure runs at least one real test unit and it is observed to pass.
 

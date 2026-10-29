@@ -64,10 +64,10 @@ deployment (Phase 6).
   TypeScript-native typed queries. Trade-off: an ORM schema/migration layer to maintain.
 - **Consequences / open questions:** Adopt a pooled connection for application runtime after
   verifying driver compatibility (HTTP driver vs. pooled TCP), controlled migrations via Drizzle
-  Kit, Docker Compose for local PostgreSQL (subject to implementation review), and a separate
-  test database for integration tests. The exact Neon driver, pooling behavior, migration
-  connection strategy, concrete schema, keys, uniqueness, and deletion semantics require
-  validation.
+  Kit, Docker Compose for local PostgreSQL, and a separate test database for integration tests.
+  The exact Neon driver, pooling behavior, migration connection strategy, authentication storage,
+  and schema implementation remain unresolved. The approved initial data-model decisions are
+  recorded in ADR-015; they do not accept Drizzle or a particular database connection strategy.
 
 ## ADR-004 — Same-origin proxy authentication boundary with Better Auth (preferred candidate)
 
@@ -115,18 +115,19 @@ deployment (Phase 6).
 - **Consequences:** Unknown scenarios must return a predictable error. Scenario names are
   unique within an endpoint and validated.
 
-## ADR-006 — Stable internal identifiers for public mock routing
+## ADR-006 — Stable project identifiers for public mock routing
 
 - **Status:** Accepted
 - **Context:** Project and resource names are user-editable; routing on names is fragile and
   collides.
-- **Decision:** Public mock URLs use a stable, non-editable project identifier (not the display
-  name).
-- **Reasoning / trade-offs:** Renames never break URLs; identifiers can be treated as opaque.
-  Trade-off: URLs are less human-readable than slugs.
-- **Consequences / open questions:** Exact identifier format (UUID vs. short opaque id), whether
-  slugs are added as an alias, and collision-avoidance across endpoints/paths are subject to
-  review. Identifiers are opaque and not proof of authorization for management operations.
+- **Decision:** A project's UUID primary key is also its stable, non-editable public routing
+  identifier. Do not add a separate public project identifier for the initial model.
+- **Reasoning / trade-offs:** Renames never break URLs and one identifier avoids unnecessary
+  duplicated identity. The UUID is opaque, but public availability does not make it an
+  authorization credential.
+- **Consequences / open questions:** Every management operation must still authenticate and
+  enforce ownership on the backend; client-supplied IDs are lookup keys only. Exact public URL
+  format and endpoint-path collision behavior remain unresolved (see ADR-015).
 
 ## ADR-007 — Best-effort asynchronous request history without a queue
 
@@ -174,11 +175,17 @@ deployment (Phase 6).
 ## ADR-009 — Request history stores metadata only, never full bodies by default
 
 - **Status:** Accepted
-- **Context:** Request/response bodies may contain PII, tokens, or secrets.
-- **Decision:** Persist metadata only (ids, method, path, status, timing, match outcome).
-- **Reasoning / trade-offs:** Reduces privacy and security risk and storage cost. Trade-off:
-  less debugging detail, which is an intentional trade.
-- **Consequences:** Retention policy and size limits must be defined and enforced.
+- **Context:** Request/response bodies and arbitrary query strings may contain PII, tokens, or
+  secrets.
+- **Decision:** Persist request metadata only (identifiers, timestamp, method, path, status,
+  timing, configured delay, and match outcome). Do not persist complete request or response
+  bodies or arbitrary query strings. If a scenario is deleted, retain its history with the
+  scenario reference cleared and its name preserved when needed for display. Deleting an endpoint
+  or project deletes associated history.
+- **Reasoning / trade-offs:** Reduces privacy and security risk and storage cost while preserving
+  useful metadata. Trade-off: less debugging detail, which is intentional.
+- **Consequences:** The initial history and deletion semantics are recorded in ADR-015. Retention
+  policy and size limits remain unresolved and must be defined and enforced.
 
 ## ADR-010 — Declarative responses only; no arbitrary JavaScript execution
 
@@ -226,20 +233,68 @@ deployment (Phase 6).
 - **Consequences:** All limits are enforced server-side; frontend validation is insufficient.
   Header count/size limits still to be defined. Values may change after validation.
 
-## ADR-014 — Deletion semantics
+## ADR-014 — Initial hard-deletion semantics
 
-- **Status:** Proposed — to be finalized during schema design
-- **Context:** Deleting projects, endpoints, and scenarios must not orphan records or history.
-- **Decision (proposed):**
-  - Deleting a scenario removes it from future use.
-  - Endpoints retain at least one scenario; deleting the last scenario is rejected.
-  - Deleting an endpoint deletes its scenarios and associated history.
-  - Deleting a project deletes its endpoints, scenarios, and associated history.
-  - Ownership is verified for every relevant operation.
-- **Reasoning / trade-offs:** Simple, predictable, ownership-scoped deletion. Trade-off:
-  destructive; history is removed along with the endpoint/project.
-- **Consequences:** Database deletion behavior (foreign-key cascades or explicit cleanup) must
-  match these rules and be tested. History references may be null when records are unavailable.
+- **Status:** Accepted
+- **Context:** Deleting projects, endpoints, and scenarios must have predictable outcomes and
+  must not leave orphaned records. Soft deletion has no approved recovery or audit requirement.
+- **Decision:** Use hard deletion for the initial version; do not add soft-delete flags without an
+  approved recovery or audit requirement.
+  - Deleting a scenario removes it from future use and is rejected if it is the endpoint's last
+    scenario. Its request-history rows are retained, their scenario reference is cleared, and the
+    scenario name is preserved when needed for display.
+  - Deleting an endpoint deletes its scenarios and associated request history.
+  - Deleting a project deletes its endpoints, scenarios, and associated request history.
+  - Every management deletion enforces ownership on the backend.
+  - User deletion must follow the eventual authentication and data-deletion policy; that policy
+    is not decided here.
+- **Reasoning / trade-offs:** The behavior is simple and avoids orphaned resources while
+  preserving history for scenario-only deletion. Endpoint/project deletion is destructive and
+  also removes related history.
+- **Consequences:** Foreign-key actions or explicit transactional cleanup must implement these
+  outcomes and be tested. Authentication-related table relationships and user-deletion behavior
+  remain unresolved. See ADR-015.
+
+---
+
+## ADR-015 — Approved initial data-model decisions
+
+- **Status:** Accepted for the initial product model; implementation details remain open where
+  noted below.
+- **Context:** The initial product needs user-owned mock configuration, public routing, named
+  response scenarios, and privacy-conscious request history. These choices must be documented
+  before selecting ORM schemas or writing migrations.
+- **Decision:** The initial resource hierarchy is user → project → endpoint → scenario, with
+  request-history records for mock requests. Users own projects; projects contain endpoints;
+  endpoints contain scenarios. Request history records metadata only.
+- **Project identity:** Use one UUID as both the project's database primary key and its public
+  routing identifier. A public UUID is a lookup key, never proof of authorization. Enforce
+  ownership in the backend for every management operation; resource IDs supplied by a client are
+  not authorization credentials.
+- **Endpoint routing:** Initially match exact paths only; do not support parameterized paths or
+  wildcard patterns. Endpoint uniqueness is scoped by project, HTTP method, and normalized path.
+  Exact normalization rules must be decided before implementation.
+- **Scenarios:** Names are unique within an endpoint and are intended to be lowercase and
+  URL-safe; their exact allowed character set and validation rules remain open. Reserve `success`
+  as the default scenario name. Create an endpoint and its `success` scenario in one database
+  transaction. Its response configuration can be edited, but it cannot be renamed or deleted.
+  An endpoint must retain at least one scenario. Other scenario names may be changed when the new
+  name is valid and unique.
+- **Request history:** Store metadata only, not complete request or response bodies, and do not
+  store arbitrary query strings. When a scenario is deleted, retain its history, clear the
+  scenario foreign key, and preserve the scenario name when needed for display. Deleting an
+  endpoint or project deletes associated scenarios and history.
+- **Deletion:** Use hard deletion initially. Do not add soft-delete flags without an approved
+  recovery or audit requirement. User-deletion behavior must be consistent with the eventual
+  authentication and data-deletion policy.
+- **Consequences / unresolved decisions:** This ADR does not choose the authentication
+  architecture or authentication-related tables, nor whether authentication shares PostgreSQL
+  or uses an external identity service. Exact endpoint path normalization (including trailing
+  slashes, case, and percent encoding), scenario-name character rules, history retention (7 days
+  remains proposed), maximum scenarios per endpoint (10 remains proposed), other unapproved
+  resource limits, and the exact public URL format remain unresolved. PostgreSQL/Drizzle and
+  connection strategy retain the status in ADR-003. No ORM schema or migration is implied by this
+  decision.
 
 ---
 
@@ -260,4 +315,5 @@ deployment (Phase 6).
 | 011 | TypeScript across the stack | Proposed |
 | 012 | npm-workspace monorepo layout | Proposed |
 | 013 | Initial resource limits | Proposed — subject to validation |
-| 014 | Deletion semantics | Proposed — finalize in schema design |
+| 014 | Initial hard-deletion semantics | Accepted (authentication/user-deletion behavior unresolved) |
+| 015 | Approved initial data-model decisions | Accepted (listed implementation and product details unresolved) |
