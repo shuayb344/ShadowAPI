@@ -81,14 +81,70 @@ Do not treat these as accepted decisions; see `DECISIONS.md` for status of each.
   Node 24).
 - npm, using workspaces (verified locally with npm 11).
 - Git.
-- PostgreSQL — local via Docker Compose (proposed) or a hosted instance (Neon proposed).
-  A separate database is used for integration tests. Not required for the current foundation.
+- Docker Engine and Docker Compose v2 for local PostgreSQL.
 - A Google OAuth client, if Google sign-in is exercised locally (not required yet).
 
 ## Development setup
 
 The monorepo layout, package manifests, lockfile, and scripts below exist and have been
 verified locally.
+
+### Local PostgreSQL
+
+The repository's Compose configuration runs one PostgreSQL service with two databases:
+`shadowapi_dev` for development and `shadowapi_test` reserved for future integration tests.
+They are separate databases on the same local PostgreSQL server, with the same local role.
+The published port is bound only to `127.0.0.1`; the service is not exposed to other machines.
+
+Configure a private local password before the first startup:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and replace the `POSTGRES_PASSWORD` placeholder with a private local password.
+The root `.gitignore` ignores `.env`; do not commit it. `POSTGRES_PORT` is optional and defaults
+to `5432` (the binding remains loopback-only). If that host port is already in use, set
+`POSTGRES_PORT=5433` (or another free port) in `.env` before starting Compose.
+
+Start the database from the repository root:
+
+```bash
+docker compose up -d
+```
+
+Wait for it to become healthy and check the published address:
+
+```bash
+docker compose ps
+docker compose exec postgres pg_isready -U shadowapi -d shadowapi_dev
+docker compose port postgres 5432
+```
+
+The port command should show `127.0.0.1:5432` (or `127.0.0.1` and the alternate port if
+`POSTGRES_PORT` was changed). Check that both databases exist and can be connected to
+independently:
+
+```bash
+docker compose exec postgres psql -U shadowapi -d postgres -c '\l'
+docker compose exec postgres psql -U shadowapi -d shadowapi_dev -c 'SELECT current_database();'
+docker compose exec postgres psql -U shadowapi -d shadowapi_test -c 'SELECT current_database();'
+```
+
+Stop and restart normally without deleting the stored database files:
+
+```bash
+docker compose stop
+docker compose start
+docker compose ps
+```
+
+The named volume `shadowapi_postgres_data` persists both databases across normal container
+stops and starts. `docker compose down` also preserves named volumes unless explicitly passed
+`--volumes`/`-v`; do not use those options for routine shutdown. The initialization SQL in
+`docker/postgres/init/` runs only when PostgreSQL initializes a new, empty data directory.
+Changing or adding an initialization script does not alter an already-initialized volume; do not
+delete the volume to rerun initialization.
 
 Install dependencies from the repository root:
 
@@ -123,9 +179,10 @@ npm run typecheck
 npm run build
 ```
 
-Environment variables: the API reads `PORT` only (default `3001`). No other environment
-variables are required for the current foundation; additional ones will be documented as they
-are introduced.
+Environment variables: the API reads `PORT` only (default `3001`). Docker Compose reads
+`POSTGRES_PASSWORD` from the ignored root `.env` file and optionally `POSTGRES_PORT` (default
+`5432`). The API does not yet connect to PostgreSQL; database access and migrations are separate
+future tasks.
 
 ## Testing
 
