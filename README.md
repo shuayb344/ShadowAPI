@@ -27,25 +27,36 @@ to operate a mock server.
 - A built-in dashboard tester that shows status, body, headers, timing, and errors.
 - Best-effort request history with metadata only (no full bodies by default).
 - Edit, duplicate, enable/disable, and delete for user-owned resources.
-- Backend-enforced limits (proposed): 10 scenarios per endpoint, 64 KiB request/response bodies,
-  5,000 ms max delay, 7-day history retention, history page size 50/100.
+- Backend-enforced limits: 10 scenarios per endpoint, 64 KiB request/response bodies, and
+  5,000 ms max delay are proposed; seven-day history retention is approved; history page size
+  50/100 is proposed.
 
 See `PRODUCT_BRIEF.md` for the full requirement set and the deferred-feature list.
 
-## Proposed architecture
+## Architecture
 
-- **Modular monolith.** One Express application hosting both the authenticated management API
-  and the public mock-serving engine, with clearly separated modules.
-- **Same-origin proxy boundary.** The browser talks only to the Next.js frontend, which proxies
-  authentication and management API requests to Express; public mock requests may call the
-  Express backend's public hostname directly. This keeps session cookies first-party.
+The authentication persistence architecture is approved but not implemented. See `DECISIONS.md`
+(ADR-016) for the decision and its pending verification items.
+
+- **Modular monolith.** One Express application hosts the authenticated management API and the
+  public mock-serving engine, with clearly separated modules.
+- **Self-hosted Better Auth.** Better Auth runs inside the Express API and owns the `auth`
+  schema. ShadowAPI owns the `public` schema in the same PostgreSQL database. `auth.user.id` is
+  intended to be a UUID, subject to generated-schema verification.
+- **Same-origin proxy boundary (proposed).** The browser would talk only to the Next.js frontend,
+  which proxies authentication and management API requests to Express; public mock requests may
+  call the Express backend's public hostname directly. This keeps session cookies first-party.
+  This boundary is still proposed and unverified (ADR-004).
 - **Repository layout (implemented).** A simple npm-workspace monorepo: `apps/web` (Next.js) and
   `apps/api` (Express).
-- **PostgreSQL** is the source of truth for users, projects, endpoints, scenarios, and history,
-  accessed through a pooled runtime connection with migrations managed by Drizzle Kit.
+- **PostgreSQL** is the source of truth for authentication and application data. Drizzle Kit is
+  the only migration workflow: Better Auth generates the authentication schema source, and
+  Drizzle Kit generates and applies reviewed migrations. `auth migrate` and `drizzle-kit push`
+  are not used.
 
-The exact authentication boundary, schema, module structure, connection/pooling strategy, and
-origins still require architecture review and implementation validation (see `DECISIONS.md`).
+The exact proxy boundary, schema fields and constraints, generated UUID behavior, module
+structure, database driver/pooling, migration connection details, and origins still require
+implementation and verification (see `DECISIONS.md`).
 
 ### High-level request workflow
 
@@ -64,8 +75,8 @@ errors; disabled endpoints do not serve configured responses.
 |---|---|---|
 | Frontend | Next.js, React, TypeScript; Tailwind CSS and shadcn/ui planned | Partially implemented — Next.js, React, TypeScript |
 | Backend | Node.js, Express 5, TypeScript | Implemented — `GET /health` |
-| Database | PostgreSQL + Drizzle ORM | Planned |
-| Authentication | Better Auth | Proposed — integration validation in progress |
+| Database | PostgreSQL; Drizzle ORM and Drizzle Kit | PostgreSQL and Drizzle Kit migration workflow approved (ADR-016); ORM query layer and runtime driver pending; not implemented |
+| Authentication | Better Auth, self-hosted in Express | Approved (ADR-016); not implemented or verified |
 | Frontend hosting | Vercel | Planned — free-tier limits noted in `DECISIONS.md` |
 | Backend hosting | Render | Planned — free-tier cold starts noted in `DECISIONS.md` |
 | Database hosting | Neon | Planned — free-tier limits noted in `DECISIONS.md` |
@@ -73,7 +84,8 @@ errors; disabled endpoints do not serve configured responses.
 | CI | GitHub Actions | Planned — not configured |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
-Do not treat these as accepted decisions; see `DECISIONS.md` for status of each.
+These statuses distinguish approved direction from proposed or unimplemented choices. See
+`DECISIONS.md` for the authoritative status of each decision.
 
 ## Development prerequisites
 
@@ -225,7 +237,9 @@ launch. No keep-alive infrastructure or silent provider switching is planned.
 - Request history is intentionally best-effort and may lose entries.
 - Free-tier hosting may introduce cold-start latency (Render spin-down; Neon scale-to-zero);
   Vercel Hobby is restricted to non-commercial use.
-- Backend-enforced resource limits are proposed but not implemented.
+- Authentication persistence is approved (ADR-016) but no auth code, schema, or migration exists.
+  Seven-day history retention is approved; the remaining resource limits are proposed. None are
+  implemented.
 - Response generation is declarative only; arbitrary JavaScript is not executed.
 
 ## Documentation

@@ -13,6 +13,7 @@ Tasks:
 - Confirm requirements in `PRODUCT_BRIEF.md`.
 - Validate or revise proposed technology choices.
 - Design the same-origin proxy authentication boundary (ADR-004).
+- Record the approved authentication persistence architecture (ADR-016).
 - Record the approved data relationships and initial deletion semantics (ADR-014 and ADR-015);
   resolve remaining path/name validation rules, resource limits (ADR-013), and exact public URL
   routing.
@@ -31,11 +32,14 @@ Tasks:
       behavior) are documented in ADR-014 and ADR-015. This milestone does not mean the detailed
       database schema design is complete.
 - [ ] Detailed schema-level questions are resolved or explicitly accepted as open before
-      migrations, including authentication relationships, path normalization, constraints,
-      indexes, foreign-key behavior, scenario-name character rules, history retention, and the
-      exact public URL convention.
+      migrations, including generated authentication-table details, UUID verification,
+      cross-schema foreign-key behavior, path normalization, constraints, indexes, scenario-name
+      character rules, and the exact public URL convention.
 - [x] Approved initial deletion semantics are recorded as accepted in ADR-014 and ADR-015.
-- [ ] Proposed resource limits are explicitly labeled as proposals until validated and approved.
+- [x] Approved authentication persistence architecture is recorded in ADR-016, including the
+      `auth`/`public` schema split, seven-day retention, and the Drizzle Kit-only migration rule.
+- [ ] Remaining proposed resource limits are explicitly labeled as proposals until validated and
+      approved.
 
 ## Phase 1 — Foundation
 
@@ -44,16 +48,20 @@ Tasks:
 > **Progress: partially implemented.** The npm-workspace monorepo, Express 5 backend with
 > `GET /health`, minimal Next.js frontend, TypeScript configuration, root scripts, and one
 > observed-passing integration test are in place (`d04dfd3`). Local PostgreSQL with separate
-> development and test databases is also configured (`34cd4ab`). CI, linting/formatting, application
-> database connectivity, and migrations remain outstanding. This phase is not complete.
+> development and test databases is also configured (`34cd4ab`). The authentication persistence
+> architecture is accepted (ADR-016), but no auth code, schema, or migration exists. CI,
+> linting/formatting, application database connectivity, and migrations remain outstanding. This
+> phase is not complete.
 
 Tasks:
 
 - Establish repository conventions and environment configuration.
 - Set up the npm-workspace monorepo (`apps/web`, `apps/api`).
-- Establish application database connectivity and migrations (pooled runtime connection;
-  migrations via Drizzle Kit). Docker Compose PostgreSQL and its separate development/test
-  databases are already configured (`34cd4ab`).
+- Establish application database connectivity and reviewed migrations (runtime driver, pooling,
+  and migration connection strategy remain unresolved under ADR-003; Drizzle Kit is the only
+  migration workflow), including the generated `auth` schema and its verification (ADR-016).
+  Docker Compose PostgreSQL and its separate development/test databases are already configured
+  (`34cd4ab`).
 - Establish validation, error handling, and test infrastructure.
 - Add CI.
 
@@ -73,6 +81,8 @@ ownership isolation.
 
 Tasks:
 
+- Implement self-hosted Better Auth inside Express with the generated `auth` schema and the
+  `public.projects.owner_id` foreign key (ADR-016).
 - Implement registration and sign-in.
 - Integrate Google sign-in.
 - Implement the same-origin proxy boundary and validate Better Auth with a small integration test.
@@ -134,8 +144,8 @@ Tasks:
 - [ ] History-write failure does not prevent delivery of the mock response (test observed).
 - [ ] History failures are observable through logging.
 - [ ] No unhandled promise rejection occurs on history failure.
-- [ ] Proposed history retention (7 days) and page-size limits (50 default / 100 maximum) are
-      enforced and tested.
+- [ ] Approved seven-day history retention is enforced and tested.
+- [ ] Proposed page-size limits (50 default / 100 maximum) are enforced and tested.
 - [ ] Tester displays status, body, headers, total duration, configured delay, and errors.
 
 ## Phase 5 — Hardening and documentation

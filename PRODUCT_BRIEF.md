@@ -63,9 +63,12 @@ call the Express backend's public hostname directly. This keeps the session cook
 and avoids third-party-cookie problems (e.g. Safari ITP). Status: proposed, needs implementation
 validation (see `DECISIONS.md`, ADR-004).
 
-**[NEEDS VALIDATION]** Better Auth is the preferred candidate; its session, cookie, OAuth,
-database, and same-origin proxy integration requirements must be validated by a small
-integration test before finalizing the design (see `DECISIONS.md`).
+**[APPROVED] Authentication persistence.** Better Auth is self-hosted inside the Express API and
+shares one PostgreSQL database with the application. Better Auth owns the `auth` schema;
+ShadowAPI owns the `public` schema. Authentication user IDs are intended to be UUIDs, subject to
+generated-schema verification. Migrations use Drizzle Kit only (see `DECISIONS.md`, ADR-016).
+The session, cookie, Google OAuth, and same-origin proxy integration still require a small
+integration test before the boundary is finalized.
 
 ### 4.2 Projects — [APPROVED]
 
@@ -209,9 +212,10 @@ its historical request records, clear the scenario reference, and preserve the s
 when needed for display. Deleting an endpoint or project deletes its associated request history
 (see `DECISIONS.md`, ADR-014 and ADR-015).
 
-**[PROPOSED] Retention and paging.** Request-history retention: **7 days**. History page size:
-**50 by default, 100 maximum**. These are proposed initial values, subject to validation, and
-must be enforced by the backend (see `DECISIONS.md`, ADR-007 and ADR-013).
+**[APPROVED] Retention.** Request-history retention is **7 days** (ADR-016). The deletion
+mechanism and indexes remain to be designed. **[PROPOSED] Paging:** history page size **50 by
+default, 100 maximum**. Retention and paging must be enforced by the backend (see `DECISIONS.md`,
+ADR-007 and ADR-013).
 
 **Initial approach:** record history asynchronously after preparing/sending the mock response,
 using PostgreSQL and the existing application process. No message broker or separate worker
@@ -244,11 +248,14 @@ asynchronous processing.
 - Deleting an endpoint deletes its scenarios and associated history.
 - Deleting a project deletes its endpoints, scenarios, and associated history.
 - Ownership must be verified on the backend for every management operation.
-- User-deletion behavior must follow the eventual authentication and data-deletion policy and
-  remains unresolved.
+- Deleting an authentication user hard-deletes the user and cascades through that user's
+  projects, endpoints, scenarios, and request history. Session and linked-account invalidation is
+  intended behavior; Better Auth's actual deletion and cascade behavior is pending verification
+  (ADR-016).
 
 The database foreign-key actions or explicit cleanup strategy must implement these semantics;
-the implementation details remain for schema design (see `DECISIONS.md`, ADR-014 and ADR-015).
+the implementation details remain for schema design and verification (see `DECISIONS.md`, ADR-014,
+ADR-015, and ADR-016).
 
 ## 5. Non-functional requirements — [APPROVED]
 
@@ -290,19 +297,20 @@ the implementation details remain for schema design (see `DECISIONS.md`, ADR-014
 
 ## 6. Initial technology proposal
 
-**[PROPOSED]** — confirm during architecture review rather than silently replacing.
+**[PROPOSED]** — confirm during architecture review rather than silently replacing, except for
+the authentication persistence decision in ADR-016.
 
 | Layer | Proposal |
 |---|---|
 | Frontend | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui |
 | Backend | Node.js, Express, TypeScript |
-| Database | PostgreSQL, Drizzle ORM; Neon as proposed host |
-| Authentication | Better Auth (preferred candidate) |
+| Database | PostgreSQL, Drizzle ORM; Drizzle Kit migrations; Neon as proposed host |
+| Authentication | Better Auth, self-hosted in Express (approved in ADR-016) |
 | Frontend deployment | Vercel |
 | Backend deployment | Render |
 | Database deployment | Neon |
 | Repository layout | npm workspace monorepo: `apps/web` (Next.js), `apps/api` (Express) |
-| Database access | Pooled runtime connection; migrations via Drizzle Kit; Docker Compose for local PostgreSQL; separate test database |
+| Database access | Runtime driver and pooling to be decided; migrations via Drizzle Kit; Docker Compose for local PostgreSQL; separate test database |
 | Local environment | Git/GitHub, Docker + Docker Compose |
 | Testing | Vitest; HTTP and database integration tests; small end-to-end suite |
 | CI | GitHub Actions |
@@ -310,9 +318,9 @@ the implementation details remain for schema design (see `DECISIONS.md`, ADR-014
 Do not add Redis, a message broker, a separate worker service, or another database unless a
 specific requirement justifies the additional complexity. **[APPROVED]** as a scope constraint.
 
-## 7. Proposed architecture
+## 7. Architecture
 
-**[PROPOSED]**
+**[PROPOSED] except where noted; authentication persistence is approved in ADR-016.**
 
 Start with a **modular monolith** — one Express application with logically separated modules:
 
@@ -325,22 +333,26 @@ Start with a **modular monolith** — one Express application with logically sep
 - Request-history recording.
 - Shared validation and error handling.
 
-The Next.js frontend communicates with the management API. Management and authentication
-requests are served same-origin through a frontend proxy; public mock requests may be sent
-directly to the Express backend's public hostname (see §4.1). PostgreSQL is the source of truth
-for projects, endpoint configurations, scenarios, and history.
+The Next.js frontend would communicate with the management API. Management and authentication
+requests are proposed to be served same-origin through a frontend proxy; public mock requests
+may be sent directly to the Express backend's public hostname (see §4.1). PostgreSQL is the
+source of truth for authentication, projects, endpoint configurations, scenarios, and history.
+Better Auth is self-hosted in Express and owns the `auth` schema; the application owns `public`
+(ADR-016).
 
 **[PROPOSED] Repository layout.** A simple npm-workspace monorepo: `apps/web` (Next.js) and
 `apps/api` (Express). No Turborepo or shared package unless later justified.
 
-**[PROPOSED] Database access.** A pooled connection for application runtime (after verifying
-driver compatibility), controlled migrations through Drizzle Kit, Docker Compose for local
-PostgreSQL (subject to implementation review), and a separate test database for integration
-tests.
+**[APPROVED] Database access.** One PostgreSQL database; Drizzle Kit as the only migration
+workflow; Docker Compose for local PostgreSQL; and a separate test database for integration
+tests. Better Auth generates the authentication schema source and Drizzle Kit generates and
+applies reviewed migrations; `auth migrate` and `drizzle-kit push` are not used (ADR-016). The
+runtime driver, query layer, pooling strategy, and migration connection strategy remain
+unresolved under ADR-003.
 
-The authentication boundary, database schema, connection and pooling strategy, migration
-connection strategy, module structure, deployment configuration, and frontend/backend origins
-remain subject to architecture review and implementation validation.
+The authentication persistence and migration workflow are approved (ADR-016). The same-origin
+authentication boundary, generated schema fields and constraints, module structure, deployment
+configuration, and frontend/backend origins remain subject to implementation validation.
 
 Do not introduce microservices for the first release. **[APPROVED]**
 
@@ -351,12 +363,17 @@ request-history records for mock requests. The approved relationships and behavi
 in `DECISIONS.md` (ADR-014 and ADR-015). Project UUIDs are both database primary keys and public
 routing identifiers; they are not authorization credentials.
 
-Authentication-related tables and whether they share PostgreSQL remain unresolved. The exact
-foreign-key actions, indexes, schema implementation, path normalization, scenario-name validation,
-request-history retention, and unapproved resource limits must be finalized before migrations.
-History references to a deleted scenario are cleared while retaining history metadata; endpoint
-and project deletion removes associated history. Do not use mutable display names as public
-routing identifiers.
+Authentication persistence is approved in ADR-016: Better Auth is self-hosted in Express, shares
+one PostgreSQL database, owns the `auth` schema, and owns `auth.user`; the application owns
+`public`. Authentication user IDs are intended to be UUIDs, subject to generated-schema
+verification. `public.projects.owner_id` references `auth.user.id` with `ON DELETE CASCADE`.
+Seven-day request-history retention is approved; the exact enforcement mechanism remains open.
+
+The exact generated authentication tables and columns, foreign-key actions, indexes, schema
+implementation, path normalization, scenario-name validation, and remaining unapproved resource
+limits must be finalized and verified before migrations. History references to a deleted scenario
+are cleared while retaining history metadata; endpoint and project deletion removes associated
+history. Do not use mutable display names as public routing identifiers.
 
 ## 9. Product limitations and explicitly deferred features
 

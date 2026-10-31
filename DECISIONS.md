@@ -56,22 +56,28 @@ deployment (Phase 6).
 
 ## ADR-003 — PostgreSQL as the source of truth, accessed via Drizzle ORM
 
-- **Status:** Proposed — needs validation
+- **Status:** Partially accepted — one PostgreSQL database and Drizzle Kit as the sole
+  migration workflow are accepted in ADR-016; the query layer, driver, and pooling details remain
+  proposed.
 - **Context:** Data is relational (users → projects → endpoints → scenarios → history) and needs
   transactional integrity and foreign keys.
 - **Decision (proposed):** Use PostgreSQL with Drizzle ORM and typed migrations.
 - **Reasoning / trade-offs:** Relational integrity, a mature managed option (Neon), and
   TypeScript-native typed queries. Trade-off: an ORM schema/migration layer to maintain.
-- **Consequences / open questions:** Adopt a pooled connection for application runtime after
+- **Consequences / open questions:** Evaluate a pooled connection for application runtime after
   verifying driver compatibility (HTTP driver vs. pooled TCP), controlled migrations via Drizzle
   Kit, Docker Compose for local PostgreSQL, and a separate test database for integration tests.
-  The exact Neon driver, pooling behavior, migration connection strategy, authentication storage,
-  and schema implementation remain unresolved. The approved initial data-model decisions are
-  recorded in ADR-015; they do not accept Drizzle or a particular database connection strategy.
+  The exact Neon driver, pooling behavior, migration connection strategy, and schema
+  implementation remain unresolved. The approved initial data-model decisions are recorded in
+  ADR-015; they do not accept Drizzle or a particular database connection strategy.
+- **Update (ADR-016):** One PostgreSQL database and Drizzle Kit as the only reviewed migration
+  workflow are now accepted. Drizzle ORM as the application query layer, the runtime driver, and
+  the pooling strategy still require implementation verification.
 
-## ADR-004 — Same-origin proxy authentication boundary with Better Auth (preferred candidate)
+## ADR-004 — Same-origin proxy authentication boundary with Better Auth
 
-- **Status:** Proposed — needs implementation validation
+- **Status:** Partially accepted — self-hosted Better Auth inside the Express API is accepted in
+  ADR-016; the same-origin proxy boundary remains proposed and needs implementation validation.
 - **Context:** The product needs email/password plus Google OAuth, session management, and a
   clean Express integration. A cross-origin frontend/API split risks third-party-cookie problems
   (e.g. Safari ITP) for the session cookie.
@@ -97,9 +103,10 @@ deployment (Phase 6).
   - **Proxy headers:** forward host/origin/scheme so the auth layer sees the correct origin.
   - **ESM:** the backend build must be ESM (CommonJS is unsupported).
   - **Middleware ordering:** mount the Better Auth handler before body-parsing middleware.
-- **Consequences / open questions:** Validate the above with a small integration test before
-  broadening implementation. Confirm session storage schema and whether to self-host Better Auth
-  or use Neon's Managed Better Auth.
+- **Consequences / open questions:** Self-hosting Better Auth inside Express is accepted in
+  ADR-016. The proxy boundary, forwarded-header behavior, Google callback, and cookie handling
+  still require a small integration test before broadening implementation. The session storage
+  schema is defined by the generated auth schema and remains subject to verification.
 
 ## ADR-005 — Named scenarios selected via a URL query parameter
 
@@ -139,10 +146,10 @@ deployment (Phase 6).
 - **Reasoning / trade-offs:** Low latency, no extra infrastructure. Trade-off: not guaranteed
   delivery; entries may be lost on crash or DB failure.
 - **Consequences:** History write failures must not resend the response, must not cause an
-  unhandled rejection, and must be logged. Proposed retention limits: **7 days**; history page
-  size **50 default / 100 maximum** (ADR-013). Entries can be lost after process termination or a
-  database failure. Reconsider the no-queue approach only if reliability needs or observed usage
-  justify durable processing.
+  unhandled rejection, and must be logged. Request-history retention is approved as **7 days**
+  (ADR-016); history page size **50 default / 100 maximum** remains proposed (ADR-013). Entries
+  can be lost after process termination or a database failure. Reconsider the no-queue approach
+  only if reliability needs or observed usage justify durable processing.
 
 ## ADR-008 — Proposed deployment targets and free-tier validation
 
@@ -184,8 +191,9 @@ deployment (Phase 6).
   or project deletes associated history.
 - **Reasoning / trade-offs:** Reduces privacy and security risk and storage cost while preserving
   useful metadata. Trade-off: less debugging detail, which is intentional.
-- **Consequences:** The initial history and deletion semantics are recorded in ADR-015. Retention
-  policy and size limits remain unresolved and must be defined and enforced.
+- **Consequences:** The initial history and deletion semantics are recorded in ADR-015. Seven-day
+  retention is approved (ADR-016); the enforcement mechanism and size limits remain unresolved
+  and must be defined and enforced.
 
 ## ADR-010 — Declarative responses only; no arbitrary JavaScript execution
 
@@ -216,22 +224,24 @@ deployment (Phase 6).
 - **Consequences / open questions:** No Turborepo or shared package unless later justified.
   Confirm workspace and script layout during Phase 1.
 
-## ADR-013 — Proposed initial resource limits
+## ADR-013 — Initial resource limits
 
-- **Status:** Proposed — subject to validation
+- **Status:** Partially accepted — seven-day request-history retention is approved; the remaining
+  limits are proposed and subject to validation.
 - **Context:** Unbounded payload sizes, delays, scenario counts, and history storage are abuse
   and reliability risks.
-- **Decision (proposed):** Enforce these on the backend:
+- **Decision:** Enforce these on the backend:
   - Maximum **10 scenarios per endpoint** (proposed initial default, not permanently approved).
-  - Maximum incoming request body: **64 KiB**.
-  - Maximum configured JSON response body: **64 KiB**.
-  - Maximum artificial delay: **5,000 ms**.
-  - Request-history retention: **7 days**.
-  - History page size: **50 by default, 100 maximum**.
+  - Maximum incoming request body: **64 KiB** (proposed).
+  - Maximum configured JSON response body: **64 KiB** (proposed).
+  - Maximum artificial delay: **5,000 ms** (proposed).
+  - Request-history retention: **7 days** (approved in ADR-016).
+  - History page size: **50 by default, 100 maximum** (proposed).
 - **Reasoning / trade-offs:** Bounds resource use and protects availability. Trade-off: some
   legitimate large payloads and long delays are rejected.
 - **Consequences:** All limits are enforced server-side; frontend validation is insufficient.
-  Header count/size limits still to be defined. Values may change after validation.
+  Header count/size limits still to be defined. The retention value is approved, but its
+  enforcement mechanism is unresolved. The remaining values may change after validation.
 
 ## ADR-014 — Initial hard-deletion semantics
 
@@ -246,14 +256,15 @@ deployment (Phase 6).
   - Deleting an endpoint deletes its scenarios and associated request history.
   - Deleting a project deletes its endpoints, scenarios, and associated request history.
   - Every management deletion enforces ownership on the backend.
-  - User deletion must follow the eventual authentication and data-deletion policy; that policy
-    is not decided here.
+  - User deletion hard-deletes the authentication user and cascades through the user's owned
+    projects, endpoints, scenarios, and request history (ADR-016).
 - **Reasoning / trade-offs:** The behavior is simple and avoids orphaned resources while
   preserving history for scenario-only deletion. Endpoint/project deletion is destructive and
   also removes related history.
 - **Consequences:** Foreign-key actions or explicit transactional cleanup must implement these
-  outcomes and be tested. Authentication-related table relationships and user-deletion behavior
-  remain unresolved. See ADR-015.
+  outcomes and be tested. Authentication table relationships, the user-to-project foreign key,
+  and user-deletion cascade are recorded in ADR-016; the generated schema and delete behavior
+  still require verification. See ADR-015 and ADR-016.
 
 ---
 
@@ -285,16 +296,108 @@ deployment (Phase 6).
   scenario foreign key, and preserve the scenario name when needed for display. Deleting an
   endpoint or project deletes associated scenarios and history.
 - **Deletion:** Use hard deletion initially. Do not add soft-delete flags without an approved
-  recovery or audit requirement. User-deletion behavior must be consistent with the eventual
-  authentication and data-deletion policy.
-- **Consequences / unresolved decisions:** This ADR does not choose the authentication
-  architecture or authentication-related tables, nor whether authentication shares PostgreSQL
-  or uses an external identity service. Exact endpoint path normalization (including trailing
-  slashes, case, and percent encoding), scenario-name character rules, history retention (7 days
-  remains proposed), maximum scenarios per endpoint (10 remains proposed), other unapproved
-  resource limits, and the exact public URL format remain unresolved. PostgreSQL/Drizzle and
-  connection strategy retain the status in ADR-003. No ORM schema or migration is implied by this
-  decision.
+  recovery or audit requirement. User deletion cascades through the user's owned application data
+  (ADR-016).
+- **Consequences / unresolved decisions:** Authentication persistence is now recorded in
+  ADR-016: Better Auth is self-hosted in Express, shares one PostgreSQL database, owns the `auth`
+  schema, and owns `auth.user`; the application owns the `public` schema. Seven-day request-history
+  retention is also approved in ADR-016. Exact endpoint path normalization (including trailing
+  slashes, case, and percent encoding), scenario-name character rules, maximum scenarios per
+  endpoint (10 remains proposed), other unapproved resource limits, and the exact public URL
+  format remain unresolved. PostgreSQL/Drizzle connection details retain the status in ADR-003.
+  No ORM schema or migration is implied by this decision.
+
+---
+
+## ADR-016 — Self-hosted Better Auth persistence in one PostgreSQL database
+
+- **Status:** Accepted for the architecture. Implementation requirements and recommendations are
+  labeled separately below and remain unverified; this ADR does not claim they are implemented.
+- **Context:** ADR-004 selected Better Auth as the preferred authentication library but left the
+  persistence architecture open. The product needs one database, real foreign keys between
+  application and authentication data, clear schema ownership, and a migration workflow that can
+  be reviewed. Neon Managed Better Auth is a managed service with a documented limitation: it
+  does not currently support standalone frontend and backend deployments. A second database would
+  prevent a database-enforced user-to-project relationship and add a second migration history,
+  connection pool, backup, and failure mode.
+- **Decision:**
+  - **Hosting:** Self-host Better Auth inside the Express API. The same-origin proxy boundary
+    remains a separate, proposed decision in ADR-004.
+  - **Database:** Use one PostgreSQL database for authentication and application data. Do not add
+    a separate authentication database or an external identity service.
+  - **Schema ownership:** Better Auth owns the `auth` schema and the tables it generates. The
+    expected tables include `user`, `session`, `account`, and `verification`; the exact generated
+    set remains subject to verification. ShadowAPI owns the `public` schema. Authentication tables
+    are not application tables and must not be hand-maintained outside the reviewed
+    schema-generation process.
+  - **Authentication user IDs:** Use UUIDs for `auth.user.id`. The intended implementation is
+    Better Auth's UUID ID-generation mode. This is subject to generated-schema verification: the
+    exact configuration, generated column, and default must be inspected before the first
+    migration is accepted. If UUID generation cannot produce a workable primary key in the chosen
+    Better Auth/Drizzle versions, reverting to Better Auth's default string IDs requires an
+    explicit decision update rather than an undocumented fallback.
+  - **Application foreign key:** `public.projects.owner_id` is a non-null UUID referencing
+    `auth.user.id` with `ON DELETE CASCADE`. Ownership is still enforced by the backend for every
+    management operation; a foreign key proves data integrity, not authorization.
+  - **Account deletion:** Deleting an authentication user hard-deletes the user and cascades
+    through that user's projects, endpoints, scenarios, and request history. This is the approved
+    initial data-deletion policy; it does not add soft deletion or an audit-retention exception.
+    The intended behavior is that sessions and linked authentication accounts are invalidated
+    with the user, but Better Auth's actual deletion and cascade behavior remains unverified.
+  - **Session validation:** Do not enable Better Auth session cookie caching initially. Validate
+    sessions against PostgreSQL so deletion and revocation are not delayed by cookie caching.
+    Enabling cookie caching later requires a decision about the acceptable revocation delay.
+  - **Migrations:** Drizzle Kit is the only migration workflow. Better Auth's CLI must not apply
+    or own migrations. Drizzle Kit generates SQL migrations for both schemas, and only reviewed
+    SQL is applied. Do not use `auth migrate` or `drizzle-kit push`. The exact schema-generation
+    and migration commands are implementation requirements below.
+  - **History retention:** Seven-day request-history retention is approved as a product decision.
+    The deletion mechanism, scheduling, and indexes remain implementation details to be designed.
+- **Implementation requirements and recommendations (not part of the architectural acceptance):**
+  - Generate the authentication schema source with Better Auth's schema-generation CLI, commit it
+    for review, then use `drizzle-kit generate` and apply only reviewed SQL with
+    `drizzle-kit migrate`. Confirm the exact command syntax for the pinned versions.
+  - Mount the Better Auth handler before body-parsing middleware, as documented by Better Auth;
+    confirm this in the integration test.
+  - Drizzle Kit's migration journal is the only migration history; Better Auth's CLI must not
+    apply or track migrations. This is an implementation requirement, not an additional
+    architectural decision. Confirm the exact journal behavior.
+  - Prefer a direct, non-pooled connection for schema migrations. This is a recommendation only:
+    the migration connection strategy remains unresolved in ADR-003 and must be verified.
+  - Pin compatible stable versions of Better Auth, its Drizzle adapter, Drizzle ORM, and Drizzle
+    Kit. Exact versions remain pending verification; beta and release-candidate versions require
+    separate approval.
+- **Reasoning / trade-offs:** One database gives transactional account deletion, cross-schema
+  foreign keys, one backup/restore boundary, and one local development dependency. It also keeps
+  authentication inside the existing Express process and preserves the learning value of owning
+  the schema and migration review. The trade-off is coupling: a Better Auth upgrade can change the
+  generated `auth` schema, so version upgrades and regenerated schemas must be reviewed and
+  migrated deliberately. A separate authentication database was rejected because it removes
+  database-enforced user ownership and adds operational complexity without a current requirement.
+  Neon Managed Better Auth was rejected for this architecture because it is consumed through a
+  Next.js server SDK and does not currently support a separate Express backend deployment; using
+  it would require an undocumented custom trust bridge.
+- **Consequences / pending verification:**
+  - Confirm the generated `auth` schema uses `pgSchema("auth")` and creates the schema, tables,
+    indexes, and foreign keys expected by Better Auth.
+  - Confirm `auth.user.id` is a PostgreSQL UUID with an appropriate default, and confirm how
+    Better Auth returns that ID at its API boundary.
+  - Confirm Better Auth's generated session and account relationships to `auth.user`, and verify
+    that user deletion invalidates sessions rather than leaving usable rows behind.
+  - Confirm Drizzle Kit generates a valid cross-schema foreign key and orders schema/table
+    creation correctly on a freshly created test database.
+  - Confirm the application role has the privileges required for `auth` schema access and
+    foreign-key checks.
+  - Confirm the recommended direct migration connection and Drizzle Kit journal behavior.
+  - Confirm compatible pinned versions. The `auth` schema namespace support and UUID behavior are
+    version-sensitive, and exact versions remain unresolved until verified.
+  - Verify the account-deletion flow end to end, including OAuth-only users who have no password.
+  - Design and test the seven-day retention deletion mechanism, including its index and execution
+    schedule.
+  - Implement ADR-004's proxy, Google OAuth, cookie, trusted-origin, and handler-ordering details
+    separately. This ADR does not approve or verify that boundary.
+  - No application code, dependency, schema, or migration is implied by this decision. Those
+    require a separate implementation task and verification.
 
 ---
 
@@ -304,8 +407,8 @@ deployment (Phase 6).
 |---|---|---|
 | 001 | Modular monolith | Accepted |
 | 002 | Single Express app (management + mock serving) | Accepted (in principle) |
-| 003 | PostgreSQL + Drizzle ORM | Proposed — needs validation |
-| 004 | Same-origin proxy auth boundary + Better Auth | Proposed — needs implementation validation |
+| 003 | PostgreSQL + Drizzle ORM | Partially accepted — one PostgreSQL database and Drizzle Kit migrations accepted; query layer, driver, pooling proposed |
+| 004 | Same-origin proxy auth boundary + Better Auth | Partially accepted — self-hosted Better Auth in Express accepted; same-origin proxy still proposed |
 | 005 | URL-based named scenarios | Accepted |
 | 006 | Stable project identifiers | Accepted |
 | 007 | Best-effort async history, no queue | Accepted in principle — implementation unverified |
@@ -314,6 +417,7 @@ deployment (Phase 6).
 | 010 | No arbitrary JS responses | Accepted |
 | 011 | TypeScript across the stack | Proposed |
 | 012 | npm-workspace monorepo layout | Proposed |
-| 013 | Initial resource limits | Proposed — subject to validation |
-| 014 | Initial hard-deletion semantics | Accepted (authentication/user-deletion behavior unresolved) |
+| 013 | Initial resource limits | Partially accepted — 7-day history retention approved; other limits proposed |
+| 014 | Initial hard-deletion semantics | Accepted (user deletion cascade defined in ADR-016) |
 | 015 | Approved initial data-model decisions | Accepted (listed implementation and product details unresolved) |
+| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture (implementation details pending verification) |
