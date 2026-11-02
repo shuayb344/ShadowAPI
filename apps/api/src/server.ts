@@ -1,15 +1,72 @@
 import { app } from "./app.js";
+import { createDatabaseConnection } from "./db/client.js";
+import { getDatabaseUrl } from "./db/config.js";
+import { createShutdownHandler } from "./shutdown.js";
 
 const port = Number(process.env.PORT ?? 3001);
 
-const server = app.listen(port, () => {
+// One pool per process. Configuration errors throw here, before the HTTP server
+// starts, so a failed startup never leaves a pool behind.
+const database = createDatabaseConnection(getDatabaseUrl());
+
+// Express 5 calls the `listen` callback with the error on a failed bind, so the
+// startup message is tied to the `listening` event instead.
+const server = app.listen(port);
+
+server.once("listening", () => {
   console.log(`ShadowAPI API listening on http://localhost:${port}`);
+});
+
+function closeHttpServer(): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+    // Idle keep-alive sockets would otherwise hold the process open until they
+    // time out on their own.
+    server.closeIdleConnections();
+  });
+}
+
+const handleShutdown = createShutdownHandler({
+  closeHttpServer,
+  closeDatabase: () => database.close(),
+  // Only reached if the graceful shutdown deadline is exceeded, which means a
+  // connection is stuck; without it the deployment host would SIGKILL later.
+  forceExit: (exitCode) => process.exit(exitCode),
+  log: (message) => console.log(message),
+  logError: (message, error) => {
+    console.error(message, error instanceof Error ? error.message : error);
+  },
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
-    server.close(() => {
-      process.exit(0);
+    // The handler never rejects; the catch is a guard against future changes.
+    void handleShutdown(signal).catch((error: unknown) => {
+      console.error(
+        "Shutdown failed:",
+        error instanceof Error ? error.message : error,
+      );
     });
   });
 }
+
+server.on("error", (error: NodeJS.ErrnoException) => {
+  console.error(
+    `Failed to start the HTTP server on port ${port}: ${error.message}`,
+  );
+
+  void (async () => {
+    try {
+      await database.close();
+    } catch (closeError) {
+      console.error(
+        "Failed to close the database pool after a startup error:",
+        closeError instanceof Error ? closeError.message : closeError,
+      );
+    }
+
+    // No process.exit(): with the pool closed and the server never listening,
+    // nothing is left to keep the loop alive, so the process exits on its own.
+    process.exitCode = 1;
+  })();
+});

@@ -399,6 +399,22 @@ deployment (Phase 6).
   - No application code, dependency, schema, or migration is implied by this decision. Those
     require a separate implementation task and verification.
 
+## ADR-017 — Node.js >= 22.9 as the runtime baseline
+
+- **Status:** Accepted (tooling constraint; not a product decision)
+- **Context:** The API needs to read the root `.env` file in development, tests, and the built
+  server without adding a runtime dependency or silently ignoring a missing file.
+- **Decision:** Require Node.js >= 22.9, declared in the root `package.json` `engines`, and load
+  environment files with Node's built-in `--env-file-if-exists`. Do not add `dotenv`.
+  `--env-file-if-exists` was introduced in Node 22.9; earlier versions only have `--env-file`,
+  which fails when the file is absent.
+- **Reasoning / trade-offs:** No extra dependency, no loader code, and existing shell variables
+  still take precedence. Trade-off: Node 20 and earlier are unsupported, so local machines and
+  deployment runtimes must be on Node >= 22.9.
+- **Consequences:** The requirement is documented in `README.md`; changing it requires revisiting
+  the environment-loading mechanism, not just the `engines` field. Build and typecheck commands
+  do not use environment files.
+
 ---
 
 ## Decision status summary
@@ -421,3 +437,4 @@ deployment (Phase 6).
 | 014 | Initial hard-deletion semantics | Accepted (user deletion cascade defined in ADR-016) |
 | 015 | Approved initial data-model decisions | Accepted (listed implementation and product details unresolved) |
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture (implementation details pending verification) |
+| 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |

@@ -75,12 +75,12 @@ errors; disabled endpoints do not serve configured responses.
 |---|---|---|
 | Frontend | Next.js, React, TypeScript; Tailwind CSS and shadcn/ui planned | Partially implemented — Next.js, React, TypeScript |
 | Backend | Node.js, Express 5, TypeScript | Implemented — `GET /health` |
-| Database | PostgreSQL; Drizzle ORM and Drizzle Kit | PostgreSQL and Drizzle Kit migration workflow approved (ADR-016); ORM query layer and runtime driver pending; not implemented |
+| Database | PostgreSQL; Drizzle ORM and Drizzle Kit | PostgreSQL and Drizzle Kit migration workflow approved (ADR-016); ORM connection module added; schema, migrations, and runtime pooling strategy pending |
 | Authentication | Better Auth, self-hosted in Express | Approved (ADR-016); not implemented or verified |
 | Frontend hosting | Vercel | Planned — free-tier limits noted in `DECISIONS.md` |
 | Backend hosting | Render | Planned — free-tier cold starts noted in `DECISIONS.md` |
 | Database hosting | Neon | Planned — free-tier limits noted in `DECISIONS.md` |
-| Testing | Vitest, HTTP/database integration tests, small end-to-end suite | Partially implemented — Vitest + one backend HTTP integration test; database and end-to-end tests planned |
+| Testing | Vitest, HTTP/database integration tests, small end-to-end suite | Partially implemented — Vitest, one backend HTTP integration test, and a `SELECT 1` database smoke test; end-to-end tests planned |
 | CI | GitHub Actions | Planned — not configured |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
@@ -89,8 +89,9 @@ These statuses distinguish approved direction from proposed or unimplemented cho
 
 ## Development prerequisites
 
-- **Node.js >= 20.9.0** (declared in the root `package.json` `engines`; verified locally on
-  Node 24).
+- **Node.js >= 22.9.0** (declared in the root `package.json` `engines`; verified locally on
+  Node 24). The API scripts use Node's built-in `--env-file-if-exists` flag, which requires
+  Node 22.9 or later, so no `dotenv` dependency is needed.
 - npm, using workspaces (verified locally with npm 11).
 - Git.
 - Docker Engine and Docker Compose v2 for local PostgreSQL.
@@ -191,18 +192,54 @@ npm run typecheck
 npm run build
 ```
 
-Environment variables: the API reads `PORT` only (default `3001`). Docker Compose reads
-`POSTGRES_PASSWORD` from the ignored root `.env` file and optionally `POSTGRES_PORT` (default
-`5432`). The API does not yet connect to PostgreSQL; database access and migrations are separate
-future tasks.
+### Environment variables
+
+`npm run dev:api`, `npm run start` (API workspace), and the backend test script load the root
+`.env` file through Node's built-in `--env-file-if-exists`, so the file is used automatically
+and is optional. If the file is absent the commands still run; if it is present its values are
+applied only where the shell has not already set them. Build and typecheck do not need any
+environment variables.
+
+| Variable | Used by | Notes |
+|---|---|---|
+| `PORT` | API server | Optional; defaults to `3001`. |
+| `DATABASE_URL` | API server startup | Required to start the API; one pool is created per process. |
+| `TEST_DATABASE_URL` | Database tests | Optional; the database test skips when unset. Never derived from `DATABASE_URL`. |
+| `ALLOW_REMOTE_TEST_DATABASE` | Database tests | `true` or `false` only. Defaults to `false`; anything else is a configuration error. |
+| `POSTGRES_PASSWORD` | Docker Compose | Read from the ignored root `.env`. |
+| `POSTGRES_PORT` | Docker Compose | Optional host port; defaults to `5432`. |
+
+Database credentials are only read from the environment; they are never committed or logged.
+The API has a Drizzle connection module and one startup connection pool, but no route uses it
+and no migration exists yet.
+
+**Test database safeguards.** `TEST_DATABASE_URL` must name a database ending in `_test` and
+must point at `localhost`, `127.0.0.1`, or `::1`. Any other host is refused unless
+`ALLOW_REMOTE_TEST_DATABASE=true` is set explicitly. These checks catch common configuration
+mistakes; they are not a network security boundary. A database is only safe to test against
+because of its own permissions and network isolation, not because its name ends in `_test`.
 
 ## Testing
 
-**Implemented:** one backend integration test (`apps/api/src/app.test.ts`) exercises
-`GET /health` through the Express app with Supertest and passes locally (`npm test`: 1 test
-file, 1 test passed).
+**Implemented:** five backend test files exist (230 tests). By default `npm test` runs four of
+them — **4 files, 229 tests passed, 1 file / 1 test skipped** — because the database smoke test
+skips itself when `TEST_DATABASE_URL` is not set. With a local test database configured, all five
+files run: **5 files, 230 tests passed, 0 skipped**.
 
-**Planned, not yet implemented** (no database, end-to-end, or CI tests exist yet):
+- `apps/api/src/app.test.ts` exercises `GET /health` through the Express app with Supertest.
+- `apps/api/src/validation/mock-endpoint-config.test.ts` covers mock endpoint configuration
+  validation. The schema is not yet used by any route.
+- `apps/api/src/db/config.ts` validation is unit-tested by `apps/api/src/db/config.test.ts`
+  without a database connection: missing/malformed URLs, unsupported protocols, missing hosts
+  and database paths, the `_test` suffix, the local-host allowlist (including lookalike
+  hostnames), IPv6 loopback parsing, and the remote opt-in flag.
+- `apps/api/src/shutdown.test.ts` covers shutdown idempotency, database-close failure handling,
+  and the bounded shutdown timeout, using fake close functions rather than a real server.
+- `apps/api/src/db/client.test.ts` connects to `TEST_DATABASE_URL` and runs `SELECT 1` through
+  Drizzle after the same URL validation. It skips itself when `TEST_DATABASE_URL` is not set,
+  and it is the only file skipped in the default run.
+
+**Planned, not yet implemented** (no end-to-end or CI tests exist yet):
 
 - Authentication and authorization (including cross-user isolation).
 - Project and endpoint CRUD, duplication, enable/disable, deletion behavior.
@@ -210,8 +247,8 @@ file, 1 test passed).
 - Request history metadata and failure handling.
 - Operational safety (oversized bodies, rate limits, database errors, invalid routes).
 
-Vitest runs the backend test suite (`npm test`). Database integration tests and a small
-end-to-end suite for critical workflows are planned but not implemented.
+Vitest runs the backend test suite (`npm test`). Further database integration tests and a
+small end-to-end suite for critical workflows are planned but not implemented.
 
 ## Deployment
 
@@ -233,7 +270,8 @@ launch. No keep-alive infrastructure or silent provider switching is planned.
 - Current phase: Phase 0 (discovery and architecture), in progress; the first Phase 1
   milestone (application foundation) is implemented and locally verified.
 - **Nothing is deployed.** Hosting is not configured or verified.
-- One backend integration test exists and passes locally; no database, end-to-end, or CI tests.
+- Backend tests pass locally, including a `SELECT 1` database smoke test against the local test
+  database; there are no end-to-end or CI tests yet.
 - Request history is intentionally best-effort and may lose entries.
 - Free-tier hosting may introduce cold-start latency (Render spin-down; Neon scale-to-zero);
   Vercel Hobby is restricted to non-commercial use.

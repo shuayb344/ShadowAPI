@@ -37,7 +37,27 @@ verified (see below). Phase 1 as a whole is **not complete**.
   `npm run typecheck` and `npm run build` succeeded for both apps; `npm run dev:api` started
   and served the health check.
 - Local PostgreSQL development environment with a separate test database was added and locally
-  verified in commit `34cd4ab`; the application does not yet connect to it.
+  verified in commit `34cd4ab`.
+- A minimal Drizzle ORM connection module (`apps/api/src/db/`) plus Drizzle Kit configuration
+  and `db:generate`/`db:migrate` scripts were added. No route uses the connection, and no
+  schema or migration exists yet. A smoke test executing `SELECT 1` against the test database
+  passed locally when `TEST_DATABASE_URL` was set; it skips itself when the variable is unset.
+  That is the only database behavior observed so far.
+- Database configuration is validated before use: required PostgreSQL URLs, the `_test` name
+  suffix, and a local-host allowlist (`localhost`, `127.0.0.1`, `::1`). Remote test databases are
+  refused unless `ALLOW_REMOTE_TEST_DATABASE=true`; invalid permission values are rejected.
+  Unit tests for this validation run without a database connection.
+- The API server creates one connection pool at startup and closes it on `SIGINT`/`SIGTERM`
+  after the HTTP server stops accepting connections and idle keep-alive sockets are closed; a
+  startup error closes the pool and exits non-zero. Shutdown is idempotent, bounded by a
+  10-second deadline (a stuck connection forces a non-zero exit), and close failures are logged
+  rather than left unhandled. The dev server, built server, and graceful-shutdown path were
+  observed locally; the shutdown logic itself is unit-tested with fake close functions.
+- Backend tests: five files, 230 tests. By default `npm test` runs four files (**229 passed, 1
+  skipped**) because the `SELECT 1` database test skips when `TEST_DATABASE_URL` is unset; with a
+  local test database, five files and 230 tests pass.
+- The API scripts load the root `.env` through Node's built-in `--env-file-if-exists` (Node
+  >= 22.9), with shell-provided values taking precedence; no `dotenv` dependency was added.
 - Authentication persistence architecture approved and recorded in `DECISIONS.md` (ADR-016):
   self-hosted Better Auth in Express, one PostgreSQL database, separate `auth` and `public`
   schemas, UUID authentication user IDs to be verified, cascading account deletion, no session
@@ -49,7 +69,8 @@ verified (see below). Phase 1 as a whole is **not complete**.
 
 ## Not yet done (and not claimed)
 
-- No database schema, migrations, or application database connectivity.
+- No database schema, no migrations, and no application route that uses the database
+  connection.
 - No CI configuration and no lint/format tooling wired up.
 - No deployment configured or verified — **nothing is deployed**.
 - No frontend tests and no end-to-end tests.
@@ -150,7 +171,7 @@ Remaining **Phase 1** foundation work (not yet started unless noted):
 - Application database connectivity and the first reviewed Drizzle Kit migration, including the
   generated `auth` schema and its verification; the local test database is available (`34cd4ab`).
 - CI configuration and lint/format tooling.
-- Environment configuration beyond the current `PORT` default, including separate runtime and
-  migration database connections without committing secrets.
+- Migration connection configuration (the runtime pool and root `.env` loading now exist) and
+  the first reviewed migration.
 
 Each task requires approval before implementation begins.
