@@ -12,7 +12,7 @@ Tasks:
 
 - Confirm requirements in `PRODUCT_BRIEF.md`.
 - Validate or revise proposed technology choices.
-- Design the same-origin proxy authentication boundary (ADR-004).
+- Design the same-origin proxy authentication boundary (ADR-004, accepted).
 - Record the approved authentication persistence architecture (ADR-016).
 - Record the approved data relationships and initial deletion semantics (ADR-014 and ADR-015);
   resolve remaining path/name validation rules, resource limits (ADR-013), and exact public URL
@@ -85,7 +85,8 @@ Tasks:
   `public.projects.owner_id` foreign key (ADR-016).
 - Implement registration and sign-in.
 - Integrate Google sign-in.
-- Implement the same-origin proxy boundary and validate Better Auth with a small integration test.
+- Validate the implemented `/api/auth/*` forwarding route and Better Auth with a small
+  integration test (session cookie, Google callback).
 - Implement authorization and ownership checks.
 - Implement project management (create/list/view/rename/delete).
 - Test ownership isolation.

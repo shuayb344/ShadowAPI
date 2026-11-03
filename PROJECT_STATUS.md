@@ -11,8 +11,8 @@
 Phase 0 has produced the planning documents and a point-in-time validation of proposed
 external dependencies. Authentication persistence is now decided in ADR-016: Better Auth is
 self-hosted in Express, uses one PostgreSQL database, and owns an `auth` schema. Phase 0 is
-**not complete**: the same-origin proxy boundary, schema-level details, path/name rules, and
-remaining resource limits still require resolution.
+**not complete**: authentication integration (Better Auth and its verification), schema-level
+details, path/name rules, and remaining resource limits still require resolution.
 
 The first Phase 1 milestone — the application foundation — has been implemented and locally
 verified (see below). Phase 1 as a whole is **not complete**.
@@ -56,8 +56,30 @@ verified (see below). Phase 1 as a whole is **not complete**.
 - Backend tests: five files, 230 tests. By default `npm test` runs four files (**229 passed, 1
   skipped**) because the `SELECT 1` database test skips when `TEST_DATABASE_URL` is unset; with a
   local test database, five files and 230 tests pass.
+- The Next.js `/api/auth/*` forwarding route is implemented
+  (`apps/web/src/app/api/auth/[...path]/route.ts`, core in `apps/web/src/lib/auth-proxy.ts`). It
+  forwards only `GET`/`POST`/`OPTIONS` to the server-only `API_BASE_URL` origin, forwards an
+  explicit request-header allowlist (including `Origin` and `Cookie`), preserves the upstream
+  status, body, and separate `Set-Cookie` headers, and returns generic 502/500 responses without
+  upstream detail. Request bodies are buffered with a 64 KiB cap: an oversized `Content-Length`
+  or oversized streamed body returns 413, and a failed incoming or upstream body read returns a
+  generic 400 or 502 instead of rejecting the handler. Forwarding is unit-tested with a stubbed `fetch`, and it was observed once
+  against a running Express API: Express's own 404 for `/api/auth/get-session` came back through
+  Next.js with its status and HTML body intact, while `PUT` returned 405 without reaching Express.
+  The ADR-004 proxy architecture is accepted; only this forwarding route is verified.
+- Frontend tests: two files, 30 tests, passing locally in `npm test`.
+- **Not implemented: Better Auth.** Better Auth is not installed, configured, mounted, or
+  migrated. There is no dependency, handler, `baseURL`/`trustedOrigins` configuration, route,
+  schema, or migration for it.
+- **Not implemented or verified: any authentication flow.** Registration, sign-in, sign-out,
+  sessions, session cookies through the proxy, Google OAuth, and the callback are all absent. The
+  forwarding route would reach them if they existed, but that behavior has never been observed.
+  The same-origin proxy is therefore accepted in architecture only, and authentication does not
+  work yet.
 - The API scripts load the root `.env` through Node's built-in `--env-file-if-exists` (Node
-  >= 22.9), with shell-provided values taking precedence; no `dotenv` dependency was added.
+  >= 22.9), with shell-provided values taking precedence; no `dotenv` dependency was added. The
+  frontend reads `API_BASE_URL` from its own process environment or `apps/web/.env.local`, not
+  from the root `.env`.
 - Authentication persistence architecture approved and recorded in `DECISIONS.md` (ADR-016):
   self-hosted Better Auth in Express, one PostgreSQL database, separate `auth` and `public`
   schemas, UUID authentication user IDs to be verified, cascading account deletion, no session
@@ -73,7 +95,7 @@ verified (see below). Phase 1 as a whole is **not complete**.
   connection.
 - No CI configuration and no lint/format tooling wired up.
 - No deployment configured or verified — **nothing is deployed**.
-- No frontend tests and no end-to-end tests.
+- No end-to-end tests; the frontend tests cover only the auth forwarding route.
 - No verification of any Better Auth, Neon, Render, or Vercel integration in a running system.
 
 ## Unresolved questions
@@ -98,9 +120,9 @@ Product / design:
 
 Architecture / technical:
 
-- Validate the same-origin proxy authentication boundary and Better Auth requirements with a
-  small integration test (ADR-004). Self-hosted Better Auth inside Express is accepted, but the
-  proxy, Google callback, and cookie handling are not verified.
+- Validate Better Auth behind the implemented forwarding route with a small integration test
+  (ADR-004): a session cookie set by Express and returned through the proxy, `trustedOrigins`
+  behavior, and the Google callback are all unverified.
 - Drizzle ORM as the application query layer, exact runtime driver (HTTP vs. pooled TCP), pooling
   behavior, and migration connection strategy (ADR-003). Drizzle Kit is accepted as the only
   migration workflow (ADR-016).
@@ -116,6 +138,8 @@ The following choices are recorded as accepted decisions but have no implementat
 - Self-hosted Better Auth inside the Express API, with authentication and application data in one
   PostgreSQL database under separate `auth` and `public` schemas (ADR-016). No auth code,
   dependency, schema, or migration exists yet.
+- Same-origin proxy boundary (ADR-004). **Partially implemented:** the `/api/auth/*` forwarding
+  route exists and is tested; the management API proxy does not.
 - `public.projects.owner_id` as a UUID referencing `auth.user.id` with `ON DELETE CASCADE`; UUID
   authentication user IDs are approved subject to generated-schema verification (ADR-016).
 - Account deletion cascading through projects, endpoints, scenarios, and request history. Session
@@ -131,8 +155,8 @@ database contains the accepted schema yet.
 
 ## Still proposed
 
-- Same-origin proxy for authentication/management requests; direct public hostname for public
-  mock requests (ADR-004).
+- Management API requests through the same-origin proxy; only `/api/auth/*` forwarding is
+  implemented (ADR-004).
 - Drizzle ORM as the application query layer, plus the runtime driver, pooling strategy, and
   migration connection strategy (ADR-003).
 - Initial resource limits other than seven-day retention: 10 scenarios per endpoint, 64 KiB
@@ -149,7 +173,7 @@ database contains the accepted schema yet.
 | Render Free spins down after 15 min idle (~1 min cold start) | Public mock URLs feel unreliable; poor demo experience | Document as a known limitation; reassess backend hosting before the portfolio launch (no keep-alive infrastructure added) |
 | Neon Free scales to zero after 5 min | First request after idle is slow | Accept/document; consider warm-up in demo |
 | Free-tier limits may change | Deployment plan may need revision | Re-check vendor docs before Phase 6 |
-| Better Auth cookie/ITP issues | Sign-in could fail in Safari | Self-hosted Better Auth accepted (ADR-016); the same-origin proxy boundary remains proposed (ADR-004) and needs an integration test |
+| Better Auth cookie/ITP issues | Sign-in could fail in Safari | Self-hosted Better Auth accepted (ADR-016); the same-origin proxy architecture is accepted and its auth forwarding route is tested, but no cookie/OAuth behavior has been verified yet (ADR-004) |
 | Best-effort history loses entries | Incomplete history under failure | Log failures, enforce retention, document limitation |
 | Scope creep into deferred features | Time lost on non-essential work | Keep deferred list in `PRODUCT_BRIEF.md`; require explicit approval |
 | Unverified assumptions treated as facts | Misleading design | This log distinguishes Accepted / Proposed / Needs validation |
@@ -158,8 +182,8 @@ database contains the accepted schema yet.
 
 Remaining **Phase 0** discovery/validation work:
 
-- Validate the same-origin proxy authentication boundary and Better Auth requirements with a
-  small integration test (ADR-004).
+- Install and configure Better Auth behind the implemented forwarding route, then validate the
+  session cookie, `trustedOrigins`, and Google callback with a small integration test (ADR-004).
 - Verify the approved auth persistence assumptions on a disposable database and update ADR-016 if
   the generated UUID or cross-schema behavior differs (ADR-016).
 - Resolve remaining data-model questions (path normalization, scenario-name validation, remaining

@@ -56,19 +56,20 @@ Configuring a mock must not require users to write custom mocking code.
 - Enforce resource ownership on the backend.
 - Public callers can use mock URLs without a ShadowAPI account.
 
-**[PROPOSED] Authentication boundary.** Authentication and management API requests should be
-served same-origin from the frontend: the browser talks only to the Next.js frontend, whose
-hosting layer proxies management/authentication requests to Express. Public mock requests may
-call the Express backend's public hostname directly. This keeps the session cookie first-party
-and avoids third-party-cookie problems (e.g. Safari ITP). Status: proposed, needs implementation
-validation (see `DECISIONS.md`, ADR-004).
+**[APPROVED] Authentication boundary.** Authentication and management API requests are served
+same-origin from the frontend: the browser talks only to the Next.js frontend, which proxies
+management/authentication requests to Express. Public mock requests may call the Express
+backend's public hostname directly. This keeps the session cookie first-party and avoids
+third-party-cookie problems (e.g. Safari ITP). The `/api/auth/*` forwarding route is implemented
+and tested; the management proxy and Better Auth itself are not, so no authentication flow is
+verified yet (see `DECISIONS.md`, ADR-004).
 
 **[APPROVED] Authentication persistence.** Better Auth is self-hosted inside the Express API and
 shares one PostgreSQL database with the application. Better Auth owns the `auth` schema;
 ShadowAPI owns the `public` schema. Authentication user IDs are intended to be UUIDs, subject to
 generated-schema verification. Migrations use Drizzle Kit only (see `DECISIONS.md`, ADR-016).
-The session, cookie, Google OAuth, and same-origin proxy integration still require a small
-integration test before the boundary is finalized.
+The session, cookie, and Google OAuth integration still require a small integration test; the
+forwarding route itself is implemented but no authentication flow has been verified.
 
 ### 4.2 Projects — [APPROVED]
 
@@ -162,9 +163,10 @@ https://<mock-host>/mock/<project-id>/products?scenario=not-found
 These are examples, not finalized production URLs. The routing convention and
 collision-avoidance strategy must be confirmed during architecture design.
 
-**[PROPOSED] Hosting boundary.** Management and authentication traffic is same-origin behind the
+**[APPROVED] Hosting boundary.** Management and authentication traffic is same-origin behind the
 frontend proxy, while public mock requests may be sent directly to the Express backend's public
-hostname. See §4.1 and `DECISIONS.md` (ADR-004).
+hostname. Only the `/api/auth/*` forwarding route is implemented so far. See §4.1 and
+`DECISIONS.md` (ADR-004).
 
 Expected behavior:
 

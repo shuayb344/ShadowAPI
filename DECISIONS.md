@@ -76,15 +76,18 @@ deployment (Phase 6).
 
 ## ADR-004 — Same-origin proxy authentication boundary with Better Auth
 
-- **Status:** Partially accepted — self-hosted Better Auth inside the Express API is accepted in
-  ADR-016; the same-origin proxy boundary remains proposed and needs implementation validation.
+- **Status:** Accepted — the same-origin proxy architecture is approved, and the Next.js
+  `/api/auth/*` forwarding route that implements its authentication half is implemented and
+  tested. Better Auth itself, the management proxy, and all authentication flows remain
+  unimplemented and unverified (see **Implementation status** below).
 - **Context:** The product needs email/password plus Google OAuth, session management, and a
   clean Express integration. A cross-origin frontend/API split risks third-party-cookie problems
   (e.g. Safari ITP) for the session cookie.
-- **Decision (proposed):** Use Better Auth as the authentication library, with a same-origin
-  proxy boundary:
+- **Decision:** Use Better Auth as the authentication library, with a same-origin proxy
+  boundary:
   - The browser accesses only the Next.js frontend.
-  - The frontend hosting layer proxies authentication and management API requests to Express.
+  - The frontend proxies authentication requests (implemented) and management API requests (not
+    implemented) to Express.
   - Public mock requests may call the Express backend's public hostname directly.
 - **Reasoning / trade-offs:** Keeps the session cookie first-party (avoiding Safari ITP and
   cross-origin cookie pitfalls) and avoids exposing management routes on the public backend
@@ -92,21 +95,40 @@ deployment (Phase 6).
 - **Validation findings:** Handler must be mounted before body parsing; **ESM-only**; CORS needs
   `credentials: true`; Google requires a correctly set `baseURL`; default callback path is
   `/api/auth/callback/google`; `trustedOrigins` must include the frontend origin.
-- **Requirements to satisfy (details to be finalized; no final env-var names or config files are
-  invented here):**
+- **Implementation status:**
+  - **Authentication forwarding route — implemented and tested.**
+    `apps/web/src/app/api/auth/[...path]/route.ts` (core in `apps/web/src/lib/auth-proxy.ts`)
+    forwards `GET`, `POST`, and `OPTIONS` to the server-only `API_BASE_URL` origin, preserving the
+    path, query string, body bytes, upstream status, and body, and re-emitting each `Set-Cookie`
+    separately. Upstream failures return a generic `502`; a missing or malformed `API_BASE_URL`
+    returns a generic `500`. Behavior is unit-tested with a stubbed `fetch`, and one live
+    pass-through against the running Express API was observed. That is the only observed
+    behavior.
+  - **Management API proxy — not implemented.** Only `/api/auth/*` is forwarded.
+  - **Better Auth — not installed or configured.** No dependency, handler, config, route, schema,
+    or migration exists, so no session, cookie, or OAuth flow has been implemented or verified.
+  - **End-to-end validation — not done.** A session cookie round trip, the Google callback, and
+    `trustedOrigins` behavior are unverified.
+- **Requirements (pending unless marked implemented):**
   - **Base URL:** set to the frontend's public origin so the OAuth callback URL is correct.
   - **Trusted origins:** include the frontend origin (and the Express public origin for mock
     routes as needed).
   - **OAuth callback URL:** registered with Google for the frontend origin's callback path.
-  - **Credentials:** cookies included on proxied requests; CORS `credentials: true` if any direct
-    cross-origin browser call remains.
-  - **Proxy headers:** forward host/origin/scheme so the auth layer sees the correct origin.
-  - **ESM:** the backend build must be ESM (CommonJS is unsupported).
+  - **Credentials (implemented):** the forwarding route forwards the incoming `Cookie` header, so
+    session cookies stay first-party. No CORS configuration is added while every browser call is
+    same-origin.
+  - **Proxy headers (implemented behavior):** forward `Origin` (plus `Cookie`, `Referer`, and a
+    few representation headers) from an explicit allowlist. Do **not** forward client-supplied
+    `Host` or `X-Forwarded-*`: the upstream origin is fixed by server configuration, and trusting
+    request headers would let a client influence what Express believes about the request. If a
+    deployment later requires forwarded host/scheme, a trusted edge must set them, not this route.
+  - **ESM (implemented):** the backend build is ESM, as Better Auth requires.
   - **Middleware ordering:** mount the Better Auth handler before body-parsing middleware.
 - **Consequences / open questions:** Self-hosting Better Auth inside Express is accepted in
-  ADR-016. The proxy boundary, forwarded-header behavior, Google callback, and cookie handling
-  still require a small integration test before broadening implementation. The session storage
-  schema is defined by the generated auth schema and remains subject to verification.
+  ADR-016, and the proxy architecture is accepted. The forwarding route exists, but a real Better
+  Auth integration test (session cookie through the proxy, Google callback, trusted origins) is
+  still required before authentication can be described as working. The session storage schema is
+  defined by the generated auth schema and remains subject to verification.
 
 ## ADR-005 — Named scenarios selected via a URL query parameter
 
@@ -321,8 +343,8 @@ deployment (Phase 6).
   prevent a database-enforced user-to-project relationship and add a second migration history,
   connection pool, backup, and failure mode.
 - **Decision:**
-  - **Hosting:** Self-host Better Auth inside the Express API. The same-origin proxy boundary
-    remains a separate, proposed decision in ADR-004.
+  - **Hosting:** Self-host Better Auth inside the Express API. The same-origin proxy boundary is
+    a separate, accepted decision in ADR-004.
   - **Database:** Use one PostgreSQL database for authentication and application data. Do not add
     a separate authentication database or an external identity service.
   - **Schema ownership:** Better Auth owns the `auth` schema and the tables it generates. The
@@ -394,8 +416,9 @@ deployment (Phase 6).
   - Verify the account-deletion flow end to end, including OAuth-only users who have no password.
   - Design and test the seven-day retention deletion mechanism, including its index and execution
     schedule.
-  - Implement ADR-004's proxy, Google OAuth, cookie, trusted-origin, and handler-ordering details
-    separately. This ADR does not approve or verify that boundary.
+  - Implement Google OAuth, cookie, trusted-origin, and handler-ordering details separately
+    behind ADR-004's forwarding route. That route exists, but this ADR does not verify it or any
+    authentication flow.
   - No application code, dependency, schema, or migration is implied by this decision. Those
     require a separate implementation task and verification.
 
@@ -424,7 +447,7 @@ deployment (Phase 6).
 | 001 | Modular monolith | Accepted |
 | 002 | Single Express app (management + mock serving) | Accepted (in principle) |
 | 003 | PostgreSQL + Drizzle ORM | Partially accepted — one PostgreSQL database and Drizzle Kit migrations accepted; query layer, driver, pooling proposed |
-| 004 | Same-origin proxy auth boundary + Better Auth | Partially accepted — self-hosted Better Auth in Express accepted; same-origin proxy still proposed |
+| 004 | Same-origin proxy auth boundary + Better Auth | Accepted — `/api/auth/*` forwarding route implemented and tested; Better Auth and auth flows not implemented |
 | 005 | URL-based named scenarios | Accepted |
 | 006 | Stable project identifiers | Accepted |
 | 007 | Best-effort async history, no queue | Accepted in principle — implementation unverified |

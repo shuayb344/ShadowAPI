@@ -43,10 +43,12 @@ The authentication persistence architecture is approved but not implemented. See
 - **Self-hosted Better Auth.** Better Auth runs inside the Express API and owns the `auth`
   schema. ShadowAPI owns the `public` schema in the same PostgreSQL database. `auth.user.id` is
   intended to be a UUID, subject to generated-schema verification.
-- **Same-origin proxy boundary (proposed).** The browser would talk only to the Next.js frontend,
+- **Same-origin proxy boundary (accepted).** The browser talks only to the Next.js frontend,
   which proxies authentication and management API requests to Express; public mock requests may
   call the Express backend's public hostname directly. This keeps session cookies first-party.
-  This boundary is still proposed and unverified (ADR-004).
+  The `/api/auth/*` forwarding route is implemented and tested
+  (`apps/web/src/app/api/auth/[...path]/route.ts`); the management proxy, Better Auth itself, and
+  end-to-end cookie/callback validation are not implemented (ADR-004).
 - **Repository layout (implemented).** A simple npm-workspace monorepo: `apps/web` (Next.js) and
   `apps/api` (Express).
 - **PostgreSQL** is the source of truth for authentication and application data. Drizzle Kit is
@@ -54,7 +56,7 @@ The authentication persistence architecture is approved but not implemented. See
   Drizzle Kit generates and applies reviewed migrations. `auth migrate` and `drizzle-kit push`
   are not used.
 
-The exact proxy boundary, schema fields and constraints, generated UUID behavior, module
+The management-proxy scope, schema fields and constraints, generated UUID behavior, module
 structure, database driver/pooling, migration connection details, and origins still require
 implementation and verification (see `DECISIONS.md`).
 
@@ -198,7 +200,9 @@ npm run build
 `.env` file through Node's built-in `--env-file-if-exists`, so the file is used automatically
 and is optional. If the file is absent the commands still run; if it is present its values are
 applied only where the shell has not already set them. Build and typecheck do not need any
-environment variables.
+environment variables. The frontend does **not** load the root `.env`: Next.js reads `.env*` files
+from `apps/web`, so put `API_BASE_URL` in `apps/web/.env.local` (Git-ignored) or export it before
+`npm run dev:web` / `npm run build`.
 
 | Variable | Used by | Notes |
 |---|---|---|
@@ -206,6 +210,7 @@ environment variables.
 | `DATABASE_URL` | API server startup | Required to start the API; one pool is created per process. |
 | `TEST_DATABASE_URL` | Database tests | Optional; the database test skips when unset. Never derived from `DATABASE_URL`. |
 | `ALLOW_REMOTE_TEST_DATABASE` | Database tests | `true` or `false` only. Defaults to `false`; anything else is a configuration error. |
+| `API_BASE_URL` | Frontend auth proxy route | Server-only origin of the Express API, e.g. `http://127.0.0.1:3001`. Must be an `http`/`https` origin with no path, query, or credentials. Never exposed through `NEXT_PUBLIC_*`. |
 | `POSTGRES_PASSWORD` | Docker Compose | Read from the ignored root `.env`. |
 | `POSTGRES_PORT` | Docker Compose | Optional host port; defaults to `5432`. |
 
@@ -221,10 +226,11 @@ because of its own permissions and network isolation, not because its name ends 
 
 ## Testing
 
-**Implemented:** five backend test files exist (230 tests). By default `npm test` runs four of
-them — **4 files, 229 tests passed, 1 file / 1 test skipped** — because the database smoke test
-skips itself when `TEST_DATABASE_URL` is not set. With a local test database configured, all five
-files run: **5 files, 230 tests passed, 0 skipped**.
+**Implemented:** five backend test files (230 tests) and two frontend test files (23 tests). By
+default `npm test` runs the frontend suite plus four of the backend files — **6 files, 252 tests
+passed, 1 file / 1 test skipped** — because the database smoke test skips itself when
+`TEST_DATABASE_URL` is not set. With a local test database configured, every file runs: **7
+files, 253 tests passed, 0 skipped**.
 
 - `apps/api/src/app.test.ts` exercises `GET /health` through the Express app with Supertest.
 - `apps/api/src/validation/mock-endpoint-config.test.ts` covers mock endpoint configuration
@@ -247,8 +253,21 @@ files run: **5 files, 230 tests passed, 0 skipped**.
 - Request history metadata and failure handling.
 - Operational safety (oversized bodies, rate limits, database errors, invalid routes).
 
-Vitest runs the backend test suite (`npm test`). Further database integration tests and a
-small end-to-end suite for critical workflows are planned but not implemented.
+- `apps/web/src/lib/auth-proxy.test.ts` covers the `/api/auth/*` forwarding core: GET/POST
+  forwarding, body bytes, query strings, the Origin/Cookie allowlist, status and body
+  preservation, separate `Set-Cookie` headers, generic upstream-failure responses, rejected
+  methods (including their `no-store` cache policy), unsafe path segments, cache behavior, the
+  10-second upstream timeout, API base URL validation, the 64 KiB request-body cap (declared and
+  streamed, with the oversized stream cancelled), and body-read failures on both the incoming
+  request and the upstream response.
+- `apps/web/src/app/api/auth/[...path]/route.test.ts` checks that the route exports only
+  `GET`, `POST`, and `OPTIONS`, stays dynamic, reads `API_BASE_URL` at request time, and fails
+  closed when it is unset.
+
+Vitest runs both suites (`npm test`). The `API_BASE_URL` used by the forwarding route is not set
+in these tests; a stubbed `fetch` stands in for the Express API, so no running backend is
+required. Further database integration tests and a small end-to-end suite for critical workflows
+are planned but not implemented.
 
 ## Deployment
 
