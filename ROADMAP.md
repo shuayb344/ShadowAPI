@@ -48,18 +48,25 @@ Tasks:
 > **Progress: partially implemented.** The npm-workspace monorepo, Express 5 backend with
 > `GET /health`, minimal Next.js frontend, TypeScript configuration, root scripts, and one
 > observed-passing integration test are in place (`d04dfd3`). Local PostgreSQL with separate
-> development and test databases is also configured (`34cd4ab`). The authentication persistence
-> architecture is accepted (ADR-016), but no auth code, schema, or migration exists. CI,
-> linting/formatting, application database connectivity, and migrations remain outstanding. This
-> phase is not complete.
+> development and test databases is also configured (`34cd4ab`). The database foundation exists:
+> a validated configuration module, one `pg` pool created at startup with graceful shutdown, a
+> Drizzle connection module, Drizzle Kit configuration and scripts, and a `SELECT 1` smoke test
+> that passes against the test database when `TEST_DATABASE_URL` is set. Drizzle ORM is accepted
+> as the query layer (ADR-003), and the authentication persistence architecture is accepted
+> (ADR-016). Better Auth's dependencies are installed and its environment is validated, but no
+> Better Auth instance, handler, schema, or migration has been created, and the environment
+> validation is not yet integrated into API startup.
+> CI, linting/formatting, reviewed migrations, and the first database-backed route remain
+> outstanding. Phase 1 is not complete, and Better Auth integration is not complete.
 
 Tasks:
 
 - Establish repository conventions and environment configuration.
 - Set up the npm-workspace monorepo (`apps/web`, `apps/api`).
-- Establish application database connectivity and reviewed migrations (runtime driver, pooling,
-  and migration connection strategy remain unresolved under ADR-003; Drizzle Kit is the only
-  migration workflow), including the generated `auth` schema and its verification (ADR-016).
+- Establish reviewed migrations on the existing database connectivity, in two steps: the generated
+  `auth` schema first, then the `public` tables and cross-schema foreign keys (ADR-016). Drizzle
+  ORM is accepted as the query layer; the runtime driver, pooling, and migration connection
+  strategy remain unresolved under ADR-003, and Drizzle Kit is the only migration workflow.
   Docker Compose PostgreSQL and its separate development/test databases are already configured
   (`34cd4ab`).
 - Establish validation, error handling, and test infrastructure.

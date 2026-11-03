@@ -56,23 +56,33 @@ deployment (Phase 6).
 
 ## ADR-003 — PostgreSQL as the source of truth, accessed via Drizzle ORM
 
-- **Status:** Partially accepted — one PostgreSQL database and Drizzle Kit as the sole
-  migration workflow are accepted in ADR-016; the query layer, driver, and pooling details remain
-  proposed.
+- **Status:** Partially accepted. One PostgreSQL database and Drizzle Kit as the sole migration
+  workflow are accepted in ADR-016. Drizzle ORM is accepted as the query layer for authentication
+  and application data. The runtime driver (HTTP vs. pooled TCP), the pooling strategy, and the
+  migration connection strategy remain proposed.
 - **Context:** Data is relational (users → projects → endpoints → scenarios → history) and needs
   transactional integrity and foreign keys.
-- **Decision (proposed):** Use PostgreSQL with Drizzle ORM and typed migrations.
+- **Decision:** Use PostgreSQL, with Drizzle ORM as the typed query layer for both authentication
+  and application data, and typed Drizzle Kit migrations. Authentication is bound to the same
+  layer: Better Auth uses `@better-auth/drizzle-adapter@1.7.15` (ADR-016), not a second query
+  layer or its built-in Kysely adapter.
 - **Reasoning / trade-offs:** Relational integrity, a mature managed option (Neon), and
-  TypeScript-native typed queries. Trade-off: an ORM schema/migration layer to maintain.
-- **Consequences / open questions:** Evaluate a pooled connection for application runtime after
-  verifying driver compatibility (HTTP driver vs. pooled TCP), controlled migrations via Drizzle
-  Kit, Docker Compose for local PostgreSQL, and a separate test database for integration tests.
-  The exact Neon driver, pooling behavior, migration connection strategy, and schema
-  implementation remain unresolved. The approved initial data-model decisions are recorded in
-  ADR-015; they do not accept Drizzle or a particular database connection strategy.
+  TypeScript-native typed queries. A single query layer keeps the generated `auth` tables, the
+  cross-schema foreign key, and the `public` tables on one schema definition and one migration
+  journal. Trade-offs: an ORM schema/migration layer to maintain, and the application query layer
+  is now coupled to the ORM version that the authentication adapter requires.
+- **Consequences / open questions:** The runtime driver (HTTP/PaaS driver vs. pooled TCP via
+  `pg`), the pooling strategy, and the migration connection strategy remain unresolved; the
+  local runtime currently uses `drizzle-orm/node-postgres` with a `pg` pool, which is an
+  implementation, not an accepted driver decision. Docker Compose for local PostgreSQL and a
+  separate test database are in place. The approved initial data-model decisions are recorded in
+  ADR-015; this decision accepts Drizzle as the query layer only and does not accept a particular
+  connection strategy.
 - **Update (ADR-016):** One PostgreSQL database and Drizzle Kit as the only reviewed migration
-  workflow are now accepted. Drizzle ORM as the application query layer, the runtime driver, and
-  the pooling strategy still require implementation verification.
+  workflow are now accepted.
+- **Update (2026-11-03):** Drizzle ORM is accepted as the query layer for authentication and
+  application data. The driver, pooling, and migration-connection questions above remain open and
+  must not be read as resolved by this update.
 
 ## ADR-004 — Same-origin proxy authentication boundary with Better Auth
 
@@ -351,7 +361,8 @@ deployment (Phase 6).
     expected tables include `user`, `session`, `account`, and `verification`; the exact generated
     set remains subject to verification. ShadowAPI owns the `public` schema. Authentication tables
     are not application tables and must not be hand-maintained outside the reviewed
-    schema-generation process.
+    schema-generation process. The `auth` schema itself is created by the first reviewed Drizzle
+    migration, not by Better Auth's CLI.
   - **Authentication user IDs:** Use UUIDs for `auth.user.id`. The intended implementation is
     Better Auth's UUID ID-generation mode. This is subject to generated-schema verification: the
     exact configuration, generated column, and default must be inspected before the first
@@ -373,6 +384,14 @@ deployment (Phase 6).
     or own migrations. Drizzle Kit generates SQL migrations for both schemas, and only reviewed
     SQL is applied. Do not use `auth migrate` or `drizzle-kit push`. The exact schema-generation
     and migration commands are implementation requirements below.
+  - **Migration separation:** Generate two migrations. The first contains only the Better Auth
+    tables in the `auth` schema, including the reviewed `create schema if not exists "auth"`. The
+    second adds the `public` application tables and the cross-schema foreign keys. This keeps each
+    migration independently reviewable and avoids depending on Drizzle Kit's ordering of
+    cross-schema dependencies in a single snapshot.
+  - **Schema consistency check:** Better Auth's `check schema` command is permitted as a
+    read-only consistency check. It must never apply migrations, and it does not replace applying
+    reviewed SQL with Drizzle Kit.
   - **History retention:** Seven-day request-history retention is approved as a product decision.
     The deletion mechanism, scheduling, and indexes remain implementation details to be designed.
 - **Implementation requirements and recommendations (not part of the architectural acceptance):**
@@ -387,8 +406,18 @@ deployment (Phase 6).
   - Prefer a direct, non-pooled connection for schema migrations. This is a recommendation only:
     the migration connection strategy remains unresolved in ADR-003 and must be verified.
   - Pin compatible stable versions of Better Auth, its Drizzle adapter, Drizzle ORM, and Drizzle
-    Kit. Exact versions remain pending verification; beta and release-candidate versions require
-    separate approval.
+    Kit. The approved pins are `better-auth@1.7.15` and `@better-auth/drizzle-adapter@1.7.15`.
+    Since 1.7 the Drizzle adapter is a separate package; `better-auth/adapters/drizzle` is not
+    used. Beta and release-candidate versions require separate approval.
+  - Configure the Drizzle adapter with `provider: "pg"`, `schemaName: "auth"`,
+    `advanced.database.generateId: "uuid"`, and the generated schema object. Regenerate the schema
+    source after any change to these options and review the diff before migrating.
+  - Prefer timezone-aware timestamp columns for authentication expiry and session data. Verify
+    compatibility with the generated schema and the Drizzle adapter before accepting the first
+    migration; the generated columns are the baseline, and any deviation must be recorded here.
+  - Google OAuth is optional. Configure the provider only when both `GOOGLE_CLIENT_ID` and
+    `GOOGLE_CLIENT_SECRET` are present; a single present credential is a configuration error that
+    must fail startup validation rather than silently disabling the provider.
 - **Reasoning / trade-offs:** One database gives transactional account deletion, cross-schema
   foreign keys, one backup/restore boundary, and one local development dependency. It also keeps
   authentication inside the existing Express process and preserves the learning value of owning
@@ -411,9 +440,14 @@ deployment (Phase 6).
   - Confirm the application role has the privileges required for `auth` schema access and
     foreign-key checks.
   - Confirm the recommended direct migration connection and Drizzle Kit journal behavior.
-  - Confirm compatible pinned versions. The `auth` schema namespace support and UUID behavior are
-    version-sensitive, and exact versions remain unresolved until verified.
-  - Verify the account-deletion flow end to end, including OAuth-only users who have no password.
+  - Install the approved pins (`better-auth@1.7.15`, `@better-auth/drizzle-adapter@1.7.15`) and
+    confirm they install and stay compatible with the installed `drizzle-orm` and `drizzle-kit`.
+    The `auth` schema namespace support and UUID behavior are version-sensitive.
+  - Account deletion remains a separate future task. Verify the flow end to end, including
+    OAuth-only users who have no password, when that task is implemented.
+  - Client IP handling and rate limiting behind the same-origin proxy are undecided. Express sees
+    the Next.js proxy's address, so recorded session IPs and Better Auth's per-IP rate limiting
+    are coarse until a trusted client-IP strategy is approved.
   - Design and test the seven-day retention deletion mechanism, including its index and execution
     schedule.
   - Implement Google OAuth, cookie, trusted-origin, and handler-ordering details separately
@@ -446,7 +480,7 @@ deployment (Phase 6).
 |---|---|---|
 | 001 | Modular monolith | Accepted |
 | 002 | Single Express app (management + mock serving) | Accepted (in principle) |
-| 003 | PostgreSQL + Drizzle ORM | Partially accepted — one PostgreSQL database and Drizzle Kit migrations accepted; query layer, driver, pooling proposed |
+| 003 | PostgreSQL + Drizzle ORM | Partially accepted — one PostgreSQL database, Drizzle Kit migrations, and Drizzle ORM as query layer accepted; driver, pooling, and migration connection proposed |
 | 004 | Same-origin proxy auth boundary + Better Auth | Accepted — `/api/auth/*` forwarding route implemented and tested; Better Auth and auth flows not implemented |
 | 005 | URL-based named scenarios | Accepted |
 | 006 | Stable project identifiers | Accepted |

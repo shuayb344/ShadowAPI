@@ -77,8 +77,8 @@ errors; disabled endpoints do not serve configured responses.
 |---|---|---|
 | Frontend | Next.js, React, TypeScript; Tailwind CSS and shadcn/ui planned | Partially implemented — Next.js, React, TypeScript |
 | Backend | Node.js, Express 5, TypeScript | Implemented — `GET /health` |
-| Database | PostgreSQL; Drizzle ORM and Drizzle Kit | PostgreSQL and Drizzle Kit migration workflow approved (ADR-016); ORM connection module added; schema, migrations, and runtime pooling strategy pending |
-| Authentication | Better Auth, self-hosted in Express | Approved (ADR-016); not implemented or verified |
+| Database | PostgreSQL; Drizzle ORM and Drizzle Kit | PostgreSQL, Drizzle ORM as query layer, and the Drizzle Kit migration workflow approved (ADR-003, ADR-016); connection module added; schema, migrations, and runtime pooling strategy pending |
+| Authentication | Better Auth, self-hosted in Express | Approved (ADR-016); `better-auth` and `@better-auth/drizzle-adapter` installed and environment validation implemented; no instance, routes, schema, or migration |
 | Frontend hosting | Vercel | Planned — free-tier limits noted in `DECISIONS.md` |
 | Backend hosting | Render | Planned — free-tier cold starts noted in `DECISIONS.md` |
 | Database hosting | Neon | Planned — free-tier limits noted in `DECISIONS.md` |
@@ -211,12 +211,18 @@ from `apps/web`, so put `API_BASE_URL` in `apps/web/.env.local` (Git-ignored) or
 | `TEST_DATABASE_URL` | Database tests | Optional; the database test skips when unset. Never derived from `DATABASE_URL`. |
 | `ALLOW_REMOTE_TEST_DATABASE` | Database tests | `true` or `false` only. Defaults to `false`; anything else is a configuration error. |
 | `API_BASE_URL` | Frontend auth proxy route | Server-only origin of the Express API, e.g. `http://127.0.0.1:3001`. Must be an `http`/`https` origin with no path, query, or credentials. Never exposed through `NEXT_PUBLIC_*`. |
+| `BETTER_AUTH_URL` | API authentication configuration | The frontend's public origin, e.g. `http://localhost:3000`. Must be an `http`/`https` origin with no password, path, query, or fragment; validated by `apps/api/src/auth/config.ts` but not yet integrated into API startup. Better Auth derives the Google callback URL from it. |
+| `BETTER_AUTH_SECRET` | API authentication configuration | Required, non-empty private secret for signing and encryption. Generate with `openssl rand -base64 32`; never commit it, and never reuse it across environments. Currently validated by `apps/api/src/auth/config.ts` but not yet integrated into API startup. |
+| `GOOGLE_CLIENT_ID` | API authentication configuration (optional) | Google OAuth client ID. Set together with `GOOGLE_CLIENT_SECRET` or omit both. Currently validated by `apps/api/src/auth/config.ts` but not yet integrated into API startup. |
+| `GOOGLE_CLIENT_SECRET` | API authentication configuration (optional) | Google OAuth client secret. Setting only one of the Google variables is a configuration error detected by `apps/api/src/auth/config.ts` but not yet integrated into API startup. |
 | `POSTGRES_PASSWORD` | Docker Compose | Read from the ignored root `.env`. |
 | `POSTGRES_PORT` | Docker Compose | Optional host port; defaults to `5432`. |
 
 Database credentials are only read from the environment; they are never committed or logged.
 The API has a Drizzle connection module and one startup connection pool, but no route uses it
-and no migration exists yet.
+and no migration exists yet. Authentication configuration is validated by
+`apps/api/src/auth/config.ts`; its errors name the variable but never include the value, and
+that validation is not wired into API startup yet.
 
 **Test database safeguards.** `TEST_DATABASE_URL` must name a database ending in `_test` and
 must point at `localhost`, `127.0.0.1`, or `::1`. Any other host is refused unless
@@ -226,15 +232,21 @@ because of its own permissions and network isolation, not because its name ends 
 
 ## Testing
 
-**Implemented:** five backend test files (230 tests) and two frontend test files (23 tests). By
-default `npm test` runs the frontend suite plus four of the backend files — **6 files, 252 tests
+**Implemented:** six backend test files (250 tests) and two frontend test files (30 tests). By
+default `npm test` runs the frontend suite plus five of the backend files — **7 files, 279 tests
 passed, 1 file / 1 test skipped** — because the database smoke test skips itself when
-`TEST_DATABASE_URL` is not set. With a local test database configured, every file runs: **7
-files, 253 tests passed, 0 skipped**.
+`TEST_DATABASE_URL` is not set. The remaining backend file, `apps/api/src/db/client.test.ts`,
+skips itself when `TEST_DATABASE_URL` is unset and runs `SELECT 1` through Drizzle when the
+local test database is configured; that file was not executed in the latest run, and its test
+count is therefore expected, not verified, in this report.
 
 - `apps/api/src/app.test.ts` exercises `GET /health` through the Express app with Supertest.
 - `apps/api/src/validation/mock-endpoint-config.test.ts` covers mock endpoint configuration
   validation. The schema is not yet used by any route.
+- `apps/api/src/auth/config.test.ts` covers authentication environment validation without a
+  database connection: missing or malformed `BETTER_AUTH_URL`, non-http(s) protocols, a path,
+  credentials, query string, or fragment in the URL, a missing or blank secret, rejection of
+  secret values in error messages, and the all-or-nothing Google credential pair.
 - `apps/api/src/db/config.ts` validation is unit-tested by `apps/api/src/db/config.test.ts`
   without a database connection: missing/malformed URLs, unsupported protocols, missing hosts
   and database paths, the `_test` suffix, the local-host allowlist (including lookalike

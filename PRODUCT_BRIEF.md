@@ -347,10 +347,11 @@ Better Auth is self-hosted in Express and owns the `auth` schema; the applicatio
 
 **[APPROVED] Database access.** One PostgreSQL database; Drizzle Kit as the only migration
 workflow; Docker Compose for local PostgreSQL; and a separate test database for integration
-tests. Better Auth generates the authentication schema source and Drizzle Kit generates and
-applies reviewed migrations; `auth migrate` and `drizzle-kit push` are not used (ADR-016). The
-runtime driver, query layer, pooling strategy, and migration connection strategy remain
-unresolved under ADR-003.
+tests. Better Auth generates the authentication schema source, and Drizzle Kit generates and
+applies reviewed migrations in two steps: the `auth` tables first, then the `public` tables and
+cross-schema foreign keys. `auth migrate` and `drizzle-kit push` are not used (ADR-016). Drizzle
+ORM is the query layer for authentication and application data; the runtime driver, pooling
+strategy, and migration connection strategy remain unresolved under ADR-003.
 
 The authentication persistence and migration workflow are approved (ADR-016). The same-origin
 authentication boundary, generated schema fields and constraints, module structure, deployment

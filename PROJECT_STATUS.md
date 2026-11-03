@@ -53,9 +53,11 @@ verified (see below). Phase 1 as a whole is **not complete**.
   10-second deadline (a stuck connection forces a non-zero exit), and close failures are logged
   rather than left unhandled. The dev server, built server, and graceful-shutdown path were
   observed locally; the shutdown logic itself is unit-tested with fake close functions.
-- Backend tests: five files, 230 tests. By default `npm test` runs four files (**229 passed, 1
+- Backend tests: six files, 250 tests. By default `npm test` runs five files (**249 passed, 1
   skipped**) because the `SELECT 1` database test skips when `TEST_DATABASE_URL` is unset; with a
-  local test database, five files and 230 tests pass.
+  local test database, six files and 250 tests are expected to pass. The database smoke test,
+  `apps/api/src/db/client.test.ts`, was not executed in the latest run, so its pass count is
+  expected here rather than verified.
 - The Next.js `/api/auth/*` forwarding route is implemented
   (`apps/web/src/app/api/auth/[...path]/route.ts`, core in `apps/web/src/lib/auth-proxy.ts`). It
   forwards only `GET`/`POST`/`OPTIONS` to the server-only `API_BASE_URL` origin, forwards an
@@ -68,9 +70,12 @@ verified (see below). Phase 1 as a whole is **not complete**.
   Next.js with its status and HTML body intact, while `PUT` returned 405 without reaching Express.
   The ADR-004 proxy architecture is accepted; only this forwarding route is verified.
 - Frontend tests: two files, 30 tests, passing locally in `npm test`.
-- **Not implemented: Better Auth.** Better Auth is not installed, configured, mounted, or
-  migrated. There is no dependency, handler, `baseURL`/`trustedOrigins` configuration, route,
-  schema, or migration for it.
+- **Better Auth dependencies installed and environment validated, nothing else.**
+  `better-auth@1.7.15` and `@better-auth/drizzle-adapter@1.7.15` are installed in `apps/api`, and
+  `apps/api/src/auth/config.ts` validates `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, and the optional
+  Google credential pair with unit tests that need no database. No Better Auth instance, handler,
+  route, `baseURL`/`trustedOrigins` wiring, schema, or migration exists, and nothing reads this
+  configuration at startup yet.
 - **Not implemented or verified: any authentication flow.** Registration, sign-in, sign-out,
   sessions, session cookies through the proxy, Google OAuth, and the callback are all absent. The
   forwarding route would reach them if they existed, but that behavior has never been observed.
@@ -123,11 +128,12 @@ Architecture / technical:
 - Validate Better Auth behind the implemented forwarding route with a small integration test
   (ADR-004): a session cookie set by Express and returned through the proxy, `trustedOrigins`
   behavior, and the Google callback are all unverified.
-- Drizzle ORM as the application query layer, exact runtime driver (HTTP vs. pooled TCP), pooling
-  behavior, and migration connection strategy (ADR-003). Drizzle Kit is accepted as the only
-  migration workflow (ADR-016).
-- Pin and verify compatible Better Auth, Drizzle adapter, Drizzle ORM, and Drizzle Kit versions
-  before generating the auth schema (ADR-016).
+- Exact runtime driver (HTTP vs. pooled TCP), pooling behavior, and migration connection strategy
+  (ADR-003). Drizzle ORM is accepted as the query layer and Drizzle Kit as the only migration
+  workflow (ADR-016); neither has been exercised beyond the connection module.
+- Keep the installed `better-auth@1.7.15` / `@better-auth/drizzle-adapter@1.7.15` pins
+  compatible with `drizzle-orm` and `drizzle-kit`; upgrading any of them requires regenerating and
+  reviewing the auth schema (ADR-016).
 - How to handle Render Free cold starts for a public mock endpoint — to be reassessed before the
   public portfolio launch (ADR-008).
 
@@ -144,10 +150,24 @@ The following choices are recorded as accepted decisions but have no implementat
   authentication user IDs are approved subject to generated-schema verification (ADR-016).
 - Account deletion cascading through projects, endpoints, scenarios, and request history. Session
   and linked-account invalidation is intended behavior pending verification; session cookie
-  caching remains disabled initially (ADR-016).
+  caching remains disabled initially (ADR-016). The deletion flow itself is a separate future
+  task.
 - Drizzle Kit as the only migration workflow; Better Auth generates the auth schema and Drizzle
   Kit generates and applies reviewed migrations. `auth migrate` and `drizzle-kit push` are
   prohibited (ADR-016).
+- Drizzle ORM as the query layer for authentication and application data, bound to Better Auth
+  through `@better-auth/drizzle-adapter@1.7.15` (ADR-003, ADR-016). Only the connection module
+  exists; no schema or query uses it yet.
+- Two migration steps: the first contains only the `auth` Better Auth tables and creates the
+  `auth` schema through reviewed SQL; the second adds the `public` application tables and the
+  cross-schema foreign keys (ADR-016). Neither migration has been generated or applied.
+- Optional Google provider: configured only when both `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET` are present; a single credential fails configuration validation
+  (ADR-016). Not implemented.
+- Better Auth's read-only `check schema` command is permitted as a consistency check and never
+  applies migrations (ADR-016). No script or CI step exists yet.
+- Timezone-aware timestamps for authentication expiry and session data are preferred, subject to
+  compatibility verification when the generated schema is reviewed (ADR-016).
 - Seven-day request-history retention (ADR-016); no retention job or index exists yet.
 
 Local PostgreSQL with a separate test database is already implemented (`34cd4ab`); neither
@@ -157,8 +177,11 @@ database contains the accepted schema yet.
 
 - Management API requests through the same-origin proxy; only `/api/auth/*` forwarding is
   implemented (ADR-004).
-- Drizzle ORM as the application query layer, plus the runtime driver, pooling strategy, and
-  migration connection strategy (ADR-003).
+- Runtime driver, pooling strategy, and migration connection strategy (ADR-003). Drizzle ORM as
+  the query layer is accepted; these connection details are not.
+- Client IP handling and rate limiting behind the same-origin proxy. Express sees the Next.js
+  proxy's address, so recorded session IPs and per-IP rate limiting would be coarse until a
+  trusted client-IP strategy is approved (ADR-016).
 - Initial resource limits other than seven-day retention: 10 scenarios per endpoint, 64 KiB
   request body, 64 KiB JSON response body, 5,000 ms max delay, and history page size 50/100
   (ADR-013).
@@ -192,10 +215,12 @@ Remaining **Phase 0** discovery/validation work:
 
 Remaining **Phase 1** foundation work (not yet started unless noted):
 
-- Application database connectivity and the first reviewed Drizzle Kit migration, including the
-  generated `auth` schema and its verification; the local test database is available (`34cd4ab`).
+- The first reviewed Drizzle Kit migration (the `auth` tables, then the `public` tables and
+  cross-schema foreign keys), including verification of the generated `auth` schema. Database
+  connectivity, the runtime pool, root `.env` loading, and the local test database already exist
+  (`34cd4ab`).
 - CI configuration and lint/format tooling.
-- Migration connection configuration (the runtime pool and root `.env` loading now exist) and
-  the first reviewed migration.
+- Migration connection configuration; the runtime pool exists, but the migration connection
+  strategy remains unresolved (ADR-003).
 
 Each task requires approval before implementation begins.
