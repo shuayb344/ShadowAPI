@@ -1,4 +1,8 @@
-// Application tables will be added in later tasks. Keeping this module empty
-// lets Drizzle Kit resolve the configured schema path without defining a schema
-// that has not been approved yet.
-export {};
+/**
+ * Root schema module for Drizzle ORM and Drizzle Kit.
+ *
+ * Exports all database schema definitions across schemas. Per ADR-016, Better
+ * Auth owns the "auth" schema, while ShadowAPI application tables will reside
+ * in the "public" schema.
+ */
+export * from "./auth-schema.js";

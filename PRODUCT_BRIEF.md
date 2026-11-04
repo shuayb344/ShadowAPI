@@ -66,10 +66,13 @@ verified yet (see `DECISIONS.md`, ADR-004).
 
 **[APPROVED] Authentication persistence.** Better Auth is self-hosted inside the Express API and
 shares one PostgreSQL database with the application. Better Auth owns the `auth` schema;
-ShadowAPI owns the `public` schema. Authentication user IDs are intended to be UUIDs, subject to
-generated-schema verification. Migrations use Drizzle Kit only (see `DECISIONS.md`, ADR-016).
-The session, cookie, and Google OAuth integration still require a small integration test; the
-forwarding route itself is implemented but no authentication flow has been verified.
+ShadowAPI owns the `public` schema. Authentication user IDs are verified UUIDs (generated via
+`pg_catalog.gen_random_uuid()`). Migrations use Drizzle Kit only (see `DECISIONS.md`, ADR-016).
+The `auth` schema tables (`user`, `session`, `account`, `verification`) and their standard Drizzle
+0.x relations are defined, and the first reviewed migration has been applied to development. The
+Better Auth factory and environment validation are implemented. Better Auth is not yet mounted on
+the Express HTTP router, so end-to-end authentication flows (registration, sign-in, sign-out, session
+cookies through the proxy, and Google OAuth callbacks) remain future work.
 
 ### 4.2 Projects — [APPROVED]
 

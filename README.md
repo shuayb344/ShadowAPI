@@ -35,14 +35,15 @@ See `PRODUCT_BRIEF.md` for the full requirement set and the deferred-feature lis
 
 ## Architecture
 
-The authentication persistence architecture is approved but not implemented. See `DECISIONS.md`
-(ADR-016) for the decision and its pending verification items.
+The authentication persistence architecture is partially implemented (foundation, schema, and
+initial migration applied; Express mounting and user flows pending). See `DECISIONS.md` (ADR-016)
+for details.
 
 - **Modular monolith.** One Express application hosts the authenticated management API and the
   public mock-serving engine, with clearly separated modules.
 - **Self-hosted Better Auth.** Better Auth runs inside the Express API and owns the `auth`
   schema. ShadowAPI owns the `public` schema in the same PostgreSQL database. `auth.user.id` is
-  intended to be a UUID, subject to generated-schema verification.
+  a verified UUID with default `pg_catalog.gen_random_uuid()`.
 - **Same-origin proxy boundary (accepted).** The browser talks only to the Next.js frontend,
   which proxies authentication and management API requests to Express; public mock requests may
   call the Express backend's public hostname directly. This keeps session cookies first-party.
@@ -56,9 +57,8 @@ The authentication persistence architecture is approved but not implemented. See
   Drizzle Kit generates and applies reviewed migrations. `auth migrate` and `drizzle-kit push`
   are not used.
 
-The management-proxy scope, schema fields and constraints, generated UUID behavior, module
-structure, database driver/pooling, migration connection details, and origins still require
-implementation and verification (see `DECISIONS.md`).
+The management-proxy scope, schema fields and constraints, production migration connection
+details, and origins still require implementation and verification (see `DECISIONS.md`).
 
 ### High-level request workflow
 
@@ -77,8 +77,8 @@ errors; disabled endpoints do not serve configured responses.
 |---|---|---|
 | Frontend | Next.js, React, TypeScript; Tailwind CSS and shadcn/ui planned | Partially implemented — Next.js, React, TypeScript |
 | Backend | Node.js, Express 5, TypeScript | Implemented — `GET /health` |
-| Database | PostgreSQL; Drizzle ORM and Drizzle Kit | PostgreSQL, Drizzle ORM as query layer, and the Drizzle Kit migration workflow approved (ADR-003, ADR-016); connection module added; schema, migrations, and runtime pooling strategy pending |
-| Authentication | Better Auth, self-hosted in Express | Approved (ADR-016); `better-auth` and `@better-auth/drizzle-adapter` installed and environment validation implemented; no instance, routes, schema, or migration |
+| Database | PostgreSQL; Drizzle ORM and Drizzle Kit | Implemented runtime foundation — `pg` driver, one startup pool per API process with graceful shutdown, `auth` schema, and initial migration applied to development; `public` application schema and production migration connection strategy pending (ADR-003, ADR-016) |
+| Authentication | Better Auth, self-hosted in Express | Approved (ADR-016); Better Auth environment validation, factory with dependency injection, Drizzle adapter in `auth` schema, and initial migration implemented and verified; Express route mounting, proxy integration test, and login flows pending |
 | Frontend hosting | Vercel | Planned — free-tier limits noted in `DECISIONS.md` |
 | Backend hosting | Render | Planned — free-tier cold starts noted in `DECISIONS.md` |
 | Database hosting | Neon | Planned — free-tier limits noted in `DECISIONS.md` |

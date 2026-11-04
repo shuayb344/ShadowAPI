@@ -428,15 +428,41 @@ deployment (Phase 6).
   Neon Managed Better Auth was rejected for this architecture because it is consumed through a
   Next.js server SDK and does not currently support a separate Express backend deployment; using
   it would require an undocumented custom trust bridge.
+- **Implementation verification (Phase 1 milestone):**
+  - **Schema and tables:** `apps/api/src/db/auth-schema.ts` defines `user`, `session`, `account`, and
+    `verification` inside `pgSchema("auth")`. Re-exported via `apps/api/src/db/schema.ts`.
+  - **Generator compatibility resolution:** The Better Auth adapter generator
+    (`@better-auth/drizzle-adapter@1.7.15`) hardcodes `defineRelationsPart`, which is unexported in
+    `drizzle-orm@0.45.4`. The schema was authored using standard Drizzle 0.x `relations()`
+    (`userRelations`, `sessionRelations`, `accountRelations`), which `@better-auth/drizzle-adapter`
+    fully supports via `db._.schema`.
+  - **UUID primary keys:** All four tables use UUID primary keys with default
+    ``sql`pg_catalog.gen_random_uuid()` ``.
+  - **Timezone-aware timestamps:** All timestamp columns use `{ withTimezone: true }` (`timestamptz`),
+    verified compatible with Better Auth's schema validation check.
+  - **Foreign keys and indexes:** Cascade deletion (`ON DELETE cascade`) on `session.user_id` and
+    `account.user_id`, unique constraints on `user.email` and `session.token`, and indexes on
+    `session.user_id`, `account.user_id`, and `verification.identifier` were confirmed in migration
+    `0000_wide_enchantress.sql`.
+  - **First migration applied:** Migration `0000_wide_enchantress.sql` was reviewed and applied to
+    `shadowapi_dev` via `drizzle-kit migrate`.
+  - **Auth factory:** `apps/api/src/auth/auth.ts` implements `createAuth(db, config)` with dependency
+    injection, Drizzle adapter in `auth` schema, lazy Google OAuth provider registration, and UUID
+    generation without performing database I/O at instantiation.
+  - **Unverified items remaining:** Mounting Better Auth on the Express HTTP router
+    (`apps/api/src/app.ts`), end-to-end proxy authentication flows, session cookie round-trips,
+    Google OAuth callback execution, and cross-schema migration step 2 (`public.projects.owner_id`
+    foreign key).
 - **Consequences / pending verification:**
   - Confirm the generated `auth` schema uses `pgSchema("auth")` and creates the schema, tables,
-    indexes, and foreign keys expected by Better Auth.
-  - Confirm `auth.user.id` is a PostgreSQL UUID with an appropriate default, and confirm how
-    Better Auth returns that ID at its API boundary.
-  - Confirm Better Auth's generated session and account relationships to `auth.user`, and verify
-    that user deletion invalidates sessions rather than leaving usable rows behind.
+    indexes, and foreign keys expected by Better Auth (verified on `shadowapi_dev`).
+  - Confirm `auth.user.id` is a PostgreSQL UUID with an appropriate default (verified:
+    `pg_catalog.gen_random_uuid()`), and confirm how Better Auth returns that ID at its API boundary.
+  - Confirm Better Auth's generated session and account relationships to `auth.user` (verified:
+    cascades on delete in migration), and verify that user deletion invalidates sessions rather than
+    leaving usable rows behind.
   - Confirm Drizzle Kit generates a valid cross-schema foreign key and orders schema/table
-    creation correctly on a freshly created test database.
+    creation correctly on a freshly created test database when migration step 2 (`public`) is added.
   - Confirm the application role has the privileges required for `auth` schema access and
     foreign-key checks.
   - Confirm the recommended direct migration connection and Drizzle Kit journal behavior.
@@ -493,5 +519,5 @@ deployment (Phase 6).
 | 013 | Initial resource limits | Partially accepted — 7-day history retention approved; other limits proposed |
 | 014 | Initial hard-deletion semantics | Accepted (user deletion cascade defined in ADR-016) |
 | 015 | Approved initial data-model decisions | Accepted (listed implementation and product details unresolved) |
-| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture (implementation details pending verification) |
+| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, and migration step 1 implemented; Express mounting and user flows pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |

@@ -53,11 +53,17 @@ verified (see below). Phase 1 as a whole is **not complete**.
   10-second deadline (a stuck connection forces a non-zero exit), and close failures are logged
   rather than left unhandled. The dev server, built server, and graceful-shutdown path were
   observed locally; the shutdown logic itself is unit-tested with fake close functions.
-- Backend tests: six files, 250 tests. By default `npm test` runs five files (**249 passed, 1
+- **Latest verification (Phase 1 authentication foundation):**
+  - API tests: 257 passed (7 test files; all tests passing when connected to the local test database).
+  - Web tests: 30 passed (2 test files).
+  - Both TypeScript checks passed (`npm run typecheck` across workspaces).
+  - Both production builds passed (`npm run build` across workspaces).
+  - Development migration applied and database structure verified (`0000_wide_enchantress.sql`
+    applied to `shadowapi_dev`, with tables, indexes, constraints, and cascades confirmed in PostgreSQL).
+- Backend tests: seven files, 257 tests. By default `npm test` runs six files (**256 passed, 1
   skipped**) because the `SELECT 1` database test skips when `TEST_DATABASE_URL` is unset; with a
-  local test database, six files and 250 tests are expected to pass. The database smoke test,
-  `apps/api/src/db/client.test.ts`, was not executed in the latest run, so its pass count is
-  expected here rather than verified.
+  local test database configured, seven files and 257 tests pass. All auth factory tests pass
+  cleanly without schema-mismatch warnings.
 - The Next.js `/api/auth/*` forwarding route is implemented
   (`apps/web/src/app/api/auth/[...path]/route.ts`, core in `apps/web/src/lib/auth-proxy.ts`). It
   forwards only `GET`/`POST`/`OPTIONS` to the server-only `API_BASE_URL` origin, forwards an
@@ -70,17 +76,29 @@ verified (see below). Phase 1 as a whole is **not complete**.
   Next.js with its status and HTML body intact, while `PUT` returned 405 without reaching Express.
   The ADR-004 proxy architecture is accepted; only this forwarding route is verified.
 - Frontend tests: two files, 30 tests, passing locally in `npm test`.
-- **Better Auth dependencies installed and environment validated, nothing else.**
-  `better-auth@1.7.15` and `@better-auth/drizzle-adapter@1.7.15` are installed in `apps/api`, and
-  `apps/api/src/auth/config.ts` validates `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, and the optional
-  Google credential pair with unit tests that need no database. No Better Auth instance, handler,
-  route, `baseURL`/`trustedOrigins` wiring, schema, or migration exists, and nothing reads this
-  configuration at startup yet.
-- **Not implemented or verified: any authentication flow.** Registration, sign-in, sign-out,
-  sessions, session cookies through the proxy, Google OAuth, and the callback are all absent. The
-  forwarding route would reach them if they existed, but that behavior has never been observed.
-  The same-origin proxy is therefore accepted in architecture only, and authentication does not
-  work yet.
+- **Better Auth foundation, auth schema, and initial migration implemented and verified.**
+  - `better-auth@1.7.15` and `@better-auth/drizzle-adapter@1.7.15` are installed in `apps/api`.
+  - `apps/api/src/auth/config.ts` validates `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, and the optional
+    Google credential pair.
+  - `apps/api/src/auth/auth.ts` implements `createAuth(db, config)` using dependency injection:
+    it configures Better Auth with the Drizzle adapter in the `auth` schema, UUID ID generation,
+    disabled telemetry, and lazy Google social provider registration without performing database
+    I/O or opening additional pools at construction.
+  - `apps/api/src/db/auth-schema.ts` defines the four Better Auth tables (`user`, `session`,
+    `account`, `verification`) in `pgSchema("auth")` with UUID primary keys defaulting to
+    `pg_catalog.gen_random_uuid()`, timezone-aware timestamps (`timestamp({ withTimezone: true })`),
+    foreign-key cascades (`ON DELETE cascade`), indexes, and standard Drizzle 0.x `relations()`
+    (`userRelations`, `sessionRelations`, `accountRelations`).
+  - `apps/api/src/db/schema.ts` re-exports the auth schema, registering it with the Drizzle client
+    and Drizzle Kit.
+  - The first reviewed Drizzle Kit migration (`apps/api/drizzle/0000_wide_enchantress.sql`) was
+    generated and successfully applied to `shadowapi_dev`. Tables, indexes, unique constraints,
+    and foreign keys were verified in PostgreSQL.
+- **Not implemented or verified: any authentication flow or HTTP mounting.** Registration, sign-in,
+  sign-out, sessions, session cookies through the proxy, Google OAuth flows, and the callback are all
+  absent. Better Auth is not yet mounted on the Express router (`apps/api/src/app.ts`), so Express
+  returns 404 for any auth endpoint. The same-origin proxy is therefore accepted in architecture only,
+  and authentication does not work end-to-end yet.
 - The API scripts load the root `.env` through Node's built-in `--env-file-if-exists` (Node
   >= 22.9), with shell-provided values taking precedence; no `dotenv` dependency was added. The
   frontend reads `API_BASE_URL` from its own process environment or `apps/web/.env.local`, not
@@ -96,8 +114,10 @@ verified (see below). Phase 1 as a whole is **not complete**.
 
 ## Not yet done (and not claimed)
 
-- No database schema, no migrations, and no application route that uses the database
-  connection.
+- Better Auth is not yet mounted on Express (`apps/api/src/app.ts`), so authentication endpoints
+  are not reachable over HTTP.
+- No application domain schema (`public`), cross-schema foreign keys, or application route that
+  uses the database connection.
 - No CI configuration and no lint/format tooling wired up.
 - No deployment configured or verified — **nothing is deployed**.
 - No end-to-end tests; the frontend tests cover only the auth forwarding route.
@@ -114,9 +134,6 @@ Product / design:
   mechanism is unresolved.
 - Implement and test database deletion mechanics for the approved semantics, including the
   user-to-project cascade and session invalidation (ADR-014, ADR-015, and ADR-016).
-- Verify the generated auth schema: UUID type/default, table and constraint names, cross-schema
-  foreign-key ordering, application-role privileges, and Better Auth's actual user-deletion
-  cascade (ADR-016).
 - Resolve exact path and scenario-name validation rules, the remaining proposed resource limits,
   and the exact public URL format (ADR-013 and ADR-015).
 - Behavior for HTTP methods beyond GET/POST/PUT/PATCH/DELETE.
@@ -125,12 +142,13 @@ Product / design:
 
 Architecture / technical:
 
-- Validate Better Auth behind the implemented forwarding route with a small integration test
-  (ADR-004): a session cookie set by Express and returned through the proxy, `trustedOrigins`
-  behavior, and the Google callback are all unverified.
-- Exact runtime driver (HTTP vs. pooled TCP), pooling behavior, and migration connection strategy
-  (ADR-003). Drizzle ORM is accepted as the query layer and Drizzle Kit as the only migration
-  workflow (ADR-016); neither has been exercised beyond the connection module.
+- Mount Better Auth in Express and validate it behind the implemented forwarding route with a small
+  integration test (ADR-004): a session cookie set by Express and returned through the proxy,
+  `trustedOrigins` behavior, and the Google callback are all unverified.
+- Production Neon connection pooling and migration connection strategy (ADR-003). Drizzle ORM
+  is accepted as the query layer, the runtime database driver (`pg` with single startup pool) is
+  implemented, and Drizzle Kit migration 1 has run against `shadowapi_dev`; production connection
+  details remain to be decided.
 - Keep the installed `better-auth@1.7.15` / `@better-auth/drizzle-adapter@1.7.15` pins
   compatible with `drizzle-orm` and `drizzle-kit`; upgrading any of them requires regenerating and
   reviewing the auth schema (ADR-016).
@@ -142,12 +160,14 @@ Architecture / technical:
 The following choices are recorded as accepted decisions but have no implementation yet.
 
 - Self-hosted Better Auth inside the Express API, with authentication and application data in one
-  PostgreSQL database under separate `auth` and `public` schemas (ADR-016). No auth code,
-  dependency, schema, or migration exists yet.
+  PostgreSQL database under separate `auth` and `public` schemas (ADR-016). **Partially implemented:**
+  The auth factory, environment validation, `auth` schema, and initial migration exist; mounting on
+  Express, proxy integration test, and user flows are not yet implemented.
 - Same-origin proxy boundary (ADR-004). **Partially implemented:** the `/api/auth/*` forwarding
   route exists and is tested; the management API proxy does not.
 - `public.projects.owner_id` as a UUID referencing `auth.user.id` with `ON DELETE CASCADE`; UUID
-  authentication user IDs are approved subject to generated-schema verification (ADR-016).
+  authentication user IDs are verified in `auth.user` (`pg_catalog.gen_random_uuid()`); the
+  application table and cross-schema constraint remain to be created in migration step 2 (ADR-016).
 - Account deletion cascading through projects, endpoints, scenarios, and request history. Session
   and linked-account invalidation is intended behavior pending verification; session cookie
   caching remains disabled initially (ADR-016). The deletion flow itself is a separate future
@@ -156,22 +176,22 @@ The following choices are recorded as accepted decisions but have no implementat
   Kit generates and applies reviewed migrations. `auth migrate` and `drizzle-kit push` are
   prohibited (ADR-016).
 - Drizzle ORM as the query layer for authentication and application data, bound to Better Auth
-  through `@better-auth/drizzle-adapter@1.7.15` (ADR-003, ADR-016). Only the connection module
-  exists; no schema or query uses it yet.
+  through `@better-auth/drizzle-adapter@1.7.15` (ADR-003, ADR-016). Implemented for `auth`;
+  application tables pending.
 - Two migration steps: the first contains only the `auth` Better Auth tables and creates the
-  `auth` schema through reviewed SQL; the second adds the `public` application tables and the
-  cross-schema foreign keys (ADR-016). Neither migration has been generated or applied.
+  `auth` schema through reviewed SQL (completed and applied to `shadowapi_dev`); the second adds
+  the `public` application tables and the cross-schema foreign keys (ADR-016).
 - Optional Google provider: configured only when both `GOOGLE_CLIENT_ID` and
   `GOOGLE_CLIENT_SECRET` are present; a single credential fails configuration validation
-  (ADR-016). Not implemented.
+  (ADR-016). Implemented in factory; end-to-end callback unverified.
 - Better Auth's read-only `check schema` command is permitted as a consistency check and never
   applies migrations (ADR-016). No script or CI step exists yet.
-- Timezone-aware timestamps for authentication expiry and session data are preferred, subject to
-  compatibility verification when the generated schema is reviewed (ADR-016).
+- Timezone-aware timestamps for authentication expiry and session data are verified and implemented
+  with `timestamp({ withTimezone: true })` in `auth-schema.ts` (ADR-016).
 - Seven-day request-history retention (ADR-016); no retention job or index exists yet.
 
-Local PostgreSQL with a separate test database is already implemented (`34cd4ab`); neither
-database contains the accepted schema yet.
+Local PostgreSQL with a separate test database is already implemented (`34cd4ab`); `shadowapi_dev`
+contains the verified `auth` schema from migration `0000_wide_enchantress.sql`.
 
 ## Still proposed
 
@@ -205,20 +225,17 @@ database contains the accepted schema yet.
 
 Remaining **Phase 0** discovery/validation work:
 
-- Install and configure Better Auth behind the implemented forwarding route, then validate the
-  session cookie, `trustedOrigins`, and Google callback with a small integration test (ADR-004).
-- Verify the approved auth persistence assumptions on a disposable database and update ADR-016 if
-  the generated UUID or cross-schema behavior differs (ADR-016).
+- Mount Better Auth in Express (`apps/api/src/app.ts`) before body parsers and validate the
+  implemented forwarding route with a small integration test (session cookie, `trustedOrigins`,
+  and Google callback) (ADR-004).
 - Resolve remaining data-model questions (path normalization, scenario-name validation, remaining
   limits, and public URL convention — ADR-015).
 - Resolve the remaining `[NEEDS VALIDATION]` items (mock URL convention, header limits).
 
 Remaining **Phase 1** foundation work (not yet started unless noted):
 
-- The first reviewed Drizzle Kit migration (the `auth` tables, then the `public` tables and
-  cross-schema foreign keys), including verification of the generated `auth` schema. Database
-  connectivity, the runtime pool, root `.env` loading, and the local test database already exist
-  (`34cd4ab`).
+- The second reviewed Drizzle Kit migration (the `public` tables and cross-schema foreign keys from
+  `public.projects.owner_id` to `auth.user.id`).
 - CI configuration and lint/format tooling.
 - Migration connection configuration; the runtime pool exists, but the migration connection
   strategy remains unresolved (ADR-003).

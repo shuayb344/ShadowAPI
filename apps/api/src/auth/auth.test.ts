@@ -1,0 +1,123 @@
+import { drizzle } from "drizzle-orm/node-postgres";
+import { describe, expect, it } from "vitest";
+
+import type { Database } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { createAuth } from "./auth.js";
+import { getAuthConfig } from "./config.js";
+
+function fakeEnv(overrides?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    BETTER_AUTH_URL: "http://localhost:3000",
+    BETTER_AUTH_SECRET: "a-test-secret-value",
+    ...overrides,
+  };
+}
+
+/**
+ * A real `NodePgDatabase` with no client attached. `drizzle.mock()` never opens
+ * a connection, so it exercises the real adapter and Better Auth code paths
+ * instead of a hand-written fake. The cast only reconciles the mock's `$client`
+ * placeholder with the production `Database` alias; it does not loosen the
+ * production type.
+ */
+function makeDrizzleDatabase(): Database {
+  return drizzle.mock({ schema }) as unknown as Database;
+}
+
+describe("createAuth", () => {
+  it("constructs an instance without touching the database", () => {
+    const config = getAuthConfig(fakeEnv());
+    const db = makeDrizzleDatabase();
+
+    const auth = createAuth(db, config);
+
+    expect(auth.options.baseURL).toBe("http://localhost:3000");
+    expect(auth.options.database).toBeTypeOf("function");
+  });
+
+  it("uses the supplied configuration instead of environment variables", () => {
+    const config = getAuthConfig(
+      fakeEnv({
+        BETTER_AUTH_URL: "https://app.example.com/",
+        BETTER_AUTH_SECRET: "configured-secret",
+      }),
+    );
+
+    // If the factory re-read process.env, it would pick up this value instead.
+    const previous = process.env.BETTER_AUTH_SECRET;
+    process.env.BETTER_AUTH_SECRET = "environment-secret";
+
+    try {
+      const auth = createAuth(makeDrizzleDatabase(), config);
+
+      expect(auth.options.secret).toBe("configured-secret");
+      expect(auth.options.baseURL).toBe("https://app.example.com");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.BETTER_AUTH_SECRET;
+      } else {
+        process.env.BETTER_AUTH_SECRET = previous;
+      }
+    }
+  });
+
+  it("configures PostgreSQL with the auth schema and UUID generation", () => {
+    const auth = createAuth(
+      makeDrizzleDatabase(),
+      getAuthConfig(fakeEnv()),
+    );
+
+    expect(auth.options.advanced?.database?.generateId).toBe("uuid");
+    expect(auth.options.telemetry?.enabled).toBe(false);
+  });
+
+  it("registers the google provider when credentials are configured", async () => {
+    const config = getAuthConfig(
+      fakeEnv({
+        GOOGLE_CLIENT_ID: "google-client-id",
+        GOOGLE_CLIENT_SECRET: "google-client-secret",
+      }),
+    );
+
+    const auth = createAuth(makeDrizzleDatabase(), config);
+    const context = await auth.$context;
+
+    expect(context.socialProviders.map((provider) => provider.id)).toContain(
+      "google",
+    );
+  });
+
+  it("registers no social provider when credentials are absent", async () => {
+    const config = getAuthConfig(fakeEnv());
+
+    expect(config.google).toBeNull();
+
+    const auth = createAuth(makeDrizzleDatabase(), config);
+    const context = await auth.$context;
+
+    expect(context.socialProviders).toEqual([]);
+  });
+
+  it("wires the Drizzle adapter with pg provider and the auth schema", async () => {
+    const auth = createAuth(makeDrizzleDatabase(), getAuthConfig(fakeEnv()));
+    const context = await auth.$context;
+
+    const adapterOptions = context.adapter.options as unknown as Record<
+      string,
+      unknown
+    >;
+
+    expect(adapterOptions.provider).toBe("pg");
+    expect(adapterOptions.schemaName).toBe("auth");
+  });
+
+  it("fails early when the configuration is invalid", () => {
+    expect(() =>
+      getAuthConfig({
+        BETTER_AUTH_SECRET: "x",
+        BETTER_AUTH_URL: "not-a-url",
+      }),
+    ).toThrow(/must be a valid absolute URL/);
+  });
+});
