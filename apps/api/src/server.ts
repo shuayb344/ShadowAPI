@@ -1,13 +1,41 @@
-import { app } from "./app.js";
+import { createApp } from "./app.js";
+import { createAuth } from "./auth/auth.js";
+import { getAuthConfig } from "./auth/config.js";
 import { createDatabaseConnection } from "./db/client.js";
 import { getDatabaseUrl } from "./db/config.js";
 import { createShutdownHandler } from "./shutdown.js";
 
 const port = Number(process.env.PORT ?? 3001);
 
+// Auth configuration is validated first so a missing or malformed secret or
+// base URL throws before creating the database pool.
+const authConfig = getAuthConfig();
+
 // One pool per process. Configuration errors throw here, before the HTTP server
 // starts, so a failed startup never leaves a pool behind.
 const database = createDatabaseConnection(getDatabaseUrl());
+
+let app: ReturnType<typeof createApp>;
+try {
+  const auth = createAuth(database.db, authConfig);
+  app = createApp({ auth });
+} catch (error) {
+  console.error(
+    "Failed to initialize application dependencies:",
+    error instanceof Error ? error.message : error,
+  );
+
+  try {
+    await database.close();
+  } catch (closeError) {
+    console.error(
+      "Failed to close the database pool after an initialization error:",
+      closeError instanceof Error ? closeError.message : closeError,
+    );
+  }
+
+  throw error;
+}
 
 // Express 5 calls the `listen` callback with the error on a failed bind, so the
 // startup message is tied to the `listening` event instead.
