@@ -47,6 +47,8 @@ export function createAuth(db: Database, config: AuthConfig) {
   });
 }
 
+export type Auth = ReturnType<typeof createAuth>;
+
 /**
  * Google sign-in is configured only when both credentials were validated. The
  * provider function is a lazy factory, so calling `createAuth` does not perform
