@@ -69,6 +69,7 @@ describe("createAuth", () => {
     );
 
     expect(auth.options.advanced?.database?.generateId).toBe("uuid");
+    expect(auth.options.emailAndPassword?.enabled).toBe(true);
     expect(auth.options.telemetry?.enabled).toBe(false);
   });
 

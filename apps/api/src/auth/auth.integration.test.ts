@@ -1,0 +1,263 @@
+import { eq } from "drizzle-orm";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { createApp } from "../app.js";
+import { createAuth } from "./auth.js";
+import { requireAuth } from "./middleware.js";
+import {
+  createDatabaseConnection,
+  type DatabaseConnection,
+} from "../db/client.js";
+import { getTestDatabaseUrl } from "../db/config.js";
+import { account, session, user } from "../db/schema.js";
+
+// Skip suite cleanly when TEST_DATABASE_URL is not configured
+const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+function extractCookies(res: request.Response): string {
+  const setCookie = res.headers["set-cookie"];
+  if (!setCookie) return "";
+  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
+  return cookies.map((c) => c.split(";")[0].trim()).join("; ");
+}
+
+function extractCookieValue(res: request.Response, cookieName: string): string | undefined {
+  const setCookie = res.headers["set-cookie"];
+  if (!setCookie) return undefined;
+  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
+  for (const c of cookies) {
+    const [nameVal] = c.split(";");
+    const [name, ...valParts] = nameVal.split("=");
+    if (name.trim() === cookieName) {
+      return valParts.join("=").trim();
+    }
+  }
+  return undefined;
+}
+
+describeWithDatabase("Better Auth PostgreSQL Integration", () => {
+  let connection: DatabaseConnection;
+  let app: ReturnType<typeof createApp>;
+  let testUserId: string;
+  const testEmail = `integration-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  const testPassword = "Password123!";
+  const testName = "Integration Test User";
+  let sessionCookieHeader = "";
+
+  beforeAll(() => {
+    // 1. Obtain test DB URL via getTestDatabaseUrl() to enforce safety guards
+    const url = getTestDatabaseUrl();
+
+    // 2. Create single database connection pool for the suite
+    connection = createDatabaseConnection(url);
+
+    // 3. Create Better Auth backed by PostgreSQL with a test-only secret
+    const auth = createAuth(connection.db, {
+      baseUrl: "http://localhost:3000",
+      secret: "test-auth-secret-for-integration-tests-only-32chars",
+      google: null,
+    });
+
+    // 4. Create Express application via dependency injection
+    app = createApp({ auth });
+
+    // 5. Register test-only protected endpoint using requireAuth
+    app.get("/test/protected", requireAuth(auth), (req, res) => {
+      res.status(200).json({
+        message: "Access granted",
+        user: req.user,
+      });
+    });
+  });
+
+  afterAll(async () => {
+    try {
+      if (connection) {
+        // Delete only the test user created by this suite
+        const deletedUsers = await connection.db
+          .delete(user)
+          .where(eq(user.email, testEmail))
+          .returning({ id: user.id });
+
+        if (deletedUsers.length > 0) {
+          const deletedId = deletedUsers[0].id;
+
+          // Verify cascading foreign-key deletion in PostgreSQL
+          const remainingAccounts = await connection.db
+            .select()
+            .from(account)
+            .where(eq(account.userId, deletedId));
+
+          const remainingSessions = await connection.db
+            .select()
+            .from(session)
+            .where(eq(session.userId, deletedId));
+
+          expect(remainingAccounts).toHaveLength(0);
+          expect(remainingSessions).toHaveLength(0);
+        }
+      }
+    } finally {
+      // Ensure the database pool is always closed
+      await connection?.close();
+    }
+  });
+
+  it("1. registers a new user with email and password (POST /api/auth/sign-up/email)", async () => {
+    const response = await request(app)
+      .post("/api/auth/sign-up/email")
+      .set("Origin", "http://localhost:3000")
+      .send({
+        name: testName,
+        email: testEmail,
+        password: testPassword,
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toHaveProperty("user");
+    expect(response.body.user.email).toBe(testEmail);
+    expect(response.body.user.name).toBe(testName);
+
+    testUserId = response.body.user.id;
+    expect(testUserId).toBeDefined();
+
+    // Verify session cookie was issued
+    const token = extractCookieValue(response, "better-auth.session_token");
+    expect(token).toBeDefined();
+
+    sessionCookieHeader = extractCookies(response);
+    expect(sessionCookieHeader).toContain("better-auth.session_token=");
+  });
+
+  it("2. persists user and account records in PostgreSQL", async () => {
+    // Verify user in PostgreSQL
+    const [persistedUser] = await connection.db
+      .select()
+      .from(user)
+      .where(eq(user.id, testUserId));
+
+    expect(persistedUser).toBeDefined();
+    expect(persistedUser.email).toBe(testEmail);
+    expect(persistedUser.name).toBe(testName);
+    expect(persistedUser.createdAt).toBeInstanceOf(Date);
+
+    // Verify account in PostgreSQL
+    const persistedAccounts = await connection.db
+      .select()
+      .from(account)
+      .where(eq(account.userId, testUserId));
+
+    expect(persistedAccounts).toHaveLength(1);
+    expect(persistedAccounts[0].providerId).toBe("credential");
+    expect(persistedAccounts[0].password).toBeDefined();
+    expect(persistedAccounts[0].password).not.toBe(testPassword); // Must be securely hashed
+  });
+
+  it("3. signs in with registered credentials (POST /api/auth/sign-in/email)", async () => {
+    const response = await request(app)
+      .post("/api/auth/sign-in/email")
+      .set("Origin", "http://localhost:3000")
+      .send({
+        email: testEmail,
+        password: testPassword,
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toHaveProperty("user");
+    expect(response.body.user.email).toBe(testEmail);
+    expect(response.body.user.id).toBe(testUserId);
+
+    const token = extractCookieValue(response, "better-auth.session_token");
+    expect(token).toBeDefined();
+
+    // Update active session cookie
+    sessionCookieHeader = extractCookies(response);
+  });
+
+  it("4. persists session record in PostgreSQL", async () => {
+    const persistedSessions = await connection.db
+      .select()
+      .from(session)
+      .where(eq(session.userId, testUserId));
+
+    expect(persistedSessions.length).toBeGreaterThanOrEqual(1);
+    const activeSession = persistedSessions[0];
+    expect(activeSession.token).toBeDefined();
+    expect(activeSession.expiresAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it("5. retrieves the authenticated user and session (GET /api/auth/get-session)", async () => {
+    const response = await request(app)
+      .get("/api/auth/get-session")
+      .set("Origin", "http://localhost:3000")
+      .set("Cookie", sessionCookieHeader);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toHaveProperty("user");
+    expect(response.body).toHaveProperty("session");
+    expect(response.body.user.email).toBe(testEmail);
+    expect(response.body.user.id).toBe(testUserId);
+    expect(response.body.session.userId).toBe(testUserId);
+  });
+
+  it("6. grants access to protected endpoint with valid session cookie", async () => {
+    const response = await request(app)
+      .get("/test/protected")
+      .set("Cookie", sessionCookieHeader);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      message: "Access granted",
+      user: expect.objectContaining({
+        id: testUserId,
+        email: testEmail,
+        name: testName,
+      }),
+    });
+  });
+
+  it("7. rejects access to protected endpoint without session cookie (HTTP 401)", async () => {
+    const response = await request(app).get("/test/protected");
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({
+      error: "Unauthorized",
+      message: "Authentication required",
+    });
+  });
+
+  it("8. rejects access to protected endpoint with invalid session cookie (HTTP 401)", async () => {
+    const response = await request(app)
+      .get("/test/protected")
+      .set("Cookie", "better-auth.session_token=invalid-non-existent-session-token");
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({
+      error: "Unauthorized",
+      message: "Authentication required",
+    });
+  });
+
+  it("9. signs out and invalidates the session (POST /api/auth/sign-out)", async () => {
+    const response = await request(app)
+      .post("/api/auth/sign-out")
+      .set("Origin", "http://localhost:3000")
+      .set("Cookie", sessionCookieHeader);
+
+    expect(response.status).toBe(200);
+  });
+
+  it("10. rejects access to protected endpoint when reusing invalidated session cookie (HTTP 401)", async () => {
+    const response = await request(app)
+      .get("/test/protected")
+      .set("Cookie", sessionCookieHeader);
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({
+      error: "Unauthorized",
+      message: "Authentication required",
+    });
+  });
+});

@@ -35,6 +35,9 @@ export function createAuth(db: Database, config: AuthConfig) {
       provider: "pg",
       schemaName: "auth",
     }),
+    emailAndPassword: {
+      enabled: true,
+    },
     advanced: {
       database: {
         generateId: "uuid",
