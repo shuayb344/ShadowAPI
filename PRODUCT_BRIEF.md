@@ -61,18 +61,28 @@ same-origin from the frontend: the browser talks only to the Next.js frontend, w
 management/authentication requests to Express. Public mock requests may call the Express
 backend's public hostname directly. This keeps the session cookie first-party and avoids
 third-party-cookie problems (e.g. Safari ITP). The `/api/auth/*` forwarding route is implemented
-and tested; the management proxy and Better Auth itself are not, so no authentication flow is
-verified yet (see `DECISIONS.md`, ADR-004).
+and tested; the management API proxy is not yet implemented (see `DECISIONS.md`, ADR-004).
 
 **[APPROVED] Authentication persistence.** Better Auth is self-hosted inside the Express API and
 shares one PostgreSQL database with the application. Better Auth owns the `auth` schema;
 ShadowAPI owns the `public` schema. Authentication user IDs are verified UUIDs (generated via
 `pg_catalog.gen_random_uuid()`). Migrations use Drizzle Kit only (see `DECISIONS.md`, ADR-016).
 The `auth` schema tables (`user`, `session`, `account`, `verification`) and their standard Drizzle
-0.x relations are defined, and the first reviewed migration has been applied to development. The
-Better Auth factory and environment validation are implemented. Better Auth is not yet mounted on
-the Express HTTP router, so end-to-end authentication flows (registration, sign-in, sign-out, session
-cookies through the proxy, and Google OAuth callbacks) remain future work.
+0.x relations are defined, and the first reviewed migration has been applied to development.
+
+**Current implementation status.**
+- **Backend:** Better Auth is mounted on the Express application (`/api/auth/*splat`) before
+  body parsers. Backend session middleware (`requireAuth`) enforces authentication against Better Auth.
+  Integration tests against PostgreSQL verify email/password registration, automatic session
+  creation, separate sign-in, session retrieval (`GET /api/auth/get-session`), protected endpoint
+  access, and sign-out invalidation.
+- **Frontend:** The Next.js frontend has a shared Better Auth client, functional sign-up (`/sign-up`)
+  and sign-in (`/sign-in`) pages that redirect to `/dashboard` upon success, and a protected
+  dashboard (`/dashboard`) that verifies session state, prevents content flashing, and provides a
+  sign-out action with a synchronous concurrency lock.
+- **Pending:** Google OAuth end-to-end flow, management API proxying, project CRUD, resource
+  ownership enforcement across application entities, and a complete browser-to-deployed
+  authentication flow are not yet implemented or verified.
 
 ### 4.2 Projects — [APPROVED]
 
@@ -168,8 +178,10 @@ collision-avoidance strategy must be confirmed during architecture design.
 
 **[APPROVED] Hosting boundary.** Management and authentication traffic is same-origin behind the
 frontend proxy, while public mock requests may be sent directly to the Express backend's public
-hostname. Only the `/api/auth/*` forwarding route is implemented so far. See §4.1 and
-`DECISIONS.md` (ADR-004).
+hostname. For authentication, the Next.js `/api/auth/*` forwarding route, frontend auth client,
+and sign-up, sign-in, and dashboard pages are implemented; the general management API proxy,
+public mock routing, and live deployment are not yet implemented. See §4.1 and `DECISIONS.md`
+(ADR-004).
 
 Expected behavior:
 

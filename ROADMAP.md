@@ -54,8 +54,9 @@ Tasks:
 > `auth` schema (`user`, `session`, `account`, `verification`) defined with UUID keys,
 > `timestamptz`, and standard Drizzle 0.x relations. The first reviewed Drizzle Kit migration
 > (`0000_wide_enchantress.sql`) has been generated and successfully applied to `shadowapi_dev`.
-> Better Auth is not yet mounted on Express, and the `public` application schema, CI, and
-> linting/formatting remain outstanding. Phase 1 is not complete.
+> Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). The `public`
+> application schema (migration step 2), CI, and linting/formatting remain outstanding. Phase 1
+> is not complete.
 
 Tasks:
 
@@ -86,15 +87,29 @@ Tasks:
 **Outcome:** Users can register, sign in (including Google), and manage projects with enforced
 ownership isolation.
 
+> **Progress: partially implemented.** Backend authentication is mounted in Express with session
+> middleware and full PostgreSQL integration test coverage for email/password registration,
+> automatic sign-in, explicit sign-in, session verification, and sign-out invalidation. The Next.js
+> frontend has a shared Better Auth client, functional `/sign-up` and `/sign-in` pages redirecting
+> to `/dashboard`, and a protected `/dashboard` route with session checking and concurrency-locked
+> sign-out. Google OAuth end-to-end flow, cross-schema `public.projects.owner_id` foreign key,
+> management API proxying, project CRUD, and resource ownership enforcement remain outstanding.
+> Phase 2 is not complete.
+
 Tasks:
 
 - Implement self-hosted Better Auth inside Express with the generated `auth` schema and the
-  `public.projects.owner_id` foreign key (ADR-016).
-- Implement registration and sign-in.
-- Integrate Google sign-in.
-- Validate the implemented `/api/auth/*` forwarding route and Better Auth with a small
-  integration test (session cookie, Google callback).
-- Implement authorization and ownership checks.
+  `public.projects.owner_id` foreign key (ADR-016) (auth schema and Express mounting complete;
+  cross-schema foreign key pending migration step 2).
+- Implement registration and sign-in (email/password registration, automatic sign-in, separate
+  sign-in, frontend sign-up/sign-in pages, and protected dashboard complete; Google OAuth pending).
+- Implement backend session middleware (`requireAuth` complete and tested).
+- Validate the implemented `/api/auth/*` forwarding route and Better Auth with integration tests
+  (API integration tests against PostgreSQL and Next.js proxy unit tests complete; combined live
+  browser-to-proxy-to-Express testing and Google callback unverified).
+- Integrate Google sign-in (configuration validation complete; OAuth callback and live flow unverified).
+- Implement authorization and ownership checks (session middleware complete; project resource
+  ownership checks pending project implementation).
 - Implement project management (create/list/view/rename/delete).
 - Test ownership isolation.
 

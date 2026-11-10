@@ -86,10 +86,12 @@ deployment (Phase 6).
 
 ## ADR-004 — Same-origin proxy authentication boundary with Better Auth
 
-- **Status:** Accepted — the same-origin proxy architecture is approved, and the Next.js
-  `/api/auth/*` forwarding route that implements its authentication half is implemented and
-  tested. Better Auth itself, the management proxy, and all authentication flows remain
-  unimplemented and unverified (see **Implementation status** below).
+- **Status:** Accepted — the same-origin proxy architecture is approved. The Next.js `/api/auth/*`
+  forwarding route, frontend Better Auth client, and sign-up, sign-in, and dashboard pages are
+  implemented and tested in `apps/web`. On the backend, Better Auth is mounted on Express, session
+  middleware is implemented, and email/password authentication flows are verified in PostgreSQL
+  integration tests (`apps/api`). The management API proxy, Google OAuth end-to-end flow, and live
+  deployment remain unverified (see **Implementation status** below).
 - **Context:** The product needs email/password plus Google OAuth, session management, and a
   clean Express integration. A cross-origin frontend/API split risks third-party-cookie problems
   (e.g. Safari ITP) for the session cookie.
@@ -110,15 +112,33 @@ deployment (Phase 6).
     `apps/web/src/app/api/auth/[...path]/route.ts` (core in `apps/web/src/lib/auth-proxy.ts`)
     forwards `GET`, `POST`, and `OPTIONS` to the server-only `API_BASE_URL` origin, preserving the
     path, query string, body bytes, upstream status, and body, and re-emitting each `Set-Cookie`
-    separately. Upstream failures return a generic `502`; a missing or malformed `API_BASE_URL`
-    returns a generic `500`. Behavior is unit-tested with a stubbed `fetch`, and one live
-    pass-through against the running Express API was observed. That is the only observed
-    behavior.
+    separately, with 64 KiB body buffering. Tested via 30 unit and route tests.
+  - **Shared frontend Better Auth client — implemented and tested.**
+    `apps/web/src/lib/auth-client.ts` initializes `createAuthClient()` without an explicit `baseURL`,
+    targeting same-origin `/api/auth/*`. Tested in `apps/web/src/lib/auth-client.test.ts`.
+  - **Frontend authentication pages — implemented and tested.**
+    - `/sign-up` (`apps/web/src/app/sign-up/page.tsx`): controlled inputs, validation, API/network
+      error handling, loading states, duplicate submission guard, and redirects to `/dashboard` (9
+      component tests).
+    - `/sign-in` (`apps/web/src/app/sign-in/page.tsx`): controlled inputs, validation, API/network
+      error handling, loading states, duplicate submission guard, link to `/sign-up`, and redirects
+      to `/dashboard` (9 component tests).
+    - `/dashboard` (`apps/web/src/app/dashboard/page.tsx`): session verification with `useSession()`,
+      loading indicator during check, redirection to `/sign-in` for unauthenticated sessions without
+      flashing content, account overview, and sign-out action guarded by a synchronous `useRef` lock
+      and loading state, redirecting to `/sign-in` (8 component tests).
+  - **Better Auth Express mounting & session middleware — implemented and tested.**
+    Mounted on `/api/auth/*splat` in Express ahead of body parsers (`apps/api/src/app.ts`). Session
+    middleware `requireAuth` (`apps/api/src/auth/middleware.ts`) validates sessions via
+    `auth.api.getSession`. Integration tests (`apps/api/src/auth/auth.integration.test.ts`, 13 tests)
+    verify email/password registration, automatic sign-in, separate sign-in, session verification,
+    protected endpoint access, and sign-out invalidation against PostgreSQL.
   - **Management API proxy — not implemented.** Only `/api/auth/*` is forwarded.
-  - **Better Auth — not installed or configured.** No dependency, handler, config, route, schema,
-    or migration exists, so no session, cookie, or OAuth flow has been implemented or verified.
-  - **End-to-end validation — not done.** A session cookie round trip, the Google callback, and
-    `trustedOrigins` behavior are unverified.
+  - **Google OAuth — conditionally configured, not verified end-to-end.** The backend factory
+    registers the Google social provider if credentials are present, but credentials, callback,
+    and live OAuth flow are unverified.
+  - **End-to-end multi-process browser validation — not done.** A combined browser-to-proxy-to-Express
+    live test suite has not been executed, and nothing is deployed.
 - **Requirements (pending unless marked implemented):**
   - **Base URL:** set to the frontend's public origin so the OAuth callback URL is correct.
   - **Trusted origins:** include the frontend origin (and the Express public origin for mock
@@ -133,12 +153,13 @@ deployment (Phase 6).
     request headers would let a client influence what Express believes about the request. If a
     deployment later requires forwarded host/scheme, a trusted edge must set them, not this route.
   - **ESM (implemented):** the backend build is ESM, as Better Auth requires.
-  - **Middleware ordering:** mount the Better Auth handler before body-parsing middleware.
+  - **Middleware ordering (implemented):** mount the Better Auth handler before body-parsing
+    middleware in `apps/api/src/app.ts`.
 - **Consequences / open questions:** Self-hosting Better Auth inside Express is accepted in
-  ADR-016, and the proxy architecture is accepted. The forwarding route exists, but a real Better
-  Auth integration test (session cookie through the proxy, Google callback, trusted origins) is
-  still required before authentication can be described as working. The session storage schema is
-  defined by the generated auth schema and remains subject to verification.
+  ADR-016, and the proxy architecture is accepted. The forwarding route, frontend client and pages,
+  Express mounting, session middleware, and database integration tests are implemented. Live
+  end-to-end browser testing through the proxy, Google OAuth callback verification, and management
+  API proxying remain to be completed.
 
 ## ADR-005 — Named scenarios selected via a URL query parameter
 
@@ -428,7 +449,7 @@ deployment (Phase 6).
   Neon Managed Better Auth was rejected for this architecture because it is consumed through a
   Next.js server SDK and does not currently support a separate Express backend deployment; using
   it would require an undocumented custom trust bridge.
-- **Implementation verification (Phase 1 milestone):**
+- **Implementation verification (Phase 1 & Phase 2 milestones):**
   - **Schema and tables:** `apps/api/src/db/auth-schema.ts` defines `user`, `session`, `account`, and
     `verification` inside `pgSchema("auth")`. Re-exported via `apps/api/src/db/schema.ts`.
   - **Generator compatibility resolution:** The Better Auth adapter generator
@@ -449,10 +470,17 @@ deployment (Phase 6).
   - **Auth factory:** `apps/api/src/auth/auth.ts` implements `createAuth(db, config)` with dependency
     injection, Drizzle adapter in `auth` schema, lazy Google OAuth provider registration, and UUID
     generation without performing database I/O at instantiation.
-  - **Unverified items remaining:** Mounting Better Auth on the Express HTTP router
-    (`apps/api/src/app.ts`), end-to-end proxy authentication flows, session cookie round-trips,
-    Google OAuth callback execution, and cross-schema migration step 2 (`public.projects.owner_id`
-    foreign key).
+  - **Express mounting:** `createApp` in `apps/api/src/app.ts` mounts Better Auth on `/api/auth/*splat`
+    ahead of body parsers via `toNodeHandler(options.auth)`.
+  - **Session middleware:** `requireAuth` in `apps/api/src/auth/middleware.ts` validates sessions
+    against `auth.api.getSession`, attaching `req.user` and `req.session` or returning HTTP 401.
+  - **PostgreSQL integration tests:** `apps/api/src/auth/auth.integration.test.ts` (13 tests) verifies
+    registration, automatic session issuance, persistence in PostgreSQL, separate sign-in, session
+    retrieval, protected route enforcement, and sign-out invalidation.
+  - **Unverified items remaining:** Cross-schema migration step 2 (`public.projects.owner_id` foreign
+    key referencing `auth.user.id`), Google OAuth callback execution, full application account deletion
+    cascade through projects/endpoints/history, client IP handling and rate limiting behind the proxy,
+    seven-day retention enforcement, and live deployment.
 - **Consequences / pending verification:**
   - Confirm the generated `auth` schema uses `pgSchema("auth")` and creates the schema, tables,
     indexes, and foreign keys expected by Better Auth (verified on `shadowapi_dev`).
@@ -507,7 +535,7 @@ deployment (Phase 6).
 | 001 | Modular monolith | Accepted |
 | 002 | Single Express app (management + mock serving) | Accepted (in principle) |
 | 003 | PostgreSQL + Drizzle ORM | Partially accepted — one PostgreSQL database, Drizzle Kit migrations, and Drizzle ORM as query layer accepted; driver, pooling, and migration connection proposed |
-| 004 | Same-origin proxy auth boundary + Better Auth | Accepted — `/api/auth/*` forwarding route implemented and tested; Better Auth and auth flows not implemented |
+| 004 | Same-origin proxy auth boundary + Better Auth | Accepted — auth forwarding route, Better Auth Express mounting, session middleware, API integration tests, and frontend sign-up/sign-in/dashboard implemented; management proxy, Google OAuth, and live deployment pending |
 | 005 | URL-based named scenarios | Accepted |
 | 006 | Stable project identifiers | Accepted |
 | 007 | Best-effort async history, no queue | Accepted in principle — implementation unverified |
@@ -519,5 +547,5 @@ deployment (Phase 6).
 | 013 | Initial resource limits | Partially accepted — 7-day history retention approved; other limits proposed |
 | 014 | Initial hard-deletion semantics | Accepted (user deletion cascade defined in ADR-016) |
 | 015 | Approved initial data-model decisions | Accepted (listed implementation and product details unresolved) |
-| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, and migration step 1 implemented; Express mounting and user flows pending |
+| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration step 1, Express mounting, session middleware, and email/password flows implemented; migration step 2 (public), Google OAuth, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
