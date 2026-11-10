@@ -1,0 +1,281 @@
+// @vitest-environment happy-dom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  cleanup,
+} from "@testing-library/react";
+
+import SignInPage from "./page";
+import { signIn } from "../../lib/auth-client";
+import { useRouter } from "next/navigation";
+
+vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(),
+}));
+
+vi.mock("../../lib/auth-client", () => ({
+  signIn: {
+    email: vi.fn(),
+  },
+}));
+
+describe("SignInPage", () => {
+  const pushMock = vi.fn();
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useRouter).mockReturnValue({
+      push: pushMock,
+      replace: vi.fn(),
+      back: vi.fn(),
+      forward: vi.fn(),
+      refresh: vi.fn(),
+      prefetch: vi.fn(),
+      bfcacheId: "",
+    });
+  });
+
+  it("1. renders heading, description, submit button, and link to sign-up", () => {
+    render(<SignInPage />);
+
+    expect(
+      screen.getByRole("heading", { name: "Sign in" }),
+    ).toBeDefined();
+    expect(
+      screen.getByText("Enter your credentials to access your account"),
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
+
+    const signUpLink = screen.getByRole("link", { name: "Sign up" });
+    expect(signUpLink).toBeDefined();
+    expect(signUpLink.getAttribute("href")).toBe("/sign-up");
+  });
+
+  it("2. renders email and password fields with correct labels, types, and autocomplete attributes", () => {
+    render(<SignInPage />);
+
+    const emailInput = screen.getByLabelText("Email") as HTMLInputElement;
+    expect(emailInput).toBeDefined();
+    expect(emailInput.type).toBe("email");
+    expect(emailInput.id).toBe("email");
+    expect(emailInput.name).toBe("email");
+    expect(emailInput.autocomplete).toBe("email");
+
+    const passwordInput = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(passwordInput).toBeDefined();
+    expect(passwordInput.type).toBe("password");
+    expect(passwordInput.id).toBe("password");
+    expect(passwordInput.name).toBe("password");
+    expect(passwordInput.autocomplete).toBe("current-password");
+  });
+
+  it("3. enforces required attribute on both email and password inputs", () => {
+    render(<SignInPage />);
+
+    expect((screen.getByLabelText("Email") as HTMLInputElement).required).toBe(
+      true,
+    );
+    expect(
+      (screen.getByLabelText("Password") as HTMLInputElement).required,
+    ).toBe(true);
+  });
+
+  it("4. trims email but preserves surrounding whitespace in the password", async () => {
+    vi.mocked(signIn.email).mockResolvedValue({
+      data: {
+        user: { id: "user_123", email: "jane@example.com" },
+      },
+      error: null,
+    } as never);
+
+    render(<SignInPage />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "   jane@example.com   " },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "   passwordWithSpaces!   " },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(signIn.email).toHaveBeenCalledTimes(1);
+    });
+
+    expect(signIn.email).toHaveBeenCalledWith({
+      email: "jane@example.com",
+      password: "   passwordWithSpaces!   ",
+    });
+  });
+
+  it("5. redirects to '/' on successful sign-in and resets loading state", async () => {
+    vi.mocked(signIn.email).mockResolvedValue({
+      data: {
+        user: { id: "user_123", email: "jane@example.com" },
+      },
+      error: null,
+    } as never);
+
+    render(<SignInPage />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Password123!" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(pushMock).toHaveBeenCalledWith("/");
+    });
+
+    const button = screen.getByRole("button", {
+      name: "Sign in",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+  });
+
+  it("6. displays authentication errors returned by Better Auth", async () => {
+    vi.mocked(signIn.email).mockResolvedValue({
+      data: null,
+      error: { message: "Invalid email or password", status: 401 },
+    } as never);
+
+    render(<SignInPage />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "WrongPassword" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toBe("Invalid email or password");
+    });
+
+    expect(pushMock).not.toHaveBeenCalled();
+    const button = screen.getByRole("button", {
+      name: "Sign in",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+  });
+
+  it("7. displays a user-friendly generic message on network failure", async () => {
+    vi.mocked(signIn.email).mockRejectedValue(new Error("Network failed"));
+
+    render(<SignInPage />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Password123!" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toBe(
+        "Network error. Please check your connection and try again.",
+      );
+    });
+
+    expect(pushMock).not.toHaveBeenCalled();
+    const button = screen.getByRole("button", {
+      name: "Sign in",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+  });
+
+  it("8. shows loading state and prevents duplicate submissions while request is pending", async () => {
+    let resolvePromise: (value: unknown) => void = () => {};
+    const pendingPromise = new Promise((resolve) => {
+      resolvePromise = resolve;
+    });
+
+    vi.mocked(signIn.email).mockReturnValue(pendingPromise as never);
+
+    render(<SignInPage />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Password123!" },
+    });
+
+    const submitButton = screen.getByRole("button", { name: "Sign in" });
+    const form = submitButton.closest("form")!;
+    fireEvent.click(submitButton);
+
+    expect(screen.getByRole("status").textContent).toBe("Signing in...");
+    expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect((screen.getByLabelText("Email") as HTMLInputElement).disabled).toBe(
+      true,
+    );
+    expect(
+      (screen.getByLabelText("Password") as HTMLInputElement).disabled,
+    ).toBe(true);
+
+    // Trigger another submit event directly on the form while request is pending
+    fireEvent.submit(form);
+    expect(signIn.email).toHaveBeenCalledTimes(1);
+
+    resolvePromise({
+      data: { user: { id: "user_1" } },
+      error: null,
+    });
+
+    await waitFor(() => {
+      expect(pushMock).toHaveBeenCalledWith("/");
+    });
+  });
+
+  it("9. clears previous errors when a new submission is attempted", async () => {
+    vi.mocked(signIn.email)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { message: "Invalid credentials", status: 401 },
+      } as never)
+      .mockReturnValueOnce(new Promise(() => {}) as never);
+
+    render(<SignInPage />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "WrongPass" },
+    });
+
+    // First attempt fails
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Invalid credentials",
+      );
+    });
+
+    // Second attempt clears error immediately
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
