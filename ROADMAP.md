@@ -14,9 +14,9 @@ Tasks:
 - Validate or revise proposed technology choices.
 - Design the same-origin proxy authentication boundary (ADR-004, accepted).
 - Record the approved authentication persistence architecture (ADR-016).
-- Record the approved data relationships and initial deletion semantics (ADR-014 and ADR-015);
-  resolve remaining path/name validation rules, resource limits (ADR-013), and exact public URL
-  routing.
+- Record the approved data relationships and deletion semantics (ADR-014 and ADR-015);
+  record agreed endpoint routing, path normalization (ADR-019), scenario evaluation rules (ADR-018),
+  resource limits and quotas (ADR-013, ADR-020), and CORS / API key policies (ADR-021).
 - Record architecture decisions in `DECISIONS.md`.
 - Define local development and test strategy (monorepo layout, Docker Compose, separate test
   database).
@@ -24,22 +24,22 @@ Tasks:
 **Exit criteria**
 
 - [ ] All `[NEEDS VALIDATION]` items in `PRODUCT_BRIEF.md` are resolved or explicitly
-      accepted as open with an owner.
-- [ ] `DECISIONS.md` contains no unlabeled assumptions presented as accepted decisions.
-- [ ] Authentication boundary and mock URL convention are documented and reviewed.
+      accepted as open with an owner (header count/aggregate limits, host proxy reset behavior,
+      client IP forwarding strategy).
+- [x] `DECISIONS.md` contains no unlabeled assumptions presented as accepted decisions.
+- [x] Authentication boundary and mock URL convention are documented and reviewed.
 - [x] Approved initial data-model direction and product-level decisions (resource hierarchy,
-      project UUID identity, endpoint/scenario rules, metadata-only history, and initial deletion
-      behavior) are documented in ADR-014 and ADR-015. This milestone does not mean the detailed
-      database schema design is complete.
+      internal project UUID, endpoint public_id routing, endpoint/route/scenario rules, metadata-only history, and deletion
+      behavior) are documented in ADR-014, ADR-015, and ADR-018 through ADR-021.
 - [x] Detailed schema-level questions for authentication resolved and verified before migrations
       (auth schema details, UUID default via pg_catalog.gen_random_uuid(), Drizzle 0.x relations,
-      and timestamptz). Application schema details (exact path normalization, scenario-name rules,
-      and public URL convention) remain open.
+      and timestamptz). Application schema details (path normalization, scenario rules, limits)
+      are resolved; migration step 2 design is ready for review.
 - [x] Approved initial deletion semantics are recorded as accepted in ADR-014 and ADR-015.
 - [x] Approved authentication persistence architecture is recorded in ADR-016, including the
       `auth`/`public` schema split, seven-day retention, and the Drizzle Kit-only migration rule.
-- [ ] Remaining proposed resource limits are explicitly labeled as proposals until validated and
-      approved.
+- [x] Resource limits (1 MiB payloads, 30s delay, 20 scenarios per route) and retention (7 days) are approved
+      and recorded in ADR-013; remaining proposals are explicitly labeled.
 
 ## Phase 1 — Foundation
 
@@ -124,61 +124,79 @@ Tasks:
 
 ## Phase 3 — Endpoints and scenarios
 
-**Outcome:** A user can create a project, define endpoints and scenarios, and receive
+**Outcome:** A user can create a project, define endpoints, routes, and scenarios, and receive
 configured mock responses over stable URLs.
 
 Tasks:
 
-- Implement endpoint management (create/view/edit/duplicate/enable/disable/delete).
-- Implement scenario management and the default `success` scenario.
-- Validate response configuration (status, JSON, headers, delay).
-- Implement stable mock routing.
+- Implement endpoint management with generated, unpredictable public identifiers (3–50 char names).
+- Implement route path normalization (case-sensitive, trailing/repeated slash normalization, safe
+  segment-by-segment decoding, malformed percent-encoding rejection).
+- Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
+  explicit HEAD / GET fallback with no response body, OPTIONS handling).
+- Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional).
+- Implement scenario evaluation engine: AND condition matching, priority numbers (1–1000), default fallback,
+  condition sources (query, body, headers, decoded path params), and operators (`equals`, `not_equals`, `exists`, `not_exists`).
+- Implement response configuration and limits (1 MiB incoming request stream limit [413], 1 MiB configured
+  response body [400], 0–30,000 ms delay, status codes 200–599 with bodyless rules).
 - Test status codes, JSON, headers, delays, and failure cases.
 
 **Exit criteria**
 
-- [ ] New endpoints receive a valid default `success` scenario (test observed).
-- [ ] Scenario selection works through the URL query parameter.
-- [ ] Status, body, headers, and delay are applied as configured.
-- [ ] Missing scenario defaults to `success`; unknown scenario and unknown endpoint return
-      predictable errors (tests observed).
+- [ ] Endpoint public ID is generated, unpredictable, and stable across edits (test observed).
+- [ ] Path normalization correctly handles slashes, safe segment decoding, and malformed encoding (test observed).
+- [ ] Method mismatch returns HTTP 405 with `Allow` header; HEAD never returns a body (test observed).
+- [ ] New routes receive a valid default scenario atomically (test observed).
+- [ ] Scenario selection evaluates conditions with AND logic and selects highest-priority match,
+      falling back to default scenario (tests observed).
+- [ ] Scenario limit per route (20 max: 1 default + 19 conditional) and condition limit (20 max) are enforced and tested.
+- [ ] Request body limit (1 MiB streaming cap) and response body limit (1 MiB) are enforced and tested.
+- [ ] Artificial delay (0–30,000 ms) is applied as configured.
 - [ ] Disabled endpoints do not serve configured responses.
-- [ ] Method mismatch and duplicate route behavior are defined and tested.
-- [ ] Proposed server-side scenario limit (10) is enforced and tested.
-- [ ] Proposed request/response body limits (64 KiB) and max delay (5,000 ms) are enforced and
-      tested.
 - [ ] Invalid JSON and unsafe headers are rejected (tests observed).
 
-## Phase 4 — Request history and dashboard tester
+## Phase 4 — Request history, failure simulation, and quotas
 
-**Outcome:** Best-effort bounded history is recorded and visible; the built-in tester executes
-and displays mock requests.
+**Outcome:** Best-effort bounded history is recorded and visible; failure simulations and concurrency-safe
+quotas are enforced; the built-in tester executes and displays mock requests.
 
 Tasks:
 
-- Implement bounded, best-effort asynchronous history recording.
+- Implement failure simulations (nullable failure_type: http_error, timeout, connection_reset) and independent artificial delay (delay_ms, 0–30,000 ms).
+- Implement request admission flow and atomic, concurrency-safe monthly quota accounting in PostgreSQL (handles first-request monthly record creation and subsequent increments; permits quota reductions).
+- Implement bounded, best-effort asynchronous history recording (metadata only, excluding full bodies,
+  sensitive headers, and rejected requests).
 - Implement the built-in request tester.
-- Add history views and retention behavior.
-- Test history failures and response correctness.
+- Add history views and 7-day retention cleanup.
+- Test history failures, failure simulations, and quota correctness.
 
 **Exit criteria**
 
-- [ ] Successful history writes contain the expected metadata (test observed).
-- [ ] History-write failure does not prevent delivery of the mock response (test observed).
-- [ ] History failures are observable through logging.
-- [ ] No unhandled promise rejection occurs on history failure.
+- [ ] Only admitted mock executions consume monthly quota; rejected requests do not (test observed).
+- [ ] Admitted failure simulations (HTTP errors, timeouts, resets) consume quota and are logged in
+      execution history (test observed).
+- [ ] Quota enforcement is atomic and concurrency-safe in PostgreSQL (test observed).
+- [ ] Simulated timeouts return HTTP 504 after configured duration; connection resets terminate connection
+      (test observed).
+- [ ] Successful history writes contain expected metadata and exclude sensitive values/full bodies (test observed).
+- [ ] History-write failure does not prevent delivery of mock response (test observed).
+- [ ] History failures are observable through logging without unhandled promise rejections.
 - [ ] Approved seven-day history retention is enforced and tested.
 - [ ] Proposed page-size limits (50 default / 100 maximum) are enforced and tested.
 - [ ] Tester displays status, body, headers, total duration, configured delay, and errors.
 
 ## Phase 5 — Hardening and documentation
 
-**Outcome:** Security limits reviewed, critical workflows covered, user-facing errors improved,
-and behavior documented.
+**Outcome:** Security limits reviewed, API keys and CORS enforced, critical workflows covered,
+user-facing errors improved, and behavior documented.
 
 Tasks:
 
-- Review security limits (sizes, rates, headers).
+- Implement API key authentication for mock endpoints (cryptographic generation, hash-only storage,
+  optional UTC expiration, immediate revocation).
+- Implement per-endpoint CORS configuration (exact origin matching, credentials toggle, preflight
+  middleware handling).
+- Review security limits (stream-enforced body caps, rate limits, headers).
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
 - Document the API and configuration behavior.
@@ -186,9 +204,13 @@ Tasks:
 
 **Exit criteria**
 
-- [ ] Oversized request bodies are rejected (test observed).
+- [ ] API keys are securely hashed, validated, and revocable; expired/invalid keys are rejected
+      without consuming quota (test observed).
+- [ ] CORS preflight requests are intercepted by middleware without consuming quota or creating
+      execution history (test observed).
+- [ ] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed).
 - [ ] Rate limiting behavior is implemented and tested.
-- [ ] Invalid routes and unsupported methods return consistent errors.
+- [ ] Invalid routes (404) and unsupported methods (405) return consistent errors.
 - [ ] Critical end-to-end workflows are covered by automated tests.
 - [ ] API and configuration behavior is documented.
 - [ ] CI runs formatting/linting, type checking, tests, and builds successfully.

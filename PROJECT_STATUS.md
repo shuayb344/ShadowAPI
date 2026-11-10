@@ -10,10 +10,9 @@
 **Phase 0 — Discovery and architecture**, **Phase 1 — Foundation**, and **Phase 2 — Authentication and projects** (in progress / partially implemented).
 
 - **Phase 0:** Planning documents and core architecture decisions are established in `PRODUCT_BRIEF.md`
-  and `DECISIONS.md`. Phase 0 is not fully complete: discovery and validation requirements remain
-  unresolved, including the exact public mock URL convention and path normalization, scenario-name
-  validation rules, concrete header count and size limits, and validation of remaining proposed
-  resource limits.
+  and `DECISIONS.md` (including ADR-018 through ADR-021 for routing, scenarios, quotas, and CORS).
+  Technical validation items remain open: concrete header count/size limits, trusted client IP
+  resolution behind the proxy, host proxy behavior for connection resets, and production Neon pooling.
 - **Phase 1:** Core application foundation, local PostgreSQL setup, Drizzle ORM connectivity, and
   migration step 1 (`auth` schema applied to `shadowapi_dev`) are complete. CI configuration,
   linting/formatting tooling, and migration step 2 (`public` schema) remain outstanding.
@@ -174,26 +173,31 @@ Executed and observed during the latest inspection:
 - No deployment configured or verified — **nothing is deployed**.
 - No account deletion user flow.
 
-## Unresolved questions
+## Unresolved questions and items requiring validation
 
 Product / design:
-- Exact public URL convention and path normalization rules for mock endpoints (ADR-006 and ADR-015).
-- Concrete header count/size limits and remaining proposed limits (PRODUCT_BRIEF §4.4; ADR-013). Seven-day retention is approved, but its enforcement mechanism is unresolved.
-- User account deletion flow and verification across application tables (ADR-014, ADR-015, and ADR-016).
-- Behavior for HTTP methods beyond GET/POST/PUT/PATCH/DELETE.
-- HTTP method mismatch behavior.
+- Concrete response header count and aggregate size limits (PRODUCT_BRIEF §4.4; ADR-013) [NEEDS VALIDATION].
+- Seven-day retention enforcement mechanism and scheduled deletion job.
+- Verification of Better Auth's actual session/account cascade behavior on user deletion (ADR-016).
 
 Architecture / technical:
-- Live browser-to-proxy-to-Express integration validation with cookies and `trustedOrigins` (ADR-004).
+- Live browser-to-proxy-to-Express integration validation with cookies, `trustedOrigins`, and Google callback (ADR-004).
 - Production Neon connection pooling and migration connection strategy (ADR-003).
-- Client IP resolution and per-IP rate limiting behind the same-origin proxy (ADR-016).
-- Handling Render Free cold starts for public mock endpoints (ADR-008).
+- Trusted client IP resolution and per-IP rate limiting behind the same-origin proxy and Render infrastructure (ADR-016, ADR-020).
+- Handling Render Free cold starts vs. 30-second maximum artificial delay (ADR-008, ADR-013).
+- Connection reset simulation behavior across intermediate hosting proxies (ADR-020).
 
 ## Accepted architecture not yet implemented
 
 - `public.projects.owner_id` as a UUID referencing `auth.user.id` with `ON DELETE CASCADE` (migration step 2 in ADR-016).
+- Application schema tables (`projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`, `api_keys`, `endpoint_cors`, `usage_records`, `request_history`).
+- Scenario evaluation engine with AND logic, priority 1–1000, and default fallback (ADR-018).
+- Path normalization, segment decoding, and HTTP 405 with `Allow` header (ADR-019).
+- Atomic monthly quota accounting (first-request creation and subsequent increments), failure simulations (`http_error`, `timeout`, `connection_reset`), and independent artificial delay (ADR-020).
+- Public mock CORS policy and API key authentication (ADR-021).
+- 1 MiB stream-enforced request/response body caps and 30,000 ms delay limits (ADR-013).
 - Management API proxying in Next.js (ADR-004).
-- Account deletion cascading through application data (ADR-016).
+- Account deletion cascading through application data (ADR-014, ADR-016).
 - Seven-day request-history retention job and indexing (ADR-016).
 - Read-only Better Auth `check schema` script/CI step (ADR-016).
 
@@ -202,7 +206,7 @@ Architecture / technical:
 - Management API requests through the same-origin proxy; only `/api/auth/*` forwarding is implemented (ADR-004).
 - Runtime driver, pooling strategy, and migration connection strategy (ADR-003).
 - Client IP handling and rate limiting behind the same-origin proxy (ADR-016).
-- Initial resource limits: 10 scenarios per endpoint, 64 KiB request body, 64 KiB JSON response body, 5,000 ms max delay, and history page size 50/100 (ADR-013).
+- History page size: 50 default / 100 maximum (ADR-013).
 - Database mechanisms implementing the approved hard-deletion semantics (ADR-014, ADR-015, and ADR-016).
 
 ## Risks
