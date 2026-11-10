@@ -117,7 +117,7 @@ describe("SignInPage", () => {
     });
   });
 
-  it("5. redirects to '/' on successful sign-in and resets loading state", async () => {
+  it("5. redirects to '/dashboard' on successful sign-in and resets loading state", async () => {
     vi.mocked(signIn.email).mockResolvedValue({
       data: {
         user: { id: "user_123", email: "jane@example.com" },
@@ -137,7 +137,7 @@ describe("SignInPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
-      expect(pushMock).toHaveBeenCalledWith("/");
+      expect(pushMock).toHaveBeenCalledWith("/dashboard");
     });
 
     const button = screen.getByRole("button", {
@@ -245,7 +245,7 @@ describe("SignInPage", () => {
     });
 
     await waitFor(() => {
-      expect(pushMock).toHaveBeenCalledWith("/");
+      expect(pushMock).toHaveBeenCalledWith("/dashboard");
     });
   });
 

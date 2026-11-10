@@ -37,7 +37,7 @@ export default function SignInPage() {
         return;
       }
 
-      router.push("/");
+      router.push("/dashboard");
     } catch {
       setError("Network error. Please check your connection and try again.");
     } finally {
