@@ -7,9 +7,9 @@ without writing custom mocking code.
 
 > **Project status:** Phase 1 (foundation) and Phase 2 (authentication and projects) are partially
 > implemented and locally verified. Backend authentication (Better Auth in Express), session
-> middleware, database integration tests, Next.js auth proxying, and frontend auth pages (sign-up,
-> sign-in, protected dashboard) are in place. **Nothing is deployed.** See `PROJECT_STATUS.md` for
-> verified implementation details and `DECISIONS.md` for architecture decisions.
+> middleware, database integration tests, project CRUD management (`/api/projects`), Next.js auth
+> proxying, and frontend auth pages (sign-up, sign-in, protected dashboard) are in place. **Nothing is deployed.**
+> See `PROJECT_STATUS.md` for verified implementation details and `DECISIONS.md` for architecture decisions.
 
 ## Overview
 
@@ -69,11 +69,11 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | Layer | Technology | Status |
 |---|---|---|
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS | Implemented auth pages (`/sign-up`, `/sign-in`, `/dashboard`) and auth proxy |
-| Backend | Node.js (>= 22.9), Express 5, TypeScript | Implemented health check, Better Auth mounting, and session middleware |
+| Backend | Node.js (>= 22.9), Express 5, TypeScript | Implemented health check, Better Auth mounting, session middleware, and project CRUD management endpoints |
 | Database | PostgreSQL, Drizzle ORM, Drizzle Kit | Implemented `auth` and `public` application schemas (migrations 0000 and 0001 applied to dev), runtime pool with graceful shutdown |
 | Authentication | Better Auth 1.7.15 (self-hosted in Express) | Implemented backend mounting, `requireAuth` middleware, PostgreSQL integration tests, and frontend client |
 | Deployment | Vercel (frontend), Render (backend), Neon (database) | Planned — not configured or verified; **nothing is deployed** |
-| Testing | Vitest, Supertest, React Testing Library | Implemented — 15 test files, 336 passing tests across monorepo |
+| Testing | Vitest, Supertest, React Testing Library | Implemented — 16 test files, 375 passing tests across monorepo |
 | CI | GitHub Actions | Planned — not yet configured |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 

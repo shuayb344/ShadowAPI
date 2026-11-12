@@ -18,11 +18,14 @@
   applied to `shadowapi_dev`) are complete. CI configuration and linting/formatting tooling remain outstanding.
 - **Phase 2:** Backend authentication integration (Better Auth mounted on Express, session
   middleware, PostgreSQL integration tests), frontend authentication flows (Better Auth client,
-  sign-up, sign-in, and protected dashboard with sign-out), and the complete application database
+  sign-up, sign-in, and protected dashboard with sign-out), the complete application database
   schema (projects, endpoints, routes, scenarios, scenario_conditions, api_keys, endpoint_cors,
   usage_records, request_history) with the cross-schema `projects.owner_id -> auth.user.id` foreign
-  key are implemented and locally verified. Google OAuth end-to-end, live browser-to-proxy-to-Express
-  testing, project management CRUD, and resource ownership enforcement remain outstanding.
+  key, and backend project management CRUD (`POST /api/projects`, `GET /api/projects`,
+  `GET /api/projects/:projectId`, `PATCH /api/projects/:projectId`, `DELETE /api/projects/:projectId`)
+  with strict session authentication, parameter validation, and user ownership isolation are implemented
+  and locally verified with 39 integration tests against PostgreSQL. Google OAuth end-to-end, live
+  browser-to-proxy-to-Express testing, and frontend management API proxying remain outstanding.
 
 ## Verified accomplishments
 
@@ -104,7 +107,34 @@
   protected content, displays user account overview, and provides a sign-out action protected by a
   synchronous `useRef` lock and loading state, redirecting to `/sign-in` upon sign-out (`a130a92`).
 
-### 5. Relevant commit history
+### 5. Backend project management (Express + Drizzle + PostgreSQL)
+- **Project CRUD router:** `createProjectsRouter` in `apps/api/src/projects/projects.router.ts` mounted
+  on `/api/projects` in `apps/api/src/app.ts`, protected by `requireAuth` session middleware.
+  Implements five operations with strict user ownership isolation derived exclusively from `req.user.id`:
+  1. `POST /api/projects`: creates user-owned project with Zod-validated name (trimmed, 1–100 chars,
+     strict object rejecting unexpected properties such as `ownerId`), returning HTTP 201 (`94c12b9`).
+  2. `GET /api/projects`: returns `{ projects: [...] }` containing all projects owned by the authenticated
+     user, ordered deterministically by `createdAt DESC, id DESC`, returning HTTP 200 (`7229d1a`).
+  3. `GET /api/projects/:projectId`: validates UUID path parameter via `projectParamsSchema`, filters by
+     project ID and owner ID, returning unwrapped project object (HTTP 200) or HTTP 404 for nonexistent/foreign projects (`8f2f177`).
+  4. `PATCH /api/projects/:projectId`: validates UUID parameter and update body (trimmed, 1–100 chars, strict object),
+     updates name and advances `updatedAt: new Date()` in an atomic statement, returning updated project (HTTP 200)
+     or HTTP 404 (`daa73bc`).
+  5. `DELETE /api/projects/:projectId`: validates UUID parameter, executes single atomic delete filtered by project ID
+     and owner ID returning deleted ID, returning HTTP 204 No Content with empty body, or HTTP 404 (`beb186c`).
+- **PostgreSQL integration tests:** `apps/api/src/projects/projects.integration.test.ts` executes 39 integration
+  tests against the local PostgreSQL test database, verifying unauthenticated rejection (401), invalid session rejection (401),
+  malformed UUID parameter rejection (400), body validation and whitespace trimming (400 / 200), cross-tenant ownership
+  isolation across GET, PATCH, and DELETE (404), empty 204 response on deletion, database removal, subsequent 404s, and
+  complete cascading deletion across all 8 dependent application tables (`endpoints`, `routes`, `scenarios`,
+  `scenario_conditions`, `api_keys`, `endpoint_cors`, `usage_records`, `request_history`).
+
+### 6. Relevant commit history
+- `beb186c` `feat(api): add project deletion endpoint`
+- `daa73bc` `feat(api): add project update endpoint`
+- `8f2f177` `feat(api): add project retrieval endpoint`
+- `7229d1a` `feat(api): add project listing endpoint`
+- `94c12b9` `feat(api): add project creation endpoint`
 - `a130a92` `feat(web): add protected dashboard and session handling`
 - `05d567a` `feat(web): add Better Auth sign-in page`
 - `5c3ab11` `feat(web): add Better Auth sign-up page`
@@ -119,10 +149,11 @@
 - `34cd4ab` `feat: add local PostgreSQL development setup`
 - `d04dfd3` `feat: establish initial application foundation`
 
-### 6. Verification and test execution results
+### 7. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test` (monorepo root):
-  - **API:** 9 test files, 277 passed in 10.18s:
+  - **API:** 10 test files, 316 passed:
+    - `src/projects/projects.integration.test.ts` (39 tests)
     - `src/db/config.test.ts` (31 tests)
     - `src/auth/middleware.test.ts` (5 tests)
     - `src/validation/mock-endpoint-config.test.ts` (192 tests)
@@ -139,7 +170,7 @@ Executed and observed during the latest inspection:
     - `src/app/dashboard/page.test.tsx` (8 tests)
     - `src/app/sign-up/page.test.tsx` (9 tests)
     - `src/app/sign-in/page.test.tsx` (9 tests)
-  - **Total:** 15 test files, 336 tests passed.
+  - **Total:** 16 test files, 375 tests passed.
 - **Command:** `npm run typecheck --workspaces --if-present`:
   - 0 TypeScript errors across `apps/api` and `apps/web`.
 - **Command:** `npm run build --workspaces --if-present`:
@@ -153,6 +184,7 @@ Executed and observed during the latest inspection:
 1. **Implemented in source code:**
    - Express Better Auth mounting (`/api/auth/*splat`).
    - Session validation middleware (`requireAuth`).
+   - Backend project CRUD router (`apps/api/src/projects/projects.router.ts`) and validation schemas (`apps/api/src/projects/projects.schema.ts`).
    - Drizzle application schema definitions (`apps/api/src/db/app-schema.ts`) and root re-export (`apps/api/src/db/schema.ts`).
    - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
    - Next.js `/api/auth/*` proxy route.
@@ -160,25 +192,26 @@ Executed and observed during the latest inspection:
    - Frontend pages (`/sign-up`, `/sign-in`, `/dashboard`).
 2. **Covered by automated tests:**
    - Backend database and auth integration tests (including real PostgreSQL session flows).
+   - Backend project management integration tests (39 tests in `apps/api/src/projects/projects.integration.test.ts` verifying all 5 endpoints, ownership isolation, and foreign-key cascades across all 8 dependent tables).
    - Backend unit tests for configuration, shutdown, and validation.
    - Frontend proxy unit and route tests.
    - Frontend component tests (sign-up, sign-in, dashboard).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
-   - `npm test` (monorepo): 15 test files, 336 tests passed.
+   - `npm test` (monorepo): 16 test files, 375 tests passed.
    - `npm run typecheck`: passed (0 errors across `apps/api` and `apps/web`).
    - `npm run build`: passed.
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - All current code and tests are committed up to commit `e8daa96`.
+   - All current code and tests are committed up to commit `beb186c`.
 5. **Pushed:**
-   - Local `main` branch is in sync with `origin/main`.
+   - Local `main` branch is ahead of `origin/main` by 4 commits (`7229d1a`, `8f2f177`, `daa73bc`, `beb186c`). Commit `94c12b9` is pushed to `origin/main`.
 6. **Deployed:**
    - **No deployment has occurred. Nothing is deployed.**
 
 ## Not yet done (and not claimed)
 
-- No application feature endpoints (project CRUD, endpoint CRUD, route/scenario CRUD, mock serving engine, quota accounting middleware).
+- No endpoint CRUD, route/scenario CRUD, mock serving engine, or quota accounting middleware.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No management API proxy route in Next.js.
@@ -202,7 +235,6 @@ Architecture / technical:
 
 ## Accepted architecture not yet implemented
 
-- Backend project CRUD endpoints (`POST /projects`, `GET /projects`, etc.) with ownership isolation.
 - Scenario evaluation engine with AND logic, priority 1–1000, and default fallback (ADR-018).
 - Path normalization, segment decoding, and HTTP 405 with `Allow` header (ADR-019).
 - Atomic monthly quota accounting logic (first-request creation and subsequent increments), failure simulations (`http_error`, `timeout`, `connection_reset`), and independent artificial delay (ADR-020).
@@ -235,7 +267,7 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. Implement backend **project CRUD** (`POST /projects`, `GET /projects`, `GET /projects/:id`, `PATCH /projects/:id`, `DELETE /projects/:id`) protected by `requireAuth` with ownership isolation.
+1. Milestone **Phase 3 — Endpoints and scenarios**: define and implement backend endpoint management (creation, listing, retrieval, updating, and deletion), including generated public routing identifiers (`endpoints.public_id`) and parent-project ownership verification.
 2. Implement the frontend **management API proxy** or project dashboard views.
 3. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
 

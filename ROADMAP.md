@@ -95,8 +95,10 @@ ownership isolation.
 > sign-out. The application database schema (`projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`,
 > `api_keys`, `endpoint_cors`, `usage_records`, `request_history`) and cross-schema `public.projects.owner_id`
 > foreign key referencing `auth.user.id` (`ON DELETE cascade`) are implemented and applied via migration 0001.
-> Google OAuth end-to-end flow, management API proxying, project CRUD, and resource ownership enforcement remain
-> outstanding. Phase 2 is not complete.
+> Backend project management CRUD (`POST /api/projects`, `GET /api/projects`, `GET /api/projects/:projectId`,
+> `PATCH /api/projects/:projectId`, `DELETE /api/projects/:projectId`) is implemented and verified with 39
+> integration tests covering ownership isolation and full cascading deletions. Google OAuth end-to-end flow
+> and management API proxying remain outstanding. Phase 2 is not complete.
 
 Tasks:
 
@@ -111,18 +113,18 @@ Tasks:
   browser-to-proxy-to-Express testing and Google callback unverified).
 - Integrate Google sign-in (configuration validation complete; OAuth callback and live flow unverified).
 - Implement authorization and ownership checks (session middleware complete; project resource
-  ownership checks pending project implementation).
-- Implement project management (create/list/view/rename/delete).
-- Test ownership isolation.
+  ownership checks complete and verified in integration tests).
+- Implement project management (create/list/view/rename/delete) (complete: POST, GET, GET /:id, PATCH, DELETE implemented and tested).
+- Test ownership isolation (complete: verified across project endpoints in PostgreSQL integration tests).
 
 **Exit criteria**
 
-- [ ] Unauthenticated management requests are rejected.
-- [ ] A user cannot read or modify another user's resources (test observed).
+- [x] Unauthenticated management requests are rejected.
+- [x] A user cannot read or modify another user's projects (test observed).
 - [ ] Public mock requests do not require ShadowAPI authentication.
 - [ ] Email/password and Google sign-in flows are verified end to end.
 - [ ] Better Auth is verified behind the same-origin proxy (session cookie and Google callback).
-- [ ] Project deletion behavior for related records is implemented and tested.
+- [x] Project deletion behavior for related records is implemented and tested.
 
 ## Phase 3 — Endpoints and scenarios
 

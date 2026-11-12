@@ -77,14 +77,17 @@ The `auth` schema tables (`user`, `session`, `account`, `verification`) and thei
   body parsers. Backend session middleware (`requireAuth`) enforces authentication against Better Auth.
   Integration tests against PostgreSQL verify email/password registration, automatic session
   creation, separate sign-in, session retrieval (`GET /api/auth/get-session`), protected endpoint
-  access, and sign-out invalidation.
+  access, and sign-out invalidation. Backend project CRUD management (`POST /api/projects`,
+  `GET /api/projects`, `GET /api/projects/:projectId`, `PATCH /api/projects/:projectId`,
+  `DELETE /api/projects/:projectId`) is implemented with strict ownership enforcement and verified
+  via PostgreSQL integration tests (including cascade deletion across dependent resources).
 - **Frontend:** The Next.js frontend has a shared Better Auth client, functional sign-up (`/sign-up`)
   and sign-in (`/sign-in`) pages that redirect to `/dashboard` upon success, and a protected
   dashboard (`/dashboard`) that verifies session state, prevents content flashing, and provides a
   sign-out action with a synchronous concurrency lock.
-- **Pending:** Google OAuth end-to-end flow, management API proxying, project CRUD, resource
-  ownership enforcement across application entities, and a complete browser-to-deployed
-  authentication flow are not yet implemented or verified.
+- **Pending:** Google OAuth end-to-end flow, management API proxying in Next.js, ownership
+  enforcement for future resource-management endpoints (endpoints, routes, scenarios, API keys),
+  and a complete browser-to-deployed authentication flow remain to be implemented and verified.
 
 ### 4.2 Projects — [APPROVED]
 

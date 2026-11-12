@@ -328,6 +328,11 @@ deployment (Phase 6).
   also removes related history.
 - **Consequences:** Foreign-key actions or explicit transactional cleanup must implement these
   outcomes and be tested. See ADR-015 and ADR-016.
+- **Implementation status (Project CRUD):** Project deletion (`DELETE /api/projects/:projectId`) is implemented
+  in Express (`apps/api/src/projects/projects.router.ts`) and verified in PostgreSQL integration tests
+  (`apps/api/src/projects/projects.integration.test.ts`), confirming atomic row deletion and automatic database
+  cascades across all 8 dependent tables (`endpoints`, `routes`, `scenarios`, `scenario_conditions`, `api_keys`,
+  `endpoint_cors`, `usage_records`, `request_history`) with HTTP 204 No Content response.
 
 ---
 
@@ -696,7 +701,7 @@ deployment (Phase 6).
 | 013 | Resource limits and quotas | Accepted for revised limits (1 MiB payload, 30s delay, 20 scenarios per route, 7-day retention) |
 | 014 | Initial hard-deletion semantics | Accepted (cascading deletes across endpoints, routes, scenarios, API keys, history, and usage) |
 | 015 | Approved initial data-model decisions | Accepted (hierarchy: projects → endpoints → routes → scenarios → scenario_conditions; updated by ADR-018–021) |
-| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration step 1, Express mounting, session middleware, and email/password flows implemented; migration step 2 (public), Google OAuth, and full account deletion cascade pending |
+| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted |
