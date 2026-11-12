@@ -386,6 +386,11 @@ deployment (Phase 6).
   Path normalization and method handling are accepted in ADR-019. Scenario evaluation rules and 20-scenario
   limit per route are accepted in ADR-018. Scenario-name character validation rules and exact header limits
   remain open for validation. PostgreSQL/Drizzle connection details retain the status in ADR-003.
+- **Update (2026-11-12):** Endpoint creation (`POST /api/projects/:projectId/endpoints`) is implemented with
+  strict ownership enforcement, transactional row locking (`FOR KEY SHARE` on `projects`), server-generated
+  unpredictable public IDs (`ep_` followed by 16 random bytes in Base64URL), and bounded collision retries
+  (maximum 3 attempts on `endpoints_public_id_unique` SQLSTATE `23505`). Concurrency with project deletion is
+  verified using observable PostgreSQL lock waits (`pg_stat_activity`, `pg_blocking_pids`).
 
 ---
 
@@ -629,6 +634,9 @@ deployment (Phase 6).
     or execution history consumed). Ordinary OPTIONS requests may execute an explicitly configured mock route.
 - **Reasoning / trade-offs:** Prevents path traversal and route ambiguity while adhering to standard
   HTTP specifications.
+- **Update (2026-11-12):** Endpoint creation is implemented (`POST /api/projects/:projectId/endpoints`).
+  Public identifier generation format is implemented as `ep_${crypto.randomBytes(16).toString("base64url")}`
+  with bounded unique-constraint retry handling (3 attempts on `endpoints_public_id_unique`).
 
 ---
 

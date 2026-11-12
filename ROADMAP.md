@@ -131,9 +131,19 @@ Tasks:
 **Outcome:** A user can create a project, define endpoints, routes, and scenarios, and receive
 configured mock responses over stable URLs.
 
+> **Progress: partially implemented.** Endpoint creation (`POST /api/projects/:projectId/endpoints`)
+> is implemented and verified with 22 PostgreSQL integration tests. It enforces session authentication,
+> parent-project ownership verification using `FOR KEY SHARE` transactional row locks, strict request body
+> validation (name 3–50 characters, trimmed), server-generated base64url public IDs, bounded collision
+> retries (maximum 3 attempts on `endpoints_public_id_unique`), and race-condition safety against concurrent
+> project deletion. Endpoint listing, updating, deletion, route path normalization, HTTP method matching,
+> scenarios, and mock serving remain outstanding. Phase 3 is not complete.
+
 Tasks:
 
-- Implement endpoint management with generated, unpredictable public identifiers (3–50 char names).
+- Implement endpoint management with generated, unpredictable public identifiers (3–50 char names)
+  (creation `POST /api/projects/:projectId/endpoints` implemented and tested with 22 integration tests;
+  listing, viewing, editing, and deleting pending).
 - Implement route path normalization (case-sensitive, trailing/repeated slash normalization, safe
   segment-by-segment decoding, malformed percent-encoding rejection).
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
@@ -147,7 +157,8 @@ Tasks:
 
 **Exit criteria**
 
-- [ ] Endpoint public ID is generated, unpredictable, and stable across edits (test observed).
+- [ ] Endpoint public ID is generated, unpredictable, and stable across edits (unpredictable creation
+      with `ep_` prefix and unique collision retry tested; stability across edits pending endpoint update implementation).
 - [ ] Path normalization correctly handles slashes, safe segment decoding, and malformed encoding (test observed).
 - [ ] Method mismatch returns HTTP 405 with `Allow` header; HEAD never returns a body (test observed).
 - [ ] New routes receive a valid default scenario atomically (test observed).

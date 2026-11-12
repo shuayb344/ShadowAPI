@@ -1,0 +1,789 @@
+import { and, eq } from "drizzle-orm";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { createApp } from "../app.js";
+import { createAuth } from "../auth/auth.js";
+import {
+  createDatabaseConnection,
+  type DatabaseConnection,
+} from "../db/client.js";
+import { getTestDatabaseUrl } from "../db/config.js";
+import {
+  endpoints,
+  projects,
+  routes,
+  scenarios,
+  user,
+} from "../db/schema.js";
+import {
+  ENDPOINTS_PUBLIC_ID_UNIQUE_CONSTRAINT,
+  isEndpointPublicIdCollision,
+  PG_UNIQUE_VIOLATION_CODE,
+} from "./endpoints.router.js";
+
+// Skip suite cleanly when TEST_DATABASE_URL is not configured
+const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+function extractCookies(res: request.Response): string {
+  const setCookie = res.headers["set-cookie"];
+  if (!setCookie) return "";
+  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
+  return cookies.map((c) => c.split(";")[0].trim()).join("; ");
+}
+
+describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/endpoints)", () => {
+  let connection: DatabaseConnection;
+  let auth: ReturnType<typeof createAuth>;
+  let app: ReturnType<typeof createApp>;
+
+  // Primary test user
+  let userAId: string;
+  let userACookie: string;
+  let projectAId: string;
+
+  // Secondary test user for ownership isolation tests
+  let userBId: string;
+  let userBCookie: string;
+  let projectBId: string;
+
+  beforeAll(async () => {
+    const url = getTestDatabaseUrl();
+    connection = createDatabaseConnection(url);
+
+    auth = createAuth(connection.db, {
+      baseUrl: "http://localhost:3000",
+      secret: "test-auth-secret-for-endpoints-integration-tests",
+      google: null,
+    });
+
+    app = createApp({ auth, db: connection.db });
+
+    // Register User A
+    const userAEmail = `endpoint-user-a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+    const userARes = await request(app)
+      .post("/api/auth/sign-up/email")
+      .send({
+        email: userAEmail,
+        password: "Password123!",
+        name: "User A",
+      });
+    expect(userARes.status).toBe(200);
+    userACookie = extractCookies(userARes);
+    userAId = userARes.body.user.id;
+
+    // Create Project A under User A
+    const projARes = await request(app)
+      .post("/api/projects")
+      .set("Cookie", userACookie)
+      .send({ name: "Project Alpha" });
+    expect(projARes.status).toBe(201);
+    projectAId = projARes.body.id;
+
+    // Register User B
+    const userBEmail = `endpoint-user-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+    const userBRes = await request(app)
+      .post("/api/auth/sign-up/email")
+      .send({
+        email: userBEmail,
+        password: "Password123!",
+        name: "User B",
+      });
+    expect(userBRes.status).toBe(200);
+    userBCookie = extractCookies(userBRes);
+    userBId = userBRes.body.user.id;
+
+    // Create Project B under User B
+    const projBRes = await request(app)
+      .post("/api/projects")
+      .set("Cookie", userBCookie)
+      .send({ name: "Project Beta" });
+    expect(projBRes.status).toBe(201);
+    projectBId = projBRes.body.id;
+  });
+
+  afterAll(async () => {
+    if (connection) {
+      if (userAId) {
+        await connection.db.delete(user).where(eq(user.id, userAId));
+      }
+      if (userBId) {
+        await connection.db.delete(user).where(eq(user.id, userBId));
+      }
+      await connection.close();
+    }
+  });
+
+  describe("Authentication", () => {
+    it("rejects unauthenticated requests with HTTP 401", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .send({ name: "Checkout API" });
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("rejects requests with invalid session cookie with HTTP 401", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", "better-auth.session_token=invalid-cookie-token-12345")
+        .send({ name: "Checkout API" });
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+  });
+
+  describe("Project ownership and parameters", () => {
+    it("rejects malformed project UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .post("/api/projects/not-a-valid-uuid/endpoints")
+        .set("Cookie", userACookie)
+        .send({ name: "Checkout API" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid project ID format");
+      expect(Array.isArray(res.body.details)).toBe(true);
+    });
+
+    it("returns HTTP 404 when project does not exist", async () => {
+      const nonexistentProjectId = "a0000000-0000-4000-a000-000000000999";
+      const res = await request(app)
+        .post(`/api/projects/${nonexistentProjectId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Checkout API" });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("enforces ownership isolation: returns identical HTTP 404 when targeting another user's project", async () => {
+      // User A attempts to create an endpoint in User B's project
+      const res = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Hijacked Endpoint" });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Verify no endpoint was inserted for Project B
+      const rows = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.projectId, projectBId));
+      expect(rows.length).toBe(0);
+    });
+  });
+
+  describe("Validation", () => {
+    it("rejects missing name with HTTP 400", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name is required");
+    });
+
+    it("rejects empty name with HTTP 400", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be at least 3 characters");
+    });
+
+    it("rejects whitespace-only name with HTTP 400", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "    " });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be at least 3 characters");
+    });
+
+    it("rejects non-string name types with HTTP 400", async () => {
+      const numberRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: 12345 });
+      expect(numberRes.status).toBe(400);
+      expect(numberRes.body.error).toBe("Bad Request");
+
+      const nullRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: null });
+      expect(nullRes.status).toBe(400);
+      expect(nullRes.body.error).toBe("Bad Request");
+
+      const boolRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: true });
+      expect(boolRes.status).toBe(400);
+      expect(boolRes.body.error).toBe("Bad Request");
+    });
+
+    it("rejects name shorter than 3 characters with HTTP 400", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "ab" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be at least 3 characters");
+    });
+
+    it("rejects name longer than 50 characters with HTTP 400", async () => {
+      const longName = "a".repeat(51);
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: longName });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be at most 50 characters");
+    });
+
+    it("accepts valid name of exactly 50 characters", async () => {
+      const exact50Name = "a".repeat(50);
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: exact50Name });
+
+      expect(res.status).toBe(201);
+      expect(res.body.name).toBe(exact50Name);
+    });
+
+    it("trims surrounding whitespace on valid names", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "   Trimmed Endpoint Name   " });
+
+      expect(res.status).toBe(201);
+      expect(res.body.name).toBe("Trimmed Endpoint Name");
+    });
+
+    it("rejects additional properties with HTTP 400", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "Valid Name",
+          id: "a0000000-0000-4000-a000-000000000123",
+          projectId: projectAId,
+          publicId: "ep_custom",
+          isEnabled: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          ownerId: userAId,
+          extraField: "not allowed",
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toMatch(/Unrecognized key/);
+    });
+  });
+
+  describe("Successful creation", () => {
+    it("returns HTTP 201 with complete endpoint entity matching all specifications", async () => {
+      const res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "  Checkout Service API  " });
+
+      expect(res.status).toBe(201);
+      const endpoint = res.body;
+
+      // Verify trimmed name and parent project ID
+      expect(endpoint.name).toBe("Checkout Service API");
+      expect(endpoint.projectId).toBe(projectAId);
+
+      // Verify UUID id format
+      expect(typeof endpoint.id).toBe("string");
+      expect(endpoint.id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      );
+
+      // Verify publicId: 'ep_' followed by 22 base64url characters (16 bytes)
+      expect(typeof endpoint.publicId).toBe("string");
+      expect(endpoint.publicId).toMatch(/^ep_[A-Za-z0-9_-]{22}$/);
+
+      // Verify isEnabled is true
+      expect(endpoint.isEnabled).toBe(true);
+
+      // Verify timestamps
+      expect(typeof endpoint.createdAt).toBe("string");
+      expect(typeof endpoint.updatedAt).toBe("string");
+      expect(new Date(endpoint.createdAt).getTime()).not.toBeNaN();
+      expect(new Date(endpoint.updatedAt).getTime()).not.toBeNaN();
+
+      // Assert PostgreSQL database record matches
+      const [dbRecord] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpoint.id));
+
+      expect(dbRecord).toBeDefined();
+      expect(dbRecord.projectId).toBe(projectAId);
+      expect(dbRecord.name).toBe("Checkout Service API");
+      expect(dbRecord.publicId).toBe(endpoint.publicId);
+      expect(dbRecord.isEnabled).toBe(true);
+
+      // Verify no routes were automatically created
+      const attachedRoutes = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.endpointId, endpoint.id));
+      expect(attachedRoutes.length).toBe(0);
+
+      // Verify no scenarios were automatically created
+      const attachedScenarios = await connection.db
+        .select({ id: scenarios.id })
+        .from(scenarios)
+        .innerJoin(routes, eq(scenarios.routeId, routes.id))
+        .where(eq(routes.endpointId, endpoint.id));
+      expect(attachedScenarios.length).toBe(0);
+    });
+
+    it("generates distinct public IDs across multiple endpoint creations", async () => {
+      const res1 = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint One" });
+      expect(res1.status).toBe(201);
+
+      const res2 = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Two" });
+      expect(res2.status).toBe(201);
+
+      expect(res1.body.publicId).not.toBe(res2.body.publicId);
+      expect(res1.body.id).not.toBe(res2.body.id);
+    });
+  });
+
+  describe("Public ID collision handling", () => {
+    it("correctly identifies PostgreSQL 23505 endpoints_public_id_unique errors with helper", () => {
+      const genuineCollisionError = {
+        name: "DrizzleQueryError",
+        message: "Failed query",
+        cause: {
+          code: PG_UNIQUE_VIOLATION_CODE,
+          constraint: ENDPOINTS_PUBLIC_ID_UNIQUE_CONSTRAINT,
+        },
+      };
+      expect(isEndpointPublicIdCollision(genuineCollisionError)).toBe(true);
+
+      // Top-level error shape (direct pg DatabaseError)
+      const directPgError = {
+        code: PG_UNIQUE_VIOLATION_CODE,
+        constraint: ENDPOINTS_PUBLIC_ID_UNIQUE_CONSTRAINT,
+      };
+      expect(isEndpointPublicIdCollision(directPgError)).toBe(true);
+
+      // Different unique constraint
+      const otherConstraintError = {
+        cause: {
+          code: PG_UNIQUE_VIOLATION_CODE,
+          constraint: "routes_endpoint_id_method_path_unique",
+        },
+      };
+      expect(isEndpointPublicIdCollision(otherConstraintError)).toBe(false);
+
+      // Different error code (e.g. foreign key 23503)
+      const fkError = {
+        cause: {
+          code: "23503",
+          constraint: ENDPOINTS_PUBLIC_ID_UNIQUE_CONSTRAINT,
+        },
+      };
+      expect(isEndpointPublicIdCollision(fkError)).toBe(false);
+
+      // Non-object or null error
+      expect(isEndpointPublicIdCollision(null)).toBe(false);
+      expect(isEndpointPublicIdCollision("error string")).toBe(false);
+    });
+
+    it("retries on collision and succeeds on the second attempt when injected generator collides once", async () => {
+      // Create an endpoint with a known pre-existing public ID
+      const initialRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Existing Colliding Endpoint" });
+      expect(initialRes.status).toBe(201);
+      const existingPublicId = initialRes.body.publicId;
+
+      // Injected generator: attempt 1 returns existingPublicId (causing 23505 collision),
+      // attempt 2 returns freshUniquePublicId
+      const freshUniquePublicId = `ep_second_attempt_${Date.now()}`;
+      let callCount = 0;
+      const collidingGenerator = () => {
+        callCount++;
+        if (callCount === 1) {
+          return existingPublicId;
+        }
+        return freshUniquePublicId;
+      };
+
+      const customApp = createApp({
+        auth,
+        db: connection.db,
+        generateEndpointPublicId: collidingGenerator,
+      });
+
+      const res = await request(customApp)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Retry Succeeded Endpoint" });
+
+      expect(res.status).toBe(201);
+      expect(res.body.publicId).toBe(freshUniquePublicId);
+      expect(callCount).toBe(2);
+
+      // Verify the record was inserted into database with freshUniquePublicId
+      const [inserted] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.publicId, freshUniquePublicId));
+      expect(inserted).toBeDefined();
+      expect(inserted.name).toBe("Retry Succeeded Endpoint");
+    });
+
+    it("forwards error to 500 handler when all three attempts collide", async () => {
+      // Create an endpoint with a known public ID
+      const initialRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Permanent Collision Endpoint" });
+      expect(initialRes.status).toBe(201);
+      const collidedPublicId = initialRes.body.publicId;
+
+      let callCount = 0;
+      const alwaysCollidingGenerator = () => {
+        callCount++;
+        return collidedPublicId;
+      };
+
+      const customApp = createApp({
+        auth,
+        db: connection.db,
+        generateEndpointPublicId: alwaysCollidingGenerator,
+      });
+
+      const res = await request(customApp)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Never Created Endpoint" });
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({
+        error: "Internal Server Error",
+        message: "An unexpected error occurred",
+      });
+      // All 3 bounded attempts were exhausted
+      expect(callCount).toBe(3);
+    });
+
+    it("does not retry unrelated errors and immediately forwards them", async () => {
+      let callCount = 0;
+      const throwingGenerator = () => {
+        callCount++;
+        throw new Error("Simulated generator failure");
+      };
+
+      const customApp = createApp({
+        auth,
+        db: connection.db,
+        generateEndpointPublicId: throwingGenerator,
+      });
+
+      const res = await request(customApp)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Fail Immediately" });
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({
+        error: "Internal Server Error",
+        message: "An unexpected error occurred",
+      });
+      // Should not retry non-collision errors
+      expect(callCount).toBe(1);
+    });
+  });
+
+  describe("Concurrency and PostgreSQL Row Locking", () => {
+    interface LockWaitInfo {
+      pid: number;
+      waitEventType: string | null;
+      waitEvent: string | null;
+      blockingPids: number[];
+      query: string | null;
+    }
+
+    /**
+     * Polls PostgreSQL `pg_stat_activity` until a backend session is observed
+     * actively blocked on a lock held by `blockingPid`, or until `timeoutMs` expires.
+     *
+     * Optionally filters by `expectedQueryPattern` to ensure the blocked session is
+     * executing the specific expected statement.
+     */
+    async function waitForLockBlocker({
+      observer,
+      blockingPid,
+      expectedQueryPattern,
+      timeoutMs = 5000,
+      pollIntervalMs = 10,
+    }: {
+      observer: { query: (text: string, params: unknown[]) => Promise<{ rows: any[] }> };
+      blockingPid: number;
+      expectedQueryPattern?: RegExp;
+      timeoutMs?: number;
+      pollIntervalMs?: number;
+    }): Promise<LockWaitInfo> {
+      const startTime = Date.now();
+
+      while (Date.now() - startTime < timeoutMs) {
+        const res = await observer.query(
+          `
+          SELECT 
+            pid,
+            wait_event_type AS "waitEventType",
+            wait_event AS "waitEvent",
+            pg_blocking_pids(pid) AS "blockingPids",
+            query
+          FROM pg_stat_activity
+          WHERE $1 = ANY(pg_blocking_pids(pid))
+            AND wait_event_type = 'Lock'
+          `,
+          [blockingPid],
+        );
+
+        if (res.rows.length > 0) {
+          if (expectedQueryPattern) {
+            const matching = res.rows.find(
+              (row) =>
+                typeof row.query === "string" && expectedQueryPattern.test(row.query),
+            );
+            if (matching) {
+              return matching as LockWaitInfo;
+            }
+          } else {
+            return res.rows[0] as LockWaitInfo;
+          }
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+      }
+
+      const patternDesc = expectedQueryPattern
+        ? ` matching query pattern ${expectedQueryPattern}`
+        : "";
+      throw new Error(
+        `Timed out after ${timeoutMs}ms waiting for PostgreSQL session to block on PID ${blockingPid}${patternDesc}. ` +
+          `No session was observed with wait_event_type = 'Lock' and blocking_pids containing ${blockingPid}.`,
+      );
+    }
+
+    it("creation with FOR KEY SHARE blocks concurrent project deletion until creation commits, cascading deletion cleanly", async () => {
+      // User creates a project for this test
+      const projRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Concurrent Project A" });
+      expect(projRes.status).toBe(201);
+      const testProjId = projRes.body.id;
+
+      // Coordinate locks with dedicated database client connections and an independent observer
+      const client1 = await connection.pool.connect();
+      const client2 = await connection.pool.connect();
+      const observer = await connection.pool.connect();
+      let deletePromise: Promise<unknown> | null = null;
+
+      try {
+        // Client 1 begins transaction and acquires FOR KEY SHARE on the project row
+        await client1.query("BEGIN");
+        const lockRes = await client1.query(
+          `SELECT id FROM "projects" WHERE id = $1 AND owner_id = $2 FOR KEY SHARE`,
+          [testProjId, userAId],
+        );
+        expect(lockRes.rows.length).toBe(1);
+
+        // Client 2 initiates DELETE - this will block waiting on client 1's KEY SHARE lock
+        let deleteCompleted = false;
+        deletePromise = client2
+          .query(`DELETE FROM "projects" WHERE id = $1 AND owner_id = $2`, [
+            testProjId,
+            userAId,
+          ])
+          .then((r) => {
+            deleteCompleted = true;
+            return r;
+          });
+
+        // Synchronize based on observable PostgreSQL lock-wait state:
+        // Wait until PostgreSQL records that client 2 is actively blocked on client 1's PID with wait_event_type = 'Lock'
+        const lockWait = await waitForLockBlocker({
+          observer,
+          blockingPid: client1.processID,
+        });
+
+        expect(lockWait.waitEventType).toBe("Lock");
+        expect(lockWait.blockingPids).toContain(client1.processID);
+        expect(lockWait.pid).toBe(client2.processID);
+        expect(deleteCompleted).toBe(false);
+
+        // Client 1 inserts endpoint and commits
+        const publicId = `ep_conc_cascade_${Date.now()}`;
+        await client1.query(
+          `INSERT INTO "endpoints" (project_id, public_id, name) VALUES ($1, $2, $3)`,
+          [testProjId, publicId, "Cascade Test Endpoint"],
+        );
+        await client1.query("COMMIT");
+
+        // Now Client 2's delete unblocks and completes
+        await deletePromise;
+        expect(deleteCompleted).toBe(true);
+
+        // Verify the project is gone
+        const projCheck = await client1.query(
+          `SELECT id FROM "projects" WHERE id = $1`,
+          [testProjId],
+        );
+        expect(projCheck.rows.length).toBe(0);
+
+        // Verify the endpoint was cleanly cascaded by PostgreSQL and is NOT orphaned
+        const endpointCheck = await client1.query(
+          `SELECT id FROM "endpoints" WHERE public_id = $1`,
+          [publicId],
+        );
+        expect(endpointCheck.rows.length).toBe(0);
+      } finally {
+        // Release the blocking transaction first so competing operation can unblock
+        await client1.query("ROLLBACK").catch(() => {});
+        // Await the competing operation settling before releasing database clients
+        if (deletePromise) {
+          await deletePromise.catch(() => {});
+        }
+        client1.release();
+        client2.release();
+        observer.release();
+      }
+    });
+
+    it("uncommitted project deletion blocks creation; when deletion commits, creation unblocks and returns 404 without inserting", async () => {
+      // User creates a project for this test
+      const projRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Concurrent Project B" });
+      expect(projRes.status).toBe(201);
+      const testProjId = projRes.body.id;
+
+      const deleteClient = await connection.pool.connect();
+      const observer = await connection.pool.connect();
+      let creationPromise: Promise<unknown> | null = null;
+
+      try {
+        // Delete client begins transaction and deletes the project row (holding exclusive row lock)
+        await deleteClient.query("BEGIN");
+        await deleteClient.query(
+          `DELETE FROM "projects" WHERE id = $1 AND owner_id = $2`,
+          [testProjId, userAId],
+        );
+
+        // Endpoint creation request is dispatched via HTTP Supertest
+        // Inside its transaction, SELECT ... FOR KEY SHARE will block waiting for deleteClient
+        let creationFinished = false;
+        let creationResponse: request.Response | null = null;
+        creationPromise = request(app)
+          .post(`/api/projects/${testProjId}/endpoints`)
+          .set("Cookie", userACookie)
+          .send({ name: "Racing Endpoint" })
+          .then((res) => {
+            creationFinished = true;
+            creationResponse = res;
+            return res;
+          });
+
+        // Synchronize based on observable PostgreSQL lock-wait state:
+        // Specifically verify that the blocked session is executing the endpoint creation route's
+        // SELECT ... FOR KEY SHARE query on projects
+        const lockWait = await waitForLockBlocker({
+          observer,
+          blockingPid: deleteClient.processID,
+          expectedQueryPattern: /select\s+"id"\s+from\s+"projects".*for key share/i,
+        });
+
+        expect(lockWait.waitEventType).toBe("Lock");
+        expect(lockWait.blockingPids).toContain(deleteClient.processID);
+        expect(lockWait.query).toMatch(
+          /select\s+"id"\s+from\s+"projects".*for key share/i,
+        );
+        expect(creationFinished).toBe(false);
+
+        // Delete client commits the deletion
+        await deleteClient.query("COMMIT");
+
+        // Creation request unblocks and finishes
+        await creationPromise;
+        expect(creationFinished).toBe(true);
+
+        // The endpoint creation must return HTTP 404 "Project not found"
+        expect(creationResponse).not.toBeNull();
+        expect(creationResponse!.status).toBe(404);
+        expect(creationResponse!.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+
+        // Verify no orphaned endpoint exists in PostgreSQL
+        const remainingEndpoints = await connection.db
+          .select()
+          .from(endpoints)
+          .where(eq(endpoints.projectId, testProjId));
+        expect(remainingEndpoints.length).toBe(0);
+      } finally {
+        // Release the blocking transaction first so the competing HTTP request can unblock
+        await deleteClient.query("ROLLBACK").catch(() => {});
+        // Await the competing HTTP request settling before releasing database clients
+        if (creationPromise) {
+          await creationPromise.catch(() => {});
+        }
+        deleteClient.release();
+        observer.release();
+      }
+    });
+  });
+});
