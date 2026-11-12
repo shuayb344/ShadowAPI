@@ -22,16 +22,11 @@ function extractCookies(res: request.Response): string {
   return cookies.map((c) => c.split(";")[0].trim()).join("; ");
 }
 
-describeWithDatabase("Project Creation Integration (POST /api/projects)", () => {
+describeWithDatabase("Project Management Endpoints", () => {
   let connection: DatabaseConnection;
   let app: ReturnType<typeof createApp>;
-  let testUserId: string;
-  const testEmail = `project-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
-  const testPassword = "Password123!";
-  const testName = "Project Integration User";
-  let sessionCookie = "";
 
-  beforeAll(async () => {
+  beforeAll(() => {
     const url = getTestDatabaseUrl();
     connection = createDatabaseConnection(url);
 
@@ -42,235 +37,420 @@ describeWithDatabase("Project Creation Integration (POST /api/projects)", () => 
     });
 
     app = createApp({ auth, db: connection.db });
-
-    // Register a test user to obtain an authenticated session
-    const signUpRes = await request(app)
-      .post("/api/auth/sign-up/email")
-      .send({
-        email: testEmail,
-        password: testPassword,
-        name: testName,
-      });
-
-    expect(signUpRes.status).toBe(200);
-    sessionCookie = extractCookies(signUpRes);
-    testUserId = signUpRes.body.user.id;
-    expect(testUserId).toBeDefined();
   });
 
   afterAll(async () => {
-    try {
-      if (connection && testUserId) {
-        await connection.db.delete(user).where(eq(user.id, testUserId));
-      }
-    } finally {
-      if (connection) {
-        await connection.close();
-      }
+    if (connection) {
+      await connection.close();
     }
   });
 
-  it("1. rejects unauthenticated requests with HTTP 401", async () => {
-    const res = await request(app)
-      .post("/api/projects")
-      .send({ name: "Unauthenticated Project" });
+  describe("POST /api/projects", () => {
+    let testUserId: string;
+    const testEmail = `project-create-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+    const testPassword = "Password123!";
+    const testName = "Project Creation User";
+    let sessionCookie = "";
 
-    expect(res.status).toBe(401);
-    expect(res.body).toEqual({
-      error: "Unauthorized",
-      message: "Authentication required",
+    beforeAll(async () => {
+      // Register a test user to obtain an authenticated session
+      const signUpRes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: testEmail,
+          password: testPassword,
+          name: testName,
+        });
+
+      expect(signUpRes.status).toBe(200);
+      sessionCookie = extractCookies(signUpRes);
+      testUserId = signUpRes.body.user.id;
+      expect(testUserId).toBeDefined();
     });
-  });
 
-  it("2. rejects requests with invalid session cookie with HTTP 401", async () => {
-    const res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", "better-auth.session_token=invalid-token-value-12345")
-      .send({ name: "Invalid Auth Project" });
-
-    expect(res.status).toBe(401);
-    expect(res.body).toEqual({
-      error: "Unauthorized",
-      message: "Authentication required",
+    afterAll(async () => {
+      if (connection && testUserId) {
+        await connection.db.delete(user).where(eq(user.id, testUserId));
+      }
     });
-  });
 
-  it("3. creates project with HTTP 201 on valid authentication and name", async () => {
-    const res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: "My First Project" });
+    it("1. rejects unauthenticated requests with HTTP 401", async () => {
+      const res = await request(app)
+        .post("/api/projects")
+        .send({ name: "Unauthenticated Project" });
 
-    expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({
-      name: "My First Project",
-      ownerId: testUserId,
-    });
-    expect(res.body.id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-    );
-    expect(res.body.createdAt).toBeDefined();
-    expect(res.body.updatedAt).toBeDefined();
-  });
-
-  it("4. persists the created project in PostgreSQL and 5. verifies authenticated user is ownerId", async () => {
-    const res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: "Persisted Project" });
-
-    expect(res.status).toBe(201);
-    const createdId = res.body.id;
-
-    // Verify row exists in PostgreSQL public.projects table
-    const [dbProject] = await connection.db
-      .select()
-      .from(projects)
-      .where(eq(projects.id, createdId));
-
-    expect(dbProject).toBeDefined();
-    expect(dbProject.id).toBe(createdId);
-    expect(dbProject.name).toBe("Persisted Project");
-    expect(dbProject.ownerId).toBe(testUserId);
-  });
-
-  it("6. rejects missing, empty, whitespace-only, non-string, and over-100-character names with HTTP 400", async () => {
-    // Missing name
-    const missingRes = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({});
-    expect(missingRes.status).toBe(400);
-    expect(missingRes.body.error).toBe("Bad Request");
-
-    // Empty name
-    const emptyRes = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: "" });
-    expect(emptyRes.status).toBe(400);
-    expect(emptyRes.body.error).toBe("Bad Request");
-
-    // Whitespace-only name
-    const whitespaceRes = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: "   \t\n   " });
-    expect(whitespaceRes.status).toBe(400);
-    expect(whitespaceRes.body.error).toBe("Bad Request");
-
-    // Non-string name (number)
-    const numberRes = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: 12345 });
-    expect(numberRes.status).toBe(400);
-    expect(numberRes.body.error).toBe("Bad Request");
-
-    // Non-string name (boolean)
-    const boolRes = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: false });
-    expect(boolRes.status).toBe(400);
-    expect(boolRes.body.error).toBe("Bad Request");
-
-    // Non-string name (null)
-    const nullRes = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: null });
-    expect(nullRes.status).toBe(400);
-    expect(nullRes.body.error).toBe("Bad Request");
-
-    // Over-100-character name (101 characters)
-    const over100Res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: "A".repeat(101) });
-    expect(over100Res.status).toBe(400);
-    expect(over100Res.body.error).toBe("Bad Request");
-
-    // Exactly 100-character name (should succeed)
-    const exact100Res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: "B".repeat(100) });
-    expect(exact100Res.status).toBe(201);
-    expect(exact100Res.body.name).toBe("B".repeat(100));
-  });
-
-  it("7. rejects an additional ownerId property with HTTP 400", async () => {
-    const res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({
-        name: "Spoofed Owner Project",
-        ownerId: "00000000-0000-0000-0000-000000000000",
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
       });
+    });
 
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Bad Request");
-  });
+    it("2. rejects requests with invalid session cookie with HTTP 401", async () => {
+      const res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", "better-auth.session_token=invalid-token-value-12345")
+        .send({ name: "Invalid Auth Project" });
 
-  it("7b. rejects any other unrecognized properties with HTTP 400", async () => {
-    const res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({
-        name: "Extra Property Project",
-        is_enabled: true,
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
       });
+    });
 
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Bad Request");
+    it("3. creates project with HTTP 201 on valid authentication and name", async () => {
+      const res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: "My First Project" });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({
+        name: "My First Project",
+        ownerId: testUserId,
+      });
+      expect(res.body.id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      );
+      expect(res.body.createdAt).toBeDefined();
+      expect(res.body.updatedAt).toBeDefined();
+    });
+
+    it("4. persists the created project in PostgreSQL and 5. verifies authenticated user is ownerId", async () => {
+      const res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: "Persisted Project" });
+
+      expect(res.status).toBe(201);
+      const createdId = res.body.id;
+
+      // Verify row exists in PostgreSQL public.projects table
+      const [dbProject] = await connection.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, createdId));
+
+      expect(dbProject).toBeDefined();
+      expect(dbProject.id).toBe(createdId);
+      expect(dbProject.name).toBe("Persisted Project");
+      expect(dbProject.ownerId).toBe(testUserId);
+    });
+
+    it("6. rejects missing, empty, whitespace-only, non-string, and over-100-character names with HTTP 400", async () => {
+      // Missing name
+      const missingRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({});
+      expect(missingRes.status).toBe(400);
+      expect(missingRes.body.error).toBe("Bad Request");
+
+      // Empty name
+      const emptyRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: "" });
+      expect(emptyRes.status).toBe(400);
+      expect(emptyRes.body.error).toBe("Bad Request");
+
+      // Whitespace-only name
+      const whitespaceRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: "   \t\n   " });
+      expect(whitespaceRes.status).toBe(400);
+      expect(whitespaceRes.body.error).toBe("Bad Request");
+
+      // Non-string name (number)
+      const numberRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: 12345 });
+      expect(numberRes.status).toBe(400);
+      expect(numberRes.body.error).toBe("Bad Request");
+
+      // Non-string name (boolean)
+      const boolRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: false });
+      expect(boolRes.status).toBe(400);
+      expect(boolRes.body.error).toBe("Bad Request");
+
+      // Non-string name (null)
+      const nullRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: null });
+      expect(nullRes.status).toBe(400);
+      expect(nullRes.body.error).toBe("Bad Request");
+
+      // Over-100-character name (101 characters)
+      const over100Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: "A".repeat(101) });
+      expect(over100Res.status).toBe(400);
+      expect(over100Res.body.error).toBe("Bad Request");
+
+      // Exactly 100-character name (should succeed)
+      const exact100Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: "B".repeat(100) });
+      expect(exact100Res.status).toBe(201);
+      expect(exact100Res.body.name).toBe("B".repeat(100));
+    });
+
+    it("7. rejects an additional ownerId property with HTTP 400", async () => {
+      const res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({
+          name: "Spoofed Owner Project",
+          ownerId: "00000000-0000-0000-0000-000000000000",
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+    });
+
+    it("7b. rejects any other unrecognized properties with HTTP 400", async () => {
+      const res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({
+          name: "Extra Property Project",
+          is_enabled: true,
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+    });
+
+    it("8. trims surrounding whitespace from project name", async () => {
+      const res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: "   Trimmed Name Test   " });
+
+      expect(res.status).toBe(201);
+      expect(res.body.name).toBe("Trimmed Name Test");
+
+      // Verify stored name in PostgreSQL is also trimmed
+      const [dbProject] = await connection.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, res.body.id));
+      expect(dbProject.name).toBe("Trimmed Name Test");
+    });
+
+    it("9. cleans up the created project when the test user is deleted through CASCADE", async () => {
+      // Create a project for this user
+      const res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", sessionCookie)
+        .send({ name: "Cascade Cleanup Project" });
+
+      expect(res.status).toBe(201);
+      const projectId = res.body.id;
+
+      // Verify it exists in DB
+      const beforeDelete = await connection.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, projectId));
+      expect(beforeDelete).toHaveLength(1);
+
+      // Delete the test user in PostgreSQL
+      await connection.db.delete(user).where(eq(user.id, testUserId));
+
+      // Verify that the project was deleted via PostgreSQL ON DELETE CASCADE
+      const afterDelete = await connection.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, projectId));
+      expect(afterDelete).toHaveLength(0);
+
+      // Clear testUserId so afterAll does not attempt duplicate deletion
+      testUserId = "";
+    });
   });
 
-  it("8. trims surrounding whitespace from project name", async () => {
-    const res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: "   Trimmed Name Test   " });
+  describe("GET /api/projects", () => {
+    let userAId: string;
+    let userACookie = "";
+    const userAEmail = `project-user-a-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 
-    expect(res.status).toBe(201);
-    expect(res.body.name).toBe("Trimmed Name Test");
+    let userBId: string;
+    let userBCookie = "";
+    const userBEmail = `project-user-b-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 
-    // Verify stored name in PostgreSQL is also trimmed
-    const [dbProject] = await connection.db
-      .select()
-      .from(projects)
-      .where(eq(projects.id, res.body.id));
-    expect(dbProject.name).toBe("Trimmed Name Test");
-  });
+    beforeAll(async () => {
+      // Register User A
+      const signUpResA = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User Alpha",
+        });
+      expect(signUpResA.status).toBe(200);
+      userACookie = extractCookies(signUpResA);
+      userAId = signUpResA.body.user.id;
 
-  it("9. cleans up the created project when the test user is deleted through CASCADE", async () => {
-    // Create a new project for this user
-    const res = await request(app)
-      .post("/api/projects")
-      .set("Cookie", sessionCookie)
-      .send({ name: "Cascade Cleanup Project" });
+      // Register User B
+      const signUpResB = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User Beta",
+        });
+      expect(signUpResB.status).toBe(200);
+      userBCookie = extractCookies(signUpResB);
+      userBId = signUpResB.body.user.id;
+    });
 
-    expect(res.status).toBe(201);
-    const projectId = res.body.id;
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+      }
+    });
 
-    // Verify it exists in DB
-    const beforeDelete = await connection.db
-      .select()
-      .from(projects)
-      .where(eq(projects.id, projectId));
-    expect(beforeDelete).toHaveLength(1);
+    it("1. rejects unauthenticated requests with HTTP 401", async () => {
+      const res = await request(app).get("/api/projects");
 
-    // Delete the test user in PostgreSQL
-    await connection.db.delete(user).where(eq(user.id, testUserId));
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
 
-    // Verify that the project was deleted via PostgreSQL ON DELETE CASCADE
-    const afterDelete = await connection.db
-      .select()
-      .from(projects)
-      .where(eq(projects.id, projectId));
-    expect(afterDelete).toHaveLength(0);
+    it("2. rejects requests with invalid session cookie with HTTP 401", async () => {
+      const res = await request(app)
+        .get("/api/projects")
+        .set("Cookie", "better-auth.session_token=invalid-token-value-99999");
 
-    // Clear testUserId so afterAll does not attempt duplicate deletion
-    testUserId = "";
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("3. returns empty projects array with HTTP 200 for user with no projects", async () => {
+      const res = await request(app)
+        .get("/api/projects")
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ projects: [] });
+    });
+
+    it("4, 5, 7. returns all projects belonging to user, sorted newest first, with all five fields and correct types", async () => {
+      // User A creates Project 1
+      const p1Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Alpha Project First" });
+      expect(p1Res.status).toBe(201);
+      const project1 = p1Res.body;
+
+      // Small delay to ensure distinct createdAt timestamps
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      // User A creates Project 2
+      const p2Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Alpha Project Second" });
+      expect(p2Res.status).toBe(201);
+      const project2 = p2Res.body;
+
+      // Fetch projects for User A
+      const listRes = await request(app)
+        .get("/api/projects")
+        .set("Cookie", userACookie);
+
+      expect(listRes.status).toBe(200);
+      expect(listRes.body).toHaveProperty("projects");
+      expect(Array.isArray(listRes.body.projects)).toBe(true);
+      expect(listRes.body.projects).toHaveLength(2);
+
+      // Verify sorting: newest first (project2 before project1)
+      expect(listRes.body.projects[0].id).toBe(project2.id);
+      expect(listRes.body.projects[1].id).toBe(project1.id);
+
+      const time0 = new Date(listRes.body.projects[0].createdAt).getTime();
+      const time1 = new Date(listRes.body.projects[1].createdAt).getTime();
+      expect(time0).toBeGreaterThanOrEqual(time1);
+
+      // Verify all 5 expected fields and types for each project
+      for (const p of listRes.body.projects) {
+        expect(p).toHaveProperty("id");
+        expect(typeof p.id).toBe("string");
+        expect(p.id).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+        );
+
+        expect(p).toHaveProperty("name");
+        expect(typeof p.name).toBe("string");
+
+        expect(p).toHaveProperty("ownerId");
+        expect(p.ownerId).toBe(userAId);
+
+        expect(p).toHaveProperty("createdAt");
+        expect(typeof p.createdAt).toBe("string");
+        expect(!isNaN(Date.parse(p.createdAt))).toBe(true);
+
+        expect(p).toHaveProperty("updatedAt");
+        expect(typeof p.updatedAt).toBe("string");
+        expect(!isNaN(Date.parse(p.updatedAt))).toBe(true);
+      }
+    });
+
+    it("6. enforces strict two-user ownership isolation", async () => {
+      // User B creates a project
+      const bRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Beta Project Only" });
+      expect(bRes.status).toBe(201);
+      const userBProject = bRes.body;
+
+      // User A queries their projects
+      const userAList = await request(app)
+        .get("/api/projects")
+        .set("Cookie", userACookie);
+
+      expect(userAList.status).toBe(200);
+      expect(userAList.body.projects).toHaveLength(2);
+      // Ensure none of User A's projects belong to User B
+      for (const p of userAList.body.projects) {
+        expect(p.ownerId).toBe(userAId);
+        expect(p.id).not.toBe(userBProject.id);
+        expect(p.name).not.toBe("Beta Project Only");
+      }
+
+      // User B queries their projects
+      const userBList = await request(app)
+        .get("/api/projects")
+        .set("Cookie", userBCookie);
+
+      expect(userBList.status).toBe(200);
+      expect(userBList.body.projects).toHaveLength(1);
+      expect(userBList.body.projects[0].id).toBe(userBProject.id);
+      expect(userBList.body.projects[0].name).toBe("Beta Project Only");
+      expect(userBList.body.projects[0].ownerId).toBe(userBId);
+    });
   });
 });

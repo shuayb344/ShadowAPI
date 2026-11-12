@@ -1,3 +1,4 @@
+import { desc, eq } from "drizzle-orm";
 import { Router } from "express";
 
 import type { Auth } from "../auth/auth.js";
@@ -21,6 +22,29 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
   const router = Router();
 
   router.use(requireAuth(auth));
+
+  router.get("/", async (req, res, next) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const userProjects = await db
+        .select()
+        .from(projects)
+        .where(eq(projects.ownerId, userId))
+        .orderBy(desc(projects.createdAt), desc(projects.id));
+
+      res.status(200).json({ projects: userProjects });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.post("/", async (req, res, next) => {
     try {
