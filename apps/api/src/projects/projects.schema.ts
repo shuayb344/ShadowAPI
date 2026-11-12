@@ -1,0 +1,20 @@
+import { z } from "zod";
+
+/**
+ * Request validation schema for creating a new project via POST /api/projects.
+ *
+ * Rules:
+ * - `name`: required string, trimmed, 1 to 100 characters.
+ * - Empty or whitespace-only strings are rejected.
+ * - Non-string values are rejected.
+ * - Strict object rejects any additional properties (including `ownerId`).
+ */
+export const createProjectSchema = z.strictObject({
+  name: z
+    .string({ error: "Project name is required" })
+    .trim()
+    .min(1, "Project name cannot be empty")
+    .max(100, "Project name must be at most 100 characters"),
+});
+
+export type CreateProjectInput = z.infer<typeof createProjectSchema>;

@@ -18,7 +18,7 @@ const database = createDatabaseConnection(getDatabaseUrl());
 let app: ReturnType<typeof createApp>;
 try {
   const auth = createAuth(database.db, authConfig);
-  app = createApp({ auth });
+  app = createApp({ auth, db: database.db });
 } catch (error) {
   console.error(
     "Failed to initialize application dependencies:",

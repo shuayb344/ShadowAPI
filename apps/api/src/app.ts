@@ -1,10 +1,13 @@
-import express, { type Express } from "express";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { toNodeHandler } from "better-auth/node";
 
 import type { Auth } from "./auth/auth.js";
+import type { Database } from "./db/client.js";
+import { createProjectsRouter } from "./projects/projects.router.js";
 
 export interface AppOptions {
   auth: Auth;
+  db?: Database;
 }
 
 /**
@@ -24,6 +27,41 @@ export function createApp(options: AppOptions): Express {
 
   app.get("/health", (_req, res) => {
     res.status(200).json({ status: "ok", service: "shadowapi-api" });
+  });
+
+  // Body parsing for JSON management APIs mounted after Better Auth
+  app.use(express.json({ limit: "1mb" }));
+
+  if (options.db) {
+    app.use(
+      "/api/projects",
+      createProjectsRouter({ db: options.db, auth: options.auth }),
+    );
+  }
+
+  // Safe error handler: catch malformed JSON and prevent leaking internal stack traces
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (
+      err instanceof SyntaxError &&
+      "status" in err &&
+      err.status === 400 &&
+      "body" in err
+    ) {
+      res.status(400).json({
+        error: "Bad Request",
+        message: "Invalid JSON payload",
+      });
+      return;
+    }
+
+    console.error(
+      "Unhandled request error:",
+      err instanceof Error ? err.message : err,
+    );
+    res.status(500).json({
+      error: "Internal Server Error",
+      message: "An unexpected error occurred",
+    });
   });
 
   return app;
