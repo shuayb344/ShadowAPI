@@ -8,6 +8,7 @@ import { projects } from "../db/schema.js";
 import {
   createProjectSchema,
   projectParamsSchema,
+  updateProjectSchema,
 } from "./projects.schema.js";
 
 export interface ProjectsRouterOptions {
@@ -91,6 +92,67 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
       }
 
       res.status(200).json(project);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch("/:projectId", async (req, res, next) => {
+    try {
+      const paramsResult = projectParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const bodyResult = updateProjectSchema.safeParse(req.body);
+      if (!bodyResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: bodyResult.error.issues[0]?.message ?? "Validation failed",
+          details: bodyResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId } = paramsResult.data;
+
+      const [updatedProject] = await db
+        .update(projects)
+        .set({
+          name: bodyResult.data.name,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(projects.id, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        )
+        .returning();
+
+      if (!updatedProject) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(200).json(updatedProject);
     } catch (error) {
       next(error);
     }
