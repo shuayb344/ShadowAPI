@@ -18,3 +18,16 @@ export const createProjectSchema = z.strictObject({
 });
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
+
+/**
+ * Route parameter validation schema for endpoints expecting `:projectId`.
+ *
+ * Rules:
+ * - `projectId`: required string, valid UUID format.
+ * - Strict object rejects any extraneous parameters.
+ */
+export const projectParamsSchema = z.strictObject({
+  projectId: z.string().uuid({ message: "Invalid project ID format" }),
+});
+
+export type ProjectParams = z.infer<typeof projectParamsSchema>;

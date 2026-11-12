@@ -453,4 +453,178 @@ describeWithDatabase("Project Management Endpoints", () => {
       expect(userBList.body.projects[0].ownerId).toBe(userBId);
     });
   });
+
+  describe("GET /api/projects/:projectId", () => {
+    let userAId: string;
+    let userACookie = "";
+    const userAEmail = `project-get-a-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+
+    let userBId: string;
+    let userBCookie = "";
+    const userBEmail = `project-get-b-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+
+    let projectA: { id: string; name: string; ownerId: string; createdAt: string; updatedAt: string };
+    let projectB: { id: string; name: string; ownerId: string; createdAt: string; updatedAt: string };
+
+    beforeAll(async () => {
+      // Register User A
+      const signUpResA = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User Alpha Direct",
+        });
+      expect(signUpResA.status).toBe(200);
+      userACookie = extractCookies(signUpResA);
+      userAId = signUpResA.body.user.id;
+
+      // Register User B
+      const signUpResB = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User Beta Direct",
+        });
+      expect(signUpResB.status).toBe(200);
+      userBCookie = extractCookies(signUpResB);
+      userBId = signUpResB.body.user.id;
+
+      // Create Project for User A
+      const createResA = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Alpha Direct Project" });
+      expect(createResA.status).toBe(201);
+      projectA = createResA.body;
+
+      // Create Project for User B
+      const createResB = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Beta Direct Project" });
+      expect(createResB.status).toBe(201);
+      projectB = createResB.body;
+    });
+
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+      }
+    });
+
+    it("1. rejects unauthenticated requests with HTTP 401", async () => {
+      const res = await request(app).get(`/api/projects/${projectA.id}`);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("2. rejects requests with invalid session cookie with HTTP 401", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA.id}`)
+        .set("Cookie", "better-auth.session_token=invalid-session-token-abc");
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("3. rejects malformed UUID path parameters with HTTP 400", async () => {
+      const res = await request(app)
+        .get("/api/projects/not-a-valid-uuid")
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid project ID format");
+      expect(Array.isArray(res.body.details)).toBe(true);
+
+      const numericRes = await request(app)
+        .get("/api/projects/12345")
+        .set("Cookie", userACookie);
+
+      expect(numericRes.status).toBe(400);
+      expect(numericRes.body.error).toBe("Bad Request");
+      expect(numericRes.body.message).toBe("Invalid project ID format");
+    });
+
+    it("4. returns HTTP 404 for valid but nonexistent UUID", async () => {
+      const nonExistentId = "a0000000-0000-4000-8000-000000000000";
+      const res = await request(app)
+        .get(`/api/projects/${nonExistentId}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("5. returns HTTP 404 when accessing another user's project (ownership isolation)", async () => {
+      // User B attempts to access User A's project
+      const resB = await request(app)
+        .get(`/api/projects/${projectA.id}`)
+        .set("Cookie", userBCookie);
+
+      expect(resB.status).toBe(404);
+      expect(resB.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // User A attempts to access User B's project
+      const resA = await request(app)
+        .get(`/api/projects/${projectB.id}`)
+        .set("Cookie", userACookie);
+
+      expect(resA.status).toBe(404);
+      expect(resA.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("6. allows authenticated owner to retrieve their project with HTTP 200", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA.id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+
+      // Verify unwrapped project object matches exactly
+      expect(res.body).toEqual({
+        id: projectA.id,
+        name: projectA.name,
+        ownerId: userAId,
+        createdAt: projectA.createdAt,
+        updatedAt: projectA.updatedAt,
+      });
+
+      // Verify individual fields, formats, and types
+      expect(typeof res.body.id).toBe("string");
+      expect(res.body.id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      );
+      expect(typeof res.body.name).toBe("string");
+      expect(res.body.name).toBe("Alpha Direct Project");
+      expect(res.body.ownerId).toBe(userAId);
+      expect(typeof res.body.createdAt).toBe("string");
+      expect(!isNaN(Date.parse(res.body.createdAt))).toBe(true);
+      expect(typeof res.body.updatedAt).toBe("string");
+      expect(!isNaN(Date.parse(res.body.updatedAt))).toBe(true);
+    });
+  });
 });

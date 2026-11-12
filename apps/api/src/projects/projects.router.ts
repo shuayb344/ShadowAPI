@@ -1,11 +1,14 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Router } from "express";
 
 import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { projects } from "../db/schema.js";
-import { createProjectSchema } from "./projects.schema.js";
+import {
+  createProjectSchema,
+  projectParamsSchema,
+} from "./projects.schema.js";
 
 export interface ProjectsRouterOptions {
   db: Database;
@@ -41,6 +44,53 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
         .orderBy(desc(projects.createdAt), desc(projects.id));
 
       res.status(200).json({ projects: userProjects });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:projectId", async (req, res, next) => {
+    try {
+      const paramsResult = projectParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId } = paramsResult.data;
+
+      const [project] = await db
+        .select()
+        .from(projects)
+        .where(
+          and(
+            eq(projects.id, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      if (!project) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(200).json(project);
     } catch (error) {
       next(error);
     }
