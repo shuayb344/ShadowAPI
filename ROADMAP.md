@@ -52,11 +52,11 @@ Tasks:
 > exists: validated configuration modules, single startup `pg` pool with graceful shutdown,
 > Drizzle connection module, Better Auth factory with dependency injection (`createAuth`), and the
 > `auth` schema (`user`, `session`, `account`, `verification`) defined with UUID keys,
-> `timestamptz`, and standard Drizzle 0.x relations. The first reviewed Drizzle Kit migration
-> (`0000_wide_enchantress.sql`) has been generated and successfully applied to `shadowapi_dev`.
-> Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). The `public`
-> application schema (migration step 2), CI, and linting/formatting remain outstanding. Phase 1
-> is not complete.
+> `timestamptz`, and standard Drizzle 0.x relations. Reviewed Drizzle Kit migrations
+> (`0000_wide_enchantress.sql` for `auth` schema and `0001_loving_harry_osborn.sql` for `public` schema)
+> have been generated and successfully applied to `shadowapi_dev`.
+> Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). CI and linting/formatting
+> remain outstanding. Phase 1 is not complete.
 
 Tasks:
 
@@ -64,7 +64,7 @@ Tasks:
 - Set up the npm-workspace monorepo (`apps/web`, `apps/api`).
 - Establish reviewed migrations on the existing database connectivity, in two steps:
   1. The `auth` schema tables (completed and applied via `0000_wide_enchantress.sql`).
-  2. The `public` application tables and cross-schema foreign keys (ADR-016).
+  2. The `public` application tables and cross-schema foreign keys (completed and applied via `0001_loving_harry_osborn.sql`).
   Drizzle ORM is accepted as the query layer, and runtime database connectivity (`pg` driver,
   single startup pool, graceful shutdown) is implemented; production Neon connection pooling
   and the migration connection strategy remain to be finalized (ADR-003). Drizzle Kit is the
@@ -77,7 +77,7 @@ Tasks:
 
 - [ ] Frontend and backend build successfully in CI.
 - [ ] Linting/formatting and type checking run in CI and pass.
-- [x] A migration runs against a local or disposable database (`0000_wide_enchantress.sql` applied to `shadowapi_dev`).
+- [x] A migration runs against a local or disposable database (migrations 0000 and 0001 applied to `shadowapi_dev`).
 - [x] A separate local PostgreSQL test database is available for integration tests (`34cd4ab`).
 - [x] Health check endpoint responds.
 - [x] Test infrastructure runs at least one real test unit and it is observed to pass.
@@ -92,15 +92,17 @@ ownership isolation.
 > automatic sign-in, explicit sign-in, session verification, and sign-out invalidation. The Next.js
 > frontend has a shared Better Auth client, functional `/sign-up` and `/sign-in` pages redirecting
 > to `/dashboard`, and a protected `/dashboard` route with session checking and concurrency-locked
-> sign-out. Google OAuth end-to-end flow, cross-schema `public.projects.owner_id` foreign key,
-> management API proxying, project CRUD, and resource ownership enforcement remain outstanding.
-> Phase 2 is not complete.
+> sign-out. The application database schema (`projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`,
+> `api_keys`, `endpoint_cors`, `usage_records`, `request_history`) and cross-schema `public.projects.owner_id`
+> foreign key referencing `auth.user.id` (`ON DELETE cascade`) are implemented and applied via migration 0001.
+> Google OAuth end-to-end flow, management API proxying, project CRUD, and resource ownership enforcement remain
+> outstanding. Phase 2 is not complete.
 
 Tasks:
 
 - Implement self-hosted Better Auth inside Express with the generated `auth` schema and the
-  `public.projects.owner_id` foreign key (ADR-016) (auth schema and Express mounting complete;
-  cross-schema foreign key pending migration step 2).
+  `public.projects.owner_id` foreign key (ADR-016) (auth schema, Express mounting, and cross-schema
+  foreign key complete via migrations 0000 and 0001).
 - Implement registration and sign-in (email/password registration, automatic sign-in, separate
   sign-in, frontend sign-up/sign-in pages, and protected dashboard complete; Google OAuth pending).
 - Implement backend session middleware (`requireAuth` complete and tested).

@@ -14,13 +14,15 @@
   Technical validation items remain open: concrete header count/size limits, trusted client IP
   resolution behind the proxy, host proxy behavior for connection resets, and production Neon pooling.
 - **Phase 1:** Core application foundation, local PostgreSQL setup, Drizzle ORM connectivity, and
-  migration step 1 (`auth` schema applied to `shadowapi_dev`) are complete. CI configuration,
-  linting/formatting tooling, and migration step 2 (`public` schema) remain outstanding.
+  migration step 1 (`auth` schema applied to `shadowapi_dev`) and migration step 2 (`public` schema
+  applied to `shadowapi_dev`) are complete. CI configuration and linting/formatting tooling remain outstanding.
 - **Phase 2:** Backend authentication integration (Better Auth mounted on Express, session
-  middleware, PostgreSQL integration tests) and frontend authentication flows (Better Auth client,
-  sign-up, sign-in, and protected dashboard with sign-out) are implemented and locally verified.
-  Google OAuth end-to-end, live browser-to-proxy-to-Express testing, project management CRUD, and
-  resource ownership enforcement remain outstanding.
+  middleware, PostgreSQL integration tests), frontend authentication flows (Better Auth client,
+  sign-up, sign-in, and protected dashboard with sign-out), and the complete application database
+  schema (projects, endpoints, routes, scenarios, scenario_conditions, api_keys, endpoint_cors,
+  usage_records, request_history) with the cross-schema `projects.owner_id -> auth.user.id` foreign
+  key are implemented and locally verified. Google OAuth end-to-end, live browser-to-proxy-to-Express
+  testing, project management CRUD, and resource ownership enforcement remain outstanding.
 
 ## Verified accomplishments
 
@@ -48,6 +50,13 @@
   standard Drizzle 0.x relations (`1be4096`).
 - Migration step 1 applied: `apps/api/drizzle/0000_wide_enchantress.sql` reviewed and applied to
   `shadowapi_dev`, with tables, indexes, constraints, and cascades confirmed in PostgreSQL (`1be4096`).
+- Migration step 2 applied: `apps/api/src/db/app-schema.ts` defines all nine application tables in the
+  `public` schema (`projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`, `api_keys`,
+  `endpoint_cors`, `usage_records`, `request_history`) and the cross-schema foreign key referencing
+  `auth.user.id` (`ON DELETE cascade`). Migration `apps/api/drizzle/0001_loving_harry_osborn.sql` was
+  reviewed and applied to `shadowapi_dev`. All 9 tables, 12 foreign keys, unique constraints, partial unique
+  index (`scenarios_route_default_idx`), 17 check constraints, and 11 supporting indexes were confirmed in
+  PostgreSQL. Re-exported via `apps/api/src/db/schema.ts`.
 
 ### 3. Backend authentication (Express + Better Auth + PostgreSQL)
 - **Configuration & factory:** `apps/api/src/auth/config.ts` validates `BETTER_AUTH_URL`,
@@ -144,6 +153,8 @@ Executed and observed during the latest inspection:
 1. **Implemented in source code:**
    - Express Better Auth mounting (`/api/auth/*splat`).
    - Session validation middleware (`requireAuth`).
+   - Drizzle application schema definitions (`apps/api/src/db/app-schema.ts`) and root re-export (`apps/api/src/db/schema.ts`).
+   - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
    - Next.js `/api/auth/*` proxy route.
    - Frontend auth client (`apps/web/src/lib/auth-client.ts`).
    - Frontend pages (`/sign-up`, `/sign-in`, `/dashboard`).
@@ -152,12 +163,14 @@ Executed and observed during the latest inspection:
    - Backend unit tests for configuration, shutdown, and validation.
    - Frontend proxy unit and route tests.
    - Frontend component tests (sign-up, sign-in, dashboard).
+   - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
    - `npm test` (monorepo): 15 test files, 336 tests passed.
-   - `npm run typecheck`: passed.
+   - `npm run typecheck`: passed (0 errors across `apps/api` and `apps/web`).
    - `npm run build`: passed.
+   - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - All current code and tests are committed up to commit `a130a92`.
+   - All current code and tests are committed up to commit `e8daa96`.
 5. **Pushed:**
    - Local `main` branch is in sync with `origin/main`.
 6. **Deployed:**
@@ -165,9 +178,9 @@ Executed and observed during the latest inspection:
 
 ## Not yet done (and not claimed)
 
+- No application feature endpoints (project CRUD, endpoint CRUD, route/scenario CRUD, mock serving engine, quota accounting middleware).
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
-- No application domain schema (`public`), cross-schema foreign keys (`projects.owner_id -> auth.user.id`), or project CRUD.
 - No management API proxy route in Next.js.
 - No CI workflow or lint/formatting tooling configured.
 - No deployment configured or verified — **nothing is deployed**.
@@ -189,16 +202,15 @@ Architecture / technical:
 
 ## Accepted architecture not yet implemented
 
-- `public.projects.owner_id` as a UUID referencing `auth.user.id` with `ON DELETE CASCADE` (migration step 2 in ADR-016).
-- Application schema tables (`projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`, `api_keys`, `endpoint_cors`, `usage_records`, `request_history`).
+- Backend project CRUD endpoints (`POST /projects`, `GET /projects`, etc.) with ownership isolation.
 - Scenario evaluation engine with AND logic, priority 1–1000, and default fallback (ADR-018).
 - Path normalization, segment decoding, and HTTP 405 with `Allow` header (ADR-019).
-- Atomic monthly quota accounting (first-request creation and subsequent increments), failure simulations (`http_error`, `timeout`, `connection_reset`), and independent artificial delay (ADR-020).
-- Public mock CORS policy and API key authentication (ADR-021).
+- Atomic monthly quota accounting logic (first-request creation and subsequent increments), failure simulations (`http_error`, `timeout`, `connection_reset`), and independent artificial delay (ADR-020).
+- Public mock CORS policy and API key authentication runtime middleware (ADR-021).
 - 1 MiB stream-enforced request/response body caps and 30,000 ms delay limits (ADR-013).
 - Management API proxying in Next.js (ADR-004).
 - Account deletion cascading through application data (ADR-014, ADR-016).
-- Seven-day request-history retention job and indexing (ADR-016).
+- Seven-day request-history retention job and scheduling (ADR-016).
 - Read-only Better Auth `check schema` script/CI step (ADR-016).
 
 ## Still proposed
@@ -223,9 +235,8 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. Author and review **migration step 2** (`apps/api/drizzle/`): create the `public` schema tables (`projects`, etc.) and the cross-schema foreign key referencing `auth.user.id` (`ON DELETE CASCADE`).
-2. Implement backend **project CRUD** (`POST /projects`, `GET /projects`, `GET /projects/:id`, `PATCH /projects/:id`, `DELETE /projects/:id`) protected by `requireAuth` with ownership isolation.
-3. Implement the frontend **management API proxy** or project dashboard views.
-4. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
+1. Implement backend **project CRUD** (`POST /projects`, `GET /projects`, `GET /projects/:id`, `PATCH /projects/:id`, `DELETE /projects/:id`) protected by `requireAuth` with ownership isolation.
+2. Implement the frontend **management API proxy** or project dashboard views.
+3. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
 
 Each task requires approval before implementation begins.

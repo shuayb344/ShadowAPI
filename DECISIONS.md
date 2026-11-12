@@ -502,8 +502,14 @@ deployment (Phase 6).
   - **PostgreSQL integration tests:** `apps/api/src/auth/auth.integration.test.ts` (13 tests) verifies
     registration, automatic session issuance, persistence in PostgreSQL, separate sign-in, session
     retrieval, protected route enforcement, and sign-out invalidation.
-  - **Unverified items remaining:** Cross-schema migration step 2 (`public.projects.owner_id` foreign
-    key referencing `auth.user.id`), Google OAuth callback execution, full application account deletion
+  - **Second migration applied:** Migration `0001_loving_harry_osborn.sql` was reviewed and applied to
+    `shadowapi_dev` via `drizzle-kit migrate`. It implements all nine application tables in the `public`
+    schema (`projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`, `api_keys`,
+    `endpoint_cors`, `usage_records`, `request_history`) and the cross-schema foreign key referencing
+    `auth.user.id` (`ON DELETE cascade`). All 9 tables, 12 foreign keys, unique constraints, partial unique
+    index (`scenarios_route_default_idx`), 17 check constraints, and 11 supporting indexes were confirmed in
+    PostgreSQL.
+  - **Unverified items remaining:** Google OAuth callback execution, full application account deletion
     cascade through projects/endpoints/history, client IP handling and rate limiting behind the proxy,
     seven-day retention enforcement, and live deployment.
 - **Consequences / pending verification:**
@@ -515,7 +521,8 @@ deployment (Phase 6).
     cascades on delete in migration), and verify that user deletion invalidates sessions rather than
     leaving usable rows behind.
   - Confirm Drizzle Kit generates a valid cross-schema foreign key and orders schema/table
-    creation correctly on a freshly created test database when migration step 2 (`public`) is added.
+    creation correctly on a freshly created test database when migration step 2 (`public`) is added
+    (verified on `shadowapi_dev`).
   - Confirm the application role has the privileges required for `auth` schema access and
     foreign-key checks.
   - Confirm the recommended direct migration connection and Drizzle Kit journal behavior.

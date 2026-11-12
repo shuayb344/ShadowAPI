@@ -70,7 +70,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 |---|---|---|
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS | Implemented auth pages (`/sign-up`, `/sign-in`, `/dashboard`) and auth proxy |
 | Backend | Node.js (>= 22.9), Express 5, TypeScript | Implemented health check, Better Auth mounting, and session middleware |
-| Database | PostgreSQL, Drizzle ORM, Drizzle Kit | Implemented `auth` schema, migration 1 applied to dev, runtime pool with graceful shutdown |
+| Database | PostgreSQL, Drizzle ORM, Drizzle Kit | Implemented `auth` and `public` application schemas (migrations 0000 and 0001 applied to dev), runtime pool with graceful shutdown |
 | Authentication | Better Auth 1.7.15 (self-hosted in Express) | Implemented backend mounting, `requireAuth` middleware, PostgreSQL integration tests, and frontend client |
 | Deployment | Vercel (frontend), Render (backend), Neon (database) | Planned — not configured or verified; **nothing is deployed** |
 | Testing | Vitest, Supertest, React Testing Library | Implemented — 15 test files, 336 passing tests across monorepo |
