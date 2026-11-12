@@ -9,7 +9,18 @@ import {
   type DatabaseConnection,
 } from "../db/client.js";
 import { getTestDatabaseUrl } from "../db/config.js";
-import { projects, user } from "../db/schema.js";
+import {
+  apiKeys,
+  endpointCors,
+  endpoints,
+  projects,
+  requestHistory,
+  routes,
+  scenarioConditions,
+  scenarios,
+  usageRecords,
+  user,
+} from "../db/schema.js";
 
 // Skip suite cleanly when TEST_DATABASE_URL is not configured
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -936,6 +947,409 @@ describeWithDatabase("Project Management Endpoints", () => {
       expect(new Date(newUpdatedAt).getTime()).toBeGreaterThan(
         new Date(previousUpdatedAt).getTime(),
       );
+    });
+  });
+
+  describe("DELETE /api/projects/:projectId", () => {
+    let userAId: string;
+    let userACookie = "";
+    const userAEmail = `project-delete-a-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+
+    let userBId: string;
+    let userBCookie = "";
+    const userBEmail = `project-delete-b-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+
+    let projectA: { id: string; name: string; ownerId: string; createdAt: string; updatedAt: string };
+    let projectB: { id: string; name: string; ownerId: string; createdAt: string; updatedAt: string };
+    let projectCascade: { id: string; name: string; ownerId: string; createdAt: string; updatedAt: string };
+
+    beforeAll(async () => {
+      // Register User A
+      const signUpResA = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User Alpha Delete",
+        });
+      expect(signUpResA.status).toBe(200);
+      userACookie = extractCookies(signUpResA);
+      userAId = signUpResA.body.user.id;
+
+      // Register User B
+      const signUpResB = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User Beta Delete",
+        });
+      expect(signUpResB.status).toBe(200);
+      userBCookie = extractCookies(signUpResB);
+      userBId = signUpResB.body.user.id;
+
+      // Create primary project for User A
+      const createResA = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Alpha Delete Target" });
+      expect(createResA.status).toBe(201);
+      projectA = createResA.body;
+
+      // Create cascade test project for User A
+      const createResCascade = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Alpha Cascade Target" });
+      expect(createResCascade.status).toBe(201);
+      projectCascade = createResCascade.body;
+
+      // Create project for User B
+      const createResB = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Beta Delete Target" });
+      expect(createResB.status).toBe(201);
+      projectB = createResB.body;
+    });
+
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+      }
+    });
+
+    it("1. rejects unauthenticated requests with HTTP 401", async () => {
+      const res = await request(app).delete(`/api/projects/${projectA.id}`);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("2. rejects requests with invalid session cookie with HTTP 401", async () => {
+      const res = await request(app)
+        .delete(`/api/projects/${projectA.id}`)
+        .set("Cookie", "better-auth.session_token=invalid-cookie-token");
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("3. rejects malformed UUID path parameters with HTTP 400", async () => {
+      const res = await request(app)
+        .delete("/api/projects/not-a-valid-uuid")
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid project ID format");
+      expect(Array.isArray(res.body.details)).toBe(true);
+
+      const numericRes = await request(app)
+        .delete("/api/projects/12345")
+        .set("Cookie", userACookie);
+
+      expect(numericRes.status).toBe(400);
+      expect(numericRes.body.error).toBe("Bad Request");
+      expect(numericRes.body.message).toBe("Invalid project ID format");
+    });
+
+    it("4. returns HTTP 404 for valid but nonexistent UUID", async () => {
+      const nonExistentId = "a0000000-0000-4000-8000-000000000000";
+      const res = await request(app)
+        .delete(`/api/projects/${nonExistentId}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("5. enforces ownership isolation: returns HTTP 404 when attempting to delete another user's project without modifying it", async () => {
+      // User B attempts to delete User A's project
+      const resB = await request(app)
+        .delete(`/api/projects/${projectA.id}`)
+        .set("Cookie", userBCookie);
+
+      expect(resB.status).toBe(404);
+      expect(resB.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Verify Project A in PostgreSQL was NOT deleted
+      const [dbRowA] = await connection.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, projectA.id));
+      expect(dbRowA).toBeDefined();
+      expect(dbRowA.id).toBe(projectA.id);
+      expect(dbRowA.name).toBe("Alpha Delete Target");
+
+      // User A attempts to delete User B's project
+      const resA = await request(app)
+        .delete(`/api/projects/${projectB.id}`)
+        .set("Cookie", userACookie);
+
+      expect(resA.status).toBe(404);
+      expect(resA.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Verify Project B in PostgreSQL was NOT deleted
+      const [dbRowB] = await connection.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, projectB.id));
+      expect(dbRowB).toBeDefined();
+      expect(dbRowB.id).toBe(projectB.id);
+      expect(dbRowB.name).toBe("Beta Delete Target");
+    });
+
+    it("6. allows owner to delete project, returning 204 with empty body, and removes project from PostgreSQL", async () => {
+      const res = await request(app)
+        .delete(`/api/projects/${projectA.id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(204);
+      expect(res.body).toEqual({});
+      expect(res.text).toBe("");
+
+      // Verify Project A is removed from PostgreSQL
+      const rows = await connection.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, projectA.id));
+      expect(rows.length).toBe(0);
+    });
+
+    it("7. returns HTTP 404 on subsequent GET, PATCH, and DELETE requests for the deleted project", async () => {
+      // Subsequent GET
+      const getRes = await request(app)
+        .get(`/api/projects/${projectA.id}`)
+        .set("Cookie", userACookie);
+      expect(getRes.status).toBe(404);
+      expect(getRes.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Subsequent PATCH
+      const patchRes = await request(app)
+        .patch(`/api/projects/${projectA.id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Ghost Rename" });
+      expect(patchRes.status).toBe(404);
+      expect(patchRes.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Subsequent DELETE
+      const deleteRes = await request(app)
+        .delete(`/api/projects/${projectA.id}`)
+        .set("Cookie", userACookie);
+      expect(deleteRes.status).toBe(404);
+      expect(deleteRes.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("8. excludes deleted project from the listing endpoint (GET /api/projects)", async () => {
+      const listRes = await request(app)
+        .get("/api/projects")
+        .set("Cookie", userACookie);
+
+      expect(listRes.status).toBe(200);
+      expect(Array.isArray(listRes.body.projects)).toBe(true);
+      const ids = listRes.body.projects.map((p: { id: string }) => p.id);
+      expect(ids).not.toContain(projectA.id);
+      // projectCascade should still be present
+      expect(ids).toContain(projectCascade.id);
+    });
+
+    it("9. cascades deletion to representative direct and transitive dependent records, including request history and usage records", async () => {
+      // 1. Direct child: endpoint
+      const [ep] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: projectCascade.id,
+          name: "Cascade Test Endpoint",
+          publicId: `ep-del-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        })
+        .returning();
+      expect(ep).toBeDefined();
+
+      // 2. Transitive child: route
+      const [rt] = await connection.db
+        .insert(routes)
+        .values({
+          endpointId: ep.id,
+          method: "GET",
+          path: "/cascade-target",
+        })
+        .returning();
+      expect(rt).toBeDefined();
+
+      // 3. Transitive grandchild: scenario
+      const [sc] = await connection.db
+        .insert(scenarios)
+        .values({
+          routeId: rt.id,
+          name: "default",
+          isDefault: true,
+          statusCode: 200,
+        })
+        .returning();
+      expect(sc).toBeDefined();
+
+      // 4. Direct child: usage_records
+      const [usage] = await connection.db
+        .insert(usageRecords)
+        .values({
+          projectId: projectCascade.id,
+          periodStart: new Date(),
+          periodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000),
+          requestCount: 42,
+          quotaLimit: 10000,
+        })
+        .returning();
+      expect(usage).toBeDefined();
+
+      // 5. Direct child: request_history (referencing project, endpoint, route, scenario)
+      const [hist] = await connection.db
+        .insert(requestHistory)
+        .values({
+          projectId: projectCascade.id,
+          endpointId: ep.id,
+          routeId: rt.id,
+          scenarioId: sc.id,
+          httpMethod: "GET",
+          path: "/cascade-target",
+          statusCode: 200,
+          durationMs: 12,
+          delayMs: 0,
+          matched: true,
+        })
+        .returning();
+      expect(hist).toBeDefined();
+
+      // 6. Direct child of endpoint: api_keys
+      const [apiKey] = await connection.db
+        .insert(apiKeys)
+        .values({
+          endpointId: ep.id,
+          name: "Cascade Test API Key",
+          keyHash: `hash-del-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          keyPrefix: "sk_test_",
+        })
+        .returning();
+      expect(apiKey).toBeDefined();
+
+      // 7. Direct child of endpoint: endpoint_cors
+      const [cors] = await connection.db
+        .insert(endpointCors)
+        .values({
+          endpointId: ep.id,
+          origin: "https://example.com",
+          allowCredentials: true,
+        })
+        .returning();
+      expect(cors).toBeDefined();
+
+      // 8. Direct child of scenario: scenario_conditions
+      const [condition] = await connection.db
+        .insert(scenarioConditions)
+        .values({
+          scenarioId: sc.id,
+          source: "query",
+          property: "role",
+          operator: "equals",
+          value: "admin",
+        })
+        .returning();
+      expect(condition).toBeDefined();
+
+      // Verify all records exist prior to deletion
+      const preEp = await connection.db.select().from(endpoints).where(eq(endpoints.id, ep.id));
+      expect(preEp.length).toBe(1);
+      const preRt = await connection.db.select().from(routes).where(eq(routes.id, rt.id));
+      expect(preRt.length).toBe(1);
+      const preSc = await connection.db.select().from(scenarios).where(eq(scenarios.id, sc.id));
+      expect(preSc.length).toBe(1);
+      const preUsage = await connection.db.select().from(usageRecords).where(eq(usageRecords.id, usage.id));
+      expect(preUsage.length).toBe(1);
+      const preHist = await connection.db.select().from(requestHistory).where(eq(requestHistory.id, hist.id));
+      expect(preHist.length).toBe(1);
+      const preApiKey = await connection.db.select().from(apiKeys).where(eq(apiKeys.id, apiKey.id));
+      expect(preApiKey.length).toBe(1);
+      const preCors = await connection.db.select().from(endpointCors).where(eq(endpointCors.id, cors.id));
+      expect(preCors.length).toBe(1);
+      const preCondition = await connection.db.select().from(scenarioConditions).where(eq(scenarioConditions.id, condition.id));
+      expect(preCondition.length).toBe(1);
+
+      // Perform DELETE /api/projects/:projectId as owner
+      const deleteRes = await request(app)
+        .delete(`/api/projects/${projectCascade.id}`)
+        .set("Cookie", userACookie);
+
+      expect(deleteRes.status).toBe(204);
+      expect(deleteRes.body).toEqual({});
+      expect(deleteRes.text).toBe("");
+
+      // Verify Project row is removed
+      const postProjects = await connection.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, projectCascade.id));
+      expect(postProjects.length).toBe(0);
+
+      // Verify cascading deletion of direct child: endpoint
+      const postEp = await connection.db.select().from(endpoints).where(eq(endpoints.id, ep.id));
+      expect(postEp.length).toBe(0);
+
+      // Verify cascading deletion of transitive child: route
+      const postRt = await connection.db.select().from(routes).where(eq(routes.id, rt.id));
+      expect(postRt.length).toBe(0);
+
+      // Verify cascading deletion of transitive grandchild: scenario
+      const postSc = await connection.db.select().from(scenarios).where(eq(scenarios.id, sc.id));
+      expect(postSc.length).toBe(0);
+
+      // Verify cascading deletion of direct child: usage_records
+      const postUsage = await connection.db.select().from(usageRecords).where(eq(usageRecords.id, usage.id));
+      expect(postUsage.length).toBe(0);
+
+      // Verify cascading deletion of direct child: request_history
+      const postHist = await connection.db.select().from(requestHistory).where(eq(requestHistory.id, hist.id));
+      expect(postHist.length).toBe(0);
+
+      // Verify cascading deletion of child of endpoint: api_keys
+      const postApiKey = await connection.db.select().from(apiKeys).where(eq(apiKeys.id, apiKey.id));
+      expect(postApiKey.length).toBe(0);
+
+      // Verify cascading deletion of child of endpoint: endpoint_cors
+      const postCors = await connection.db.select().from(endpointCors).where(eq(endpointCors.id, cors.id));
+      expect(postCors.length).toBe(0);
+
+      // Verify cascading deletion of child of scenario: scenario_conditions
+      const postCondition = await connection.db.select().from(scenarioConditions).where(eq(scenarioConditions.id, condition.id));
+      expect(postCondition.length).toBe(0);
     });
   });
 });

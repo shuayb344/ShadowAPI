@@ -158,6 +158,53 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
     }
   });
 
+  router.delete("/:projectId", async (req, res, next) => {
+    try {
+      const paramsResult = projectParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId } = paramsResult.data;
+
+      const [deletedProject] = await db
+        .delete(projects)
+        .where(
+          and(
+            eq(projects.id, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        )
+        .returning();
+
+      if (!deletedProject) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/", async (req, res, next) => {
     try {
       const result = createProjectSchema.safeParse(req.body);
