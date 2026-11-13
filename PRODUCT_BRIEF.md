@@ -81,18 +81,20 @@ The `auth` schema tables (`user`, `session`, `account`, `verification`) and thei
   `GET /api/projects`, `GET /api/projects/:projectId`, `PATCH /api/projects/:projectId`,
   `DELETE /api/projects/:projectId`) is implemented with strict ownership enforcement and verified
   via PostgreSQL integration tests (including cascade deletion across dependent resources).
-  Backend endpoint creation (`POST /api/projects/:projectId/endpoints`) and endpoint listing
-  (`GET /api/projects/:projectId/endpoints`) are implemented with strict session authentication,
-  parent-project ownership verification, server-generated public IDs (`ep_` + 16 random bytes base64url),
-  bounded unique-collision retries, transactional row locking (`FOR KEY SHARE`), deterministic ordering
-  (`createdAt DESC, id DESC`), and verified via PostgreSQL integration tests.
+  Backend endpoint creation (`POST /api/projects/:projectId/endpoints`), endpoint listing
+  (`GET /api/projects/:projectId/endpoints`), and individual endpoint retrieval
+  (`GET /api/projects/:projectId/endpoints/:endpointId`) are implemented with strict session
+  authentication, parent-project ownership verification, database join scoping, server-generated
+  public IDs (`ep_` + 16 random bytes base64url), bounded unique-collision retries, transactional
+  row locking (`FOR KEY SHARE`) on creation, deterministic ordering (`createdAt DESC, id DESC`)
+  on listing, and verified via PostgreSQL integration tests.
 - **Frontend:** The Next.js frontend has a shared Better Auth client, functional sign-up (`/sign-up`)
   and sign-in (`/sign-in`) pages that redirect to `/dashboard` upon success, and a protected
   dashboard (`/dashboard`) that verifies session state, prevents content flashing, and provides a
   sign-out action with a synchronous concurrency lock.
 - **Pending:** Google OAuth end-to-end flow, management API proxying in Next.js, ownership
-  enforcement for future resource-management operations (individual endpoint retrieval, updating,
-  deletion, routes, scenarios, API keys), and a complete browser-to-deployed authentication flow
+  enforcement for future resource-management operations (endpoint updating, endpoint deletion,
+  routes, scenarios, API keys), and a complete browser-to-deployed authentication flow
   remain to be implemented and verified.
 
 ### 4.2 Projects — [APPROVED]
@@ -122,9 +124,16 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     `{ "endpoints": [] }` for projects with no endpoints, projects exactly the seven required fields (`id`, `projectId`,
     `name`, `publicId`, `isEnabled`, `createdAt`, `updatedAt`), orders results deterministically by `createdAt DESC, id DESC`,
     and introduces no pagination.
-- **Pending:** Individual endpoint retrieval (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint
-  updating (`PATCH`), endpoint deletion (`DELETE`), route management, scenario management, and public mock serving
-  remain to be implemented.
+  - Individual endpoint retrieval (`GET /api/projects/:projectId/endpoints/:endpointId`) is implemented and verified
+    with 10 PostgreSQL integration tests. It enforces session authentication and parent-project ownership, validates both
+    `:projectId` and `:endpointId` as UUIDs, executes an explicit database projection joining `endpoints` and `projects`
+    scoped by endpoint ID, project ID, and owner ID, returns identical generic HTTP 404 responses (`Project not found`) for
+    nonexistent or foreign-owned projects and endpoints without disclosing resource existence, and returns HTTP 200 with
+    `{ "endpoint": { ... } }` projecting exactly the seven required fields (`id`, `projectId`, `name`, `publicId`,
+    `isEnabled`, `createdAt`, `updatedAt`).
+- **Pending:** Endpoint updating (`PATCH /api/projects/:projectId/endpoints/:endpointId`), endpoint deletion
+  (`DELETE /api/projects/:projectId/endpoints/:endpointId`), route management, scenario management, and public mock
+  serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

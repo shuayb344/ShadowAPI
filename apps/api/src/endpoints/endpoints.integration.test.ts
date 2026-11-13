@@ -1157,3 +1157,273 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
     });
   });
 });
+
+describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/endpoints/:endpointId)", () => {
+  let connection: DatabaseConnection;
+  let auth: ReturnType<typeof createAuth>;
+  let app: ReturnType<typeof createApp>;
+
+  // User A
+  let userAId: string;
+  let userACookie: string;
+  let projectA1Id: string;
+  let endpointA1Id: string;
+  let endpointA1PublicId: string;
+  let projectA2Id: string;
+  let endpointA2Id: string;
+
+  // User B
+  let userBId: string;
+  let userBCookie: string;
+  let projectBId: string;
+  let endpointBId: string;
+
+  beforeAll(async () => {
+    const url = getTestDatabaseUrl();
+    connection = createDatabaseConnection(url);
+
+    auth = createAuth(connection.db, {
+      baseUrl: "http://localhost:3000",
+      secret: "test-auth-secret-for-endpoints-retrieval-tests",
+      google: null,
+    });
+
+    app = createApp({ auth, db: connection.db });
+
+    // Register User A
+    const userAEmail = `endpoint-get-a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+    const userARes = await request(app)
+      .post("/api/auth/sign-up/email")
+      .send({
+        email: userAEmail,
+        password: "Password123!",
+        name: "User A",
+      });
+    expect(userARes.status).toBe(200);
+    userACookie = extractCookies(userARes);
+    userAId = userARes.body.user.id;
+
+    // Create Project A1 for User A
+    const projA1Res = await request(app)
+      .post("/api/projects")
+      .set("Cookie", userACookie)
+      .send({ name: "Project A1" });
+    expect(projA1Res.status).toBe(201);
+    projectA1Id = projA1Res.body.id;
+
+    // Create Endpoint A1 under Project A1
+    const epA1Res = await request(app)
+      .post(`/api/projects/${projectA1Id}/endpoints`)
+      .set("Cookie", userACookie)
+      .send({ name: "Endpoint Alpha" });
+    expect(epA1Res.status).toBe(201);
+    endpointA1Id = epA1Res.body.id;
+    endpointA1PublicId = epA1Res.body.publicId;
+
+    // Create Project A2 for User A
+    const projA2Res = await request(app)
+      .post("/api/projects")
+      .set("Cookie", userACookie)
+      .send({ name: "Project A2" });
+    expect(projA2Res.status).toBe(201);
+    projectA2Id = projA2Res.body.id;
+
+    // Create Endpoint A2 under Project A2
+    const epA2Res = await request(app)
+      .post(`/api/projects/${projectA2Id}/endpoints`)
+      .set("Cookie", userACookie)
+      .send({ name: "Endpoint Secondary" });
+    expect(epA2Res.status).toBe(201);
+    endpointA2Id = epA2Res.body.id;
+
+    // Register User B
+    const userBEmail = `endpoint-get-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+    const userBRes = await request(app)
+      .post("/api/auth/sign-up/email")
+      .send({
+        email: userBEmail,
+        password: "Password123!",
+        name: "User B",
+      });
+    expect(userBRes.status).toBe(200);
+    userBCookie = extractCookies(userBRes);
+    userBId = userBRes.body.user.id;
+
+    // Create Project B for User B
+    const projBRes = await request(app)
+      .post("/api/projects")
+      .set("Cookie", userBCookie)
+      .send({ name: "Project B" });
+    expect(projBRes.status).toBe(201);
+    projectBId = projBRes.body.id;
+
+    // Create Endpoint B under Project B
+    const epBRes = await request(app)
+      .post(`/api/projects/${projectBId}/endpoints`)
+      .set("Cookie", userBCookie)
+      .send({ name: "Endpoint Beta" });
+    expect(epBRes.status).toBe(201);
+    endpointBId = epBRes.body.id;
+  });
+
+  afterAll(async () => {
+    if (connection) {
+      if (userAId) {
+        await connection.db.delete(user).where(eq(user.id, userAId));
+      }
+      if (userBId) {
+        await connection.db.delete(user).where(eq(user.id, userBId));
+      }
+      await connection.close();
+    }
+  });
+
+  describe("Authentication", () => {
+    it("rejects unauthenticated request with HTTP 401", async () => {
+      const res = await request(app).get(
+        `/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`,
+      );
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("rejects request with invalid session token with HTTP 401", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", "better-auth.session_token=invalid-cookie-token");
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+  });
+
+  describe("Validation", () => {
+    it("rejects invalid project UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .get(`/api/projects/not-a-valid-uuid/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid project ID format");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+
+    it("rejects invalid endpoint UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/not-a-valid-uuid`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid endpoint ID format");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+  });
+
+  describe("Authorization and not-found behavior", () => {
+    it("returns HTTP 404 when project does not exist", async () => {
+      const nonexistentProjectId = "00000000-0000-0000-0000-000000000000";
+      const res = await request(app)
+        .get(`/api/projects/${nonexistentProjectId}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("returns identical HTTP 404 when project belongs to another user", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectBId}/endpoints/${endpointBId}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("returns HTTP 404 when endpoint does not exist", async () => {
+      const nonexistentEndpointId = "00000000-0000-0000-0000-000000000000";
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${nonexistentEndpointId}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("returns HTTP 404 when endpoint belongs to another project of the same user", async () => {
+      // endpointA2Id belongs to projectA2Id, querying under projectA1Id must fail
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA2Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("returns HTTP 404 when endpoint belongs to another user's project", async () => {
+      // endpointBId belongs to User B's projectBId, querying under User A's projectA1Id must fail
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointBId}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+  });
+
+  describe("Successful retrieval", () => {
+    it("returns HTTP 200 with exactly the seven specified endpoint fields", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveProperty("endpoint");
+
+      const { endpoint } = res.body;
+
+      // Verify exact keys present
+      expect(Object.keys(endpoint).sort()).toEqual([
+        "createdAt",
+        "id",
+        "isEnabled",
+        "name",
+        "projectId",
+        "publicId",
+        "updatedAt",
+      ]);
+
+      expect(endpoint.id).toBe(endpointA1Id);
+      expect(endpoint.projectId).toBe(projectA1Id);
+      expect(endpoint.name).toBe("Endpoint Alpha");
+      expect(endpoint.publicId).toBe(endpointA1PublicId);
+      expect(endpoint.publicId).toMatch(/^ep_[A-Za-z0-9_-]{22}$/);
+      expect(endpoint.isEnabled).toBe(true);
+      expect(new Date(endpoint.createdAt).toISOString()).toBe(endpoint.createdAt);
+      expect(new Date(endpoint.updatedAt).toISOString()).toBe(endpoint.updatedAt);
+    });
+  });
+});

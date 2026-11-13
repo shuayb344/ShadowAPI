@@ -14,6 +14,21 @@ export const endpointProjectParamsSchema = z.strictObject({
 export type EndpointProjectParams = z.infer<typeof endpointProjectParamsSchema>;
 
 /**
+ * Route parameter validation schema for endpoints expecting `:projectId` and `:endpointId`.
+ *
+ * Rules:
+ * - `projectId`: required string, valid UUID format.
+ * - `endpointId`: required string, valid UUID format.
+ * - Strict object rejects any extraneous parameters.
+ */
+export const endpointParamsSchema = z.strictObject({
+  projectId: z.string().uuid({ message: "Invalid project ID format" }),
+  endpointId: z.string().uuid({ message: "Invalid endpoint ID format" }),
+});
+
+export type EndpointParams = z.infer<typeof endpointParamsSchema>;
+
+/**
  * Request validation schema for creating a new endpoint via POST /api/projects/:projectId/endpoints.
  *
  * Rules:

@@ -8,6 +8,7 @@ import type { Database } from "../db/client.js";
 import { endpoints, projects } from "../db/schema.js";
 import {
   createEndpointSchema,
+  endpointParamsSchema,
   endpointProjectParamsSchema,
 } from "./endpoints.schema.js";
 
@@ -128,6 +129,63 @@ export function createEndpointsRouter({
         .orderBy(desc(endpoints.createdAt), desc(endpoints.id));
 
       res.status(200).json({ endpoints: projectEndpoints });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:endpointId", async (req, res, next) => {
+    try {
+      const paramsResult = endpointParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId } = paramsResult.data;
+
+      const [endpoint] = await db
+        .select({
+          id: endpoints.id,
+          projectId: endpoints.projectId,
+          name: endpoints.name,
+          publicId: endpoints.publicId,
+          isEnabled: endpoints.isEnabled,
+          createdAt: endpoints.createdAt,
+          updatedAt: endpoints.updatedAt,
+        })
+        .from(endpoints)
+        .innerJoin(projects, eq(endpoints.projectId, projects.id))
+        .where(
+          and(
+            eq(endpoints.id, endpointId),
+            eq(endpoints.projectId, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      if (!endpoint) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(200).json({ endpoint });
     } catch (error) {
       next(error);
     }
