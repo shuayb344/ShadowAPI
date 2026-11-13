@@ -26,11 +26,13 @@
   with strict session authentication, parameter validation, and user ownership isolation are implemented
   and locally verified with 39 integration tests against PostgreSQL. Google OAuth end-to-end, live
   browser-to-proxy-to-Express testing, and frontend management API proxying remain outstanding.
-- **Phase 3:** Backend endpoint creation (`POST /api/projects/:projectId/endpoints`) is implemented and
-  locally verified with 22 integration tests against PostgreSQL, covering strict validation, unpredictable
+- **Phase 3:** Backend endpoint creation (`POST /api/projects/:projectId/endpoints`) and endpoint listing
+  (`GET /api/projects/:projectId/endpoints`) are implemented and locally verified with 31 integration
+  tests against PostgreSQL (22 creation tests + 9 listing tests), covering strict validation, unpredictable
   Base64URL public ID generation (`ep_` prefix), bounded collision retries, parent-row `FOR KEY SHARE`
-  locking, and project deletion concurrency safety. Endpoint listing, updating, deletion, routes,
-  scenarios, and mock serving remain outstanding.
+  locking, project deletion concurrency safety, parent-project ownership verification, exact 7-field projection,
+  empty array handling, and deterministic ordering (`createdAt DESC, id DESC`). Individual endpoint retrieval,
+  updating, deletion, routes, scenarios, and mock serving remain outstanding.
 
 ## Verified accomplishments
 
@@ -150,18 +152,36 @@
   5. **Injectable public ID generator:** supports dependency injection in router factory (`EndpointsRouterOptions.generatePublicId`)
      for deterministic collision testing.
   6. Returns HTTP 201 with the complete inserted endpoint entity (`id`, `projectId`, `name`, `publicId`, `isEnabled: true`, `createdAt`, `updatedAt`).
-- **PostgreSQL integration tests:** `apps/api/src/endpoints/endpoints.integration.test.ts` executes 22 integration
-  tests against the local PostgreSQL test database, verifying:
-  - Authentication rejection (401 for missing session and invalid token).
+- **Endpoint listing operation:**
+  1. `GET /api/projects/:projectId/endpoints`: validates `:projectId` as a UUID (`endpointProjectParamsSchema`).
+  2. **Ownership verification:** selects parent project with `id = projectId AND owner_id = userId`. Nonexistent and
+     foreign-owned projects produce identical HTTP 404 responses (`{ error: "Not Found", message: "Project not found" }`).
+  3. **Query scoping & projection:** queries `endpoints` scoped strictly to `projectId = projectId`, projecting exactly the seven
+     required fields: `id`, `projectId`, `name`, `publicId`, `isEnabled`, `createdAt`, `updatedAt`.
+  4. **Deterministic ordering:** orders results by `createdAt DESC`, then `id DESC` (`orderBy(desc(endpoints.createdAt), desc(endpoints.id))`).
+  5. **Empty collections & pagination:** returns HTTP 200 with `{ endpoints: [] }` when the project has zero endpoints. No pagination is introduced.
+- **PostgreSQL integration tests:** `apps/api/src/endpoints/endpoints.integration.test.ts` executes 31 integration
+  tests (22 creation tests + 9 listing tests) against the local PostgreSQL test database, verifying:
+  - Authentication rejection (401 for missing session and invalid token across both POST and GET).
   - Project ownership isolation (400 for malformed UUID, 404 for nonexistent project, identical 404 for foreign-owned project,
-    verifying 0 records inserted).
+    verifying 0 records inserted on creation and empty/isolated on listing).
   - Validation rules (missing, empty, whitespace-only, non-string, <3 chars, >50 chars, exact 50 chars, trimmed whitespace,
-    extra properties rejected).
+    extra properties rejected on POST; malformed UUID rejected on GET).
   - Successful creation (201, UUID id, `ep_` format, `isEnabled: true`, timestamps, DB record matches, no auto-created routes or scenarios, distinct public IDs).
   - Collision handling (genuine 23505 detection helper, retry success on second attempt after collision, 500 error forwarding on 3 collisions exhausted, non-retry of unrelated errors).
   - Concurrency and PostgreSQL row locking: observable synchronization using `pg_stat_activity`, `wait_event_type = 'Lock'`, and `pg_blocking_pids()` verifying:
     1. Creation holding `FOR KEY SHARE` blocks concurrent project deletion until commit, cascading deletion cleanly with 0 orphaned endpoints.
     2. Uncommitted project deletion holding exclusive lock blocks creation route's `SELECT ... FOR KEY SHARE`; upon deletion commit, creation unblocks and returns HTTP 404 with 0 records inserted. Both tests await pending operations settling before releasing connections.
+  - Endpoint listing retrieval (9 tests):
+    1. Unauthenticated request rejected with HTTP 401.
+    2. Invalid session token rejected with HTTP 401.
+    3. Malformed project UUID rejected with HTTP 400 and validation issues.
+    4. Nonexistent project returns HTTP 404 ("Project not found").
+    5. Foreign-owned project returns identical HTTP 404 ("Project not found").
+    6. Empty endpoint collection returns HTTP 200 with `{ endpoints: [] }`.
+    7. Multiple endpoints belonging to the project are listed successfully with length 3 and exact seven fields verified (`id`, `projectId`, `name`, `publicId`, `isEnabled`, `createdAt`, `updatedAt`).
+    8. Exclusion: endpoints belonging to other projects of the same user or other users are strictly excluded.
+    9. Deterministic ordering: verifies results are strictly ordered by `createdAt DESC`, then `id DESC` across timestamps and timestamp ties.
 
 ### 7. Relevant commit history
 - `beb186c` `feat(api): add project deletion endpoint`
@@ -186,9 +206,9 @@
 ### 8. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test` (monorepo root):
-  - **API:** 11 test files, 338 passed:
+  - **API:** 11 test files, 347 passed:
     - `src/projects/projects.integration.test.ts` (39 tests)
-    - `src/endpoints/endpoints.integration.test.ts` (22 tests)
+    - `src/endpoints/endpoints.integration.test.ts` (31 tests)
     - `src/db/config.test.ts` (31 tests)
     - `src/auth/middleware.test.ts` (5 tests)
     - `src/validation/mock-endpoint-config.test.ts` (192 tests)
@@ -205,7 +225,7 @@ Executed and observed during the latest inspection:
     - `src/app/dashboard/page.test.tsx` (8 tests)
     - `src/app/sign-up/page.test.tsx` (9 tests)
     - `src/app/sign-in/page.test.tsx` (9 tests)
-  - **Total:** 17 test files, 397 tests passed.
+  - **Total:** 17 test files, 406 tests passed.
 - **Command:** `npm run build --workspace=@shadowapi/api` (API TypeScript build):
   - `apps/api`: compiled successfully (`tsc -p tsconfig.build.json` with 0 errors).
 - **Command:** `npm run build --workspaces --if-present`:
@@ -220,7 +240,7 @@ Executed and observed during the latest inspection:
    - Express Better Auth mounting (`/api/auth/*splat`).
    - Session validation middleware (`requireAuth`).
    - Backend project CRUD router (`apps/api/src/projects/projects.router.ts`) and validation schemas (`apps/api/src/projects/projects.schema.ts`).
-   - Backend endpoint creation router (`apps/api/src/endpoints/endpoints.router.ts`) and validation schemas (`apps/api/src/endpoints/endpoints.schema.ts`).
+   - Backend endpoint router (`apps/api/src/endpoints/endpoints.router.ts`) implementing creation (`POST`) and listing (`GET`), with parameter and body validation schemas (`apps/api/src/endpoints/endpoints.schema.ts`).
    - Drizzle application schema definitions (`apps/api/src/db/app-schema.ts`) and root re-export (`apps/api/src/db/schema.ts`).
    - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
    - Next.js `/api/auth/*` proxy route.
@@ -229,18 +249,18 @@ Executed and observed during the latest inspection:
 2. **Covered by automated tests:**
    - Backend database and auth integration tests (including real PostgreSQL session flows).
    - Backend project management integration tests (39 tests in `apps/api/src/projects/projects.integration.test.ts` verifying all 5 endpoints, ownership isolation, and foreign-key cascades across all 8 dependent tables).
-   - Backend endpoint management integration tests (22 tests in `apps/api/src/endpoints/endpoints.integration.test.ts` verifying endpoint creation, validation, ownership isolation, unique collision retries, and PostgreSQL row-locking concurrency).
+   - Backend endpoint management integration tests (31 tests in `apps/api/src/endpoints/endpoints.integration.test.ts` verifying endpoint creation, listing, validation, ownership isolation, unique collision retries, deterministic ordering, and PostgreSQL row-locking concurrency).
    - Backend unit tests for configuration, shutdown, and validation.
    - Frontend proxy unit and route tests.
    - Frontend component tests (sign-up, sign-in, dashboard).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
-   - `npm test` (monorepo): 17 test files, 397 tests passed (338 API tests across 11 files, 59 Web tests across 6 files).
+   - `npm test` (monorepo): 17 test files, 406 tests passed (347 API tests across 11 files, 59 Web tests across 6 files).
    - `apps/api build`: passed (`tsc -p tsconfig.build.json` with 0 errors).
    - `apps/web build`: passed.
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Base project CRUD and prior work committed up to `75feca2`. Endpoint creation implementation (`apps/api/src/endpoints/` and `apps/api/src/app.ts`) is uncommitted in working tree.
+   - Base project CRUD and prior work committed up to `75feca2`. Endpoint creation and listing implementation (`apps/api/src/endpoints/` and `apps/api/src/app.ts`) is uncommitted in working tree.
 5. **Pushed:**
    - Local `main` branch is ahead of `origin/main` by 5 commits (`7229d1a`, `8f2f177`, `daa73bc`, `beb186c`, `75feca2`). Commit `94c12b9` is pushed to `origin/main`.
 6. **Deployed:**
@@ -248,7 +268,7 @@ Executed and observed during the latest inspection:
 
 ## Not yet done (and not claimed)
 
-- No endpoint listing, retrieval, updating, or deletion; no route/scenario CRUD, mock serving engine, or quota accounting middleware.
+- No individual endpoint retrieval, updating, or deletion; no route/scenario CRUD, mock serving engine, or quota accounting middleware.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No management API proxy route in Next.js.
@@ -304,7 +324,7 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. Milestone **Phase 3 — Endpoints and scenarios**: implement remaining backend endpoint management operations (listing, retrieval, updating, and deletion under `/api/projects/:projectId/endpoints`), followed by route and scenario management.
+1. Milestone **Phase 3 — Endpoints and scenarios**: implement remaining backend endpoint management operations (individual retrieval, updating, and deletion under `/api/projects/:projectId/endpoints/:endpointId`), followed by route and scenario management.
 2. Implement the frontend **management API proxy** or project dashboard views.
 3. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
 

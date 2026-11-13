@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Router } from "express";
 
 import type { Auth } from "../auth/auth.js";
@@ -71,6 +71,67 @@ export function createEndpointsRouter({
   const router = Router({ mergeParams: true });
 
   router.use(requireAuth(auth));
+
+  router.get("/", async (req, res, next) => {
+    try {
+      const paramsResult = endpointProjectParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId } = paramsResult.data;
+
+      const [project] = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(
+          and(
+            eq(projects.id, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      if (!project) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      const projectEndpoints = await db
+        .select({
+          id: endpoints.id,
+          projectId: endpoints.projectId,
+          name: endpoints.name,
+          publicId: endpoints.publicId,
+          isEnabled: endpoints.isEnabled,
+          createdAt: endpoints.createdAt,
+          updatedAt: endpoints.updatedAt,
+        })
+        .from(endpoints)
+        .where(eq(endpoints.projectId, projectId))
+        .orderBy(desc(endpoints.createdAt), desc(endpoints.id));
+
+      res.status(200).json({ endpoints: projectEndpoints });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.post("/", async (req, res, next) => {
     try {

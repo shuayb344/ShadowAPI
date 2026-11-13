@@ -132,18 +132,21 @@ Tasks:
 configured mock responses over stable URLs.
 
 > **Progress: partially implemented.** Endpoint creation (`POST /api/projects/:projectId/endpoints`)
-> is implemented and verified with 22 PostgreSQL integration tests. It enforces session authentication,
-> parent-project ownership verification using `FOR KEY SHARE` transactional row locks, strict request body
-> validation (name 3–50 characters, trimmed), server-generated base64url public IDs, bounded collision
-> retries (maximum 3 attempts on `endpoints_public_id_unique`), and race-condition safety against concurrent
-> project deletion. Endpoint listing, updating, deletion, route path normalization, HTTP method matching,
-> scenarios, and mock serving remain outstanding. Phase 3 is not complete.
+> and endpoint listing (`GET /api/projects/:projectId/endpoints`) are implemented and verified with 31
+> PostgreSQL integration tests (22 creation tests + 9 listing tests). Both operations enforce session
+> authentication and parent-project ownership verification, while only endpoint creation uses `FOR KEY SHARE`
+> transactional row locking. Endpoint creation also enforces strict request body validation (name 3–50 characters,
+> trimmed), server-generated base64url public IDs, bounded collision retries (maximum 3 attempts on
+> `endpoints_public_id_unique`), and race-condition safety against concurrent project deletion. Endpoint listing
+> enforces deterministic ordering (`createdAt DESC, id DESC`), exact 7-field projection, and empty collection handling.
+> Individual endpoint retrieval, updating, deletion, route path normalization, HTTP method matching, scenarios,
+> and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
 - Implement endpoint management with generated, unpredictable public identifiers (3–50 char names)
-  (creation `POST /api/projects/:projectId/endpoints` implemented and tested with 22 integration tests;
-  listing, viewing, editing, and deleting pending).
+  (creation `POST /api/projects/:projectId/endpoints` [22 integration tests] and listing `GET /api/projects/:projectId/endpoints`
+  [9 integration tests] implemented and tested; viewing/retrieval, editing, and deleting pending).
 - Implement route path normalization (case-sensitive, trailing/repeated slash normalization, safe
   segment-by-segment decoding, malformed percent-encoding rejection).
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,

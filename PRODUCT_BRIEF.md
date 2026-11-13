@@ -81,18 +81,19 @@ The `auth` schema tables (`user`, `session`, `account`, `verification`) and thei
   `GET /api/projects`, `GET /api/projects/:projectId`, `PATCH /api/projects/:projectId`,
   `DELETE /api/projects/:projectId`) is implemented with strict ownership enforcement and verified
   via PostgreSQL integration tests (including cascade deletion across dependent resources).
-  Backend endpoint creation (`POST /api/projects/:projectId/endpoints`) is implemented with strict
-  session authentication, parent-project ownership verification, server-generated public IDs
-  (`ep_` + 16 random bytes base64url), bounded unique-collision retries, transactional row locking
-  (`FOR KEY SHARE`), and verified via PostgreSQL integration tests.
+  Backend endpoint creation (`POST /api/projects/:projectId/endpoints`) and endpoint listing
+  (`GET /api/projects/:projectId/endpoints`) are implemented with strict session authentication,
+  parent-project ownership verification, server-generated public IDs (`ep_` + 16 random bytes base64url),
+  bounded unique-collision retries, transactional row locking (`FOR KEY SHARE`), deterministic ordering
+  (`createdAt DESC, id DESC`), and verified via PostgreSQL integration tests.
 - **Frontend:** The Next.js frontend has a shared Better Auth client, functional sign-up (`/sign-up`)
   and sign-in (`/sign-in`) pages that redirect to `/dashboard` upon success, and a protected
   dashboard (`/dashboard`) that verifies session state, prevents content flashing, and provides a
   sign-out action with a synchronous concurrency lock.
 - **Pending:** Google OAuth end-to-end flow, management API proxying in Next.js, ownership
-  enforcement for future resource-management operations (endpoint listing/updating/deletion, routes,
-  scenarios, API keys), and a complete browser-to-deployed authentication flow remain to be implemented
-  and verified.
+  enforcement for future resource-management operations (individual endpoint retrieval, updating,
+  deletion, routes, scenarios, API keys), and a complete browser-to-deployed authentication flow
+  remain to be implemented and verified.
 
 ### 4.2 Projects — [APPROVED]
 
@@ -108,14 +109,22 @@ API keys, execution history, and usage records. Orphaned records must be avoided
 Users can create, view/list, edit, duplicate, enable/disable, and delete endpoints.
 
 **Current implementation status.**
-- **Implemented:** Endpoint creation (`POST /api/projects/:projectId/endpoints`) is implemented and
-  verified with 22 PostgreSQL integration tests. It validates request bodies strictly (name: 3–50 characters,
-  trimmed, rejecting unexpected or server-managed properties), generates unpredictable public IDs (`ep_` followed
-  by 16 random bytes in Base64URL), handles unique constraint collisions on `endpoints_public_id_unique` with up to 3
-  bounded retries, enforces parent-project ownership within an atomic transaction acquiring a `FOR KEY SHARE` row
-  lock on `projects`, and guarantees safety against concurrent project deletion.
-- **Pending:** Endpoint listing, individual endpoint retrieval, endpoint updating, endpoint deletion, route
-  management, scenario management, and public mock serving remain to be implemented.
+- **Implemented:**
+  - Endpoint creation (`POST /api/projects/:projectId/endpoints`) is implemented and verified with 22 PostgreSQL
+    integration tests. It validates request bodies strictly (name: 3–50 characters, trimmed, rejecting unexpected
+    or server-managed properties), generates unpredictable public IDs (`ep_` followed by 16 random bytes in Base64URL),
+    handles unique constraint collisions on `endpoints_public_id_unique` with up to 3 bounded retries, enforces
+    parent-project ownership within an atomic transaction acquiring a `FOR KEY SHARE` row lock on `projects`, and
+    guarantees safety against concurrent project deletion.
+  - Endpoint listing (`GET /api/projects/:projectId/endpoints`) is implemented and verified with 9 PostgreSQL
+    integration tests. It enforces session authentication and parent-project ownership, returns HTTP 404 for nonexistent
+    and foreign-owned projects identically, scopes results strictly to the requested project, returns HTTP 200 with
+    `{ "endpoints": [] }` for projects with no endpoints, projects exactly the seven required fields (`id`, `projectId`,
+    `name`, `publicId`, `isEnabled`, `createdAt`, `updatedAt`), orders results deterministically by `createdAt DESC, id DESC`,
+    and introduces no pagination.
+- **Pending:** Individual endpoint retrieval (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint
+  updating (`PATCH`), endpoint deletion (`DELETE`), route management, scenario management, and public mock serving
+  remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
