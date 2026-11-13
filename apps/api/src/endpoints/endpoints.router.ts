@@ -273,6 +273,64 @@ export function createEndpointsRouter({
     }
   });
 
+  router.delete("/:endpointId", async (req, res, next) => {
+    try {
+      const paramsResult = endpointParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId } = paramsResult.data;
+
+      const projectOwnerSubquery = db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(
+          and(
+            eq(projects.id, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      const [deletedEndpoint] = await db
+        .delete(endpoints)
+        .where(
+          and(
+            eq(endpoints.id, endpointId),
+            eq(endpoints.projectId, projectId),
+            inArray(endpoints.projectId, projectOwnerSubquery),
+          ),
+        )
+        .returning({ id: endpoints.id });
+
+      if (!deletedEndpoint) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/", async (req, res, next) => {
     try {
       const paramsResult = endpointProjectParamsSchema.safeParse(req.params);

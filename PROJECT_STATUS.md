@@ -28,13 +28,15 @@
   browser-to-proxy-to-Express testing, and frontend management API proxying remain outstanding.
 - **Phase 3:** Backend endpoint creation (`POST /api/projects/:projectId/endpoints`), endpoint listing
   (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval
-  (`GET /api/projects/:projectId/endpoints/:endpointId`), and endpoint updating
-  (`PATCH /api/projects/:projectId/endpoints/:endpointId`) are implemented and locally verified with 64
-  integration tests against PostgreSQL (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests), covering
+  (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint updating
+  (`PATCH /api/projects/:projectId/endpoints/:endpointId`), and endpoint deletion
+  (`DELETE /api/projects/:projectId/endpoints/:endpointId`) are implemented and locally verified with 77
+  integration tests against PostgreSQL (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests + 13 deletion tests), covering
   strict validation, unpredictable Base64URL public ID generation (`ep_` prefix), bounded collision retries,
   parent-row `FOR KEY SHARE` locking, project deletion concurrency safety, parent-project ownership verification,
-  database inner join scoping, atomic database updates with owner subquery, touching `updatedAt`, exact 7-field projection,
-  empty array handling, and deterministic ordering (`createdAt DESC, id DESC`). Endpoint deletion, routes, scenarios, and mock
+  database inner join scoping, atomic database updates with owner subquery, touching `updatedAt`, single-statement atomic owner-scoped
+  deletions returning HTTP 204 with empty body, database cascades across dependent routes, scenarios, conditions, API keys, CORS, and request history,
+  preserving sibling endpoints and project usage records, exact 7-field projection, empty array handling, and deterministic ordering (`createdAt DESC, id DESC`). Route management, scenarios, and mock
   serving remain outstanding.
 
 ## Verified accomplishments
@@ -177,13 +179,22 @@
   3. **Atomic ownership-scoped update:** executes a single PostgreSQL update query modifying `name` (if provided), `isEnabled` (if provided), and advancing `updatedAt: new Date()` in an atomic operation where `endpoints.id = endpointId AND endpoints.projectId = projectId AND endpoints.projectId IN (SELECT id FROM projects WHERE id = projectId AND owner_id = userId)`. Access is never authorized on endpoint ID alone.
   4. **Not-found masking:** nonexistent projects, foreign-owned projects, nonexistent endpoints, and cross-project endpoints all produce the identical generic HTTP 404 response (`{ error: "Not Found", message: "Project not found" }`), leaking no existence information.
   5. **Projection & response:** returns HTTP 200 with `{ "endpoint": { ... } }`, explicitly projecting the seven required fields: `id`, `projectId`, `name`, `publicId`, `isEnabled`, `createdAt`, `updatedAt`.
-- **PostgreSQL integration tests:** `apps/api/src/endpoints/endpoints.integration.test.ts` executes 64 integration
-  tests (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests) against the local PostgreSQL test database, verifying:
-  - Authentication rejection (401 for missing session and invalid token across POST, GET list, GET individual, and PATCH).
+- **Endpoint deletion operation:**
+  1. `DELETE /api/projects/:projectId/endpoints/:endpointId`: validates both `:projectId` and `:endpointId` as UUIDs (`endpointParamsSchema`).
+  2. **Authentication & authorization:** requires an authenticated session (`req.user.id`).
+  3. **Atomic ownership-scoped deletion:** executes a single atomic PostgreSQL delete query scoped by endpoint ID, project ID, and an owner ID subquery (`endpoints.id = endpointId AND endpoints.projectId = projectId AND endpoints.projectId IN (SELECT id FROM projects WHERE id = projectId AND owner_id = userId)`). Access is never authorized on endpoint ID alone.
+  4. **Success response:** returns HTTP 204 No Content with an empty body (`res.status(204).end()`).
+  5. **Not-found masking:** nonexistent projects, foreign-owned projects, nonexistent endpoints, and cross-project endpoints all produce the identical generic HTTP 404 response (`{ error: "Not Found", message: "Project not found" }`), leaking no existence information.
+  6. **Cascade behavior:** PostgreSQL `ON DELETE CASCADE` automatically removes all endpoint-owned routes, scenarios, scenario conditions, API keys, CORS configurations, and request history.
+  7. **Preservation:** sibling endpoints and project-level usage records are preserved intact upon endpoint deletion.
+  8. **No schema changes:** relies entirely on the existing database schema, requiring no migrations or dependencies.
+- **PostgreSQL integration tests:** `apps/api/src/endpoints/endpoints.integration.test.ts` executes 77 integration
+  tests (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests + 13 deletion tests) against the local PostgreSQL test database, verifying:
+  - Authentication rejection (401 for missing session and invalid token across POST, GET list, GET individual, PATCH, and DELETE).
   - Project ownership isolation (400 for malformed UUID, 404 for nonexistent project, identical 404 for foreign-owned project,
-    verifying 0 records inserted on creation, empty/isolated on listing, and masked 404 on retrieval and update).
+    verifying 0 records inserted on creation, empty/isolated on listing, masked 404 on retrieval, update, and delete, and database persistence on rejected delete requests).
   - Validation rules (missing, empty, whitespace-only, non-string, <3 chars, >50 chars, exact 50 chars, trimmed whitespace,
-    extra properties rejected on POST; malformed UUID rejected on GET list; invalid project or endpoint UUID rejected on GET individual and PATCH;
+    extra properties rejected on POST; malformed UUID rejected on GET list; invalid project or endpoint UUID rejected on GET individual, PATCH, and DELETE;
     empty object, short name, long name, non-string name, non-boolean isEnabled, and extra properties rejected on PATCH).
   - Successful creation (201, UUID id, `ep_` format, `isEnabled: true`, timestamps, DB record matches, no auto-created routes or scenarios, distinct public IDs).
   - Collision handling (genuine 23505 detection helper, retry success on second attempt after collision, 500 error forwarding on 3 collisions exhausted, non-retry of unrelated errors).
@@ -235,8 +246,23 @@
     21. Simultaneous update of both `name` and `isEnabled` succeeds and persists in PostgreSQL.
     22. Unchanged values advance `updatedAt` timestamp in PostgreSQL, and response matches database timestamp.
     23. Sibling endpoints in same project and endpoints in other projects/users remain untouched.
+  - Endpoint deletion (13 tests):
+    1. Unauthenticated request rejected with HTTP 401.
+    2. Invalid session token rejected with HTTP 401.
+    3. Invalid project UUID rejected with HTTP 400 ("Invalid project ID format").
+    4. Invalid endpoint UUID rejected with HTTP 400 ("Invalid endpoint ID format").
+    5. Nonexistent project returns generic HTTP 404 ("Project not found") and preserves endpoint in PostgreSQL.
+    6. Foreign-owned project returns identical generic HTTP 404 ("Project not found") and preserves endpoint in PostgreSQL.
+    7. Nonexistent endpoint returns generic HTTP 404 ("Project not found").
+    8. Endpoint belonging to another project of the same user returns generic HTTP 404 ("Project not found") and preserves endpoint in PostgreSQL.
+    9. Endpoint belonging to another user's project returns generic HTTP 404 ("Project not found") and preserves endpoint in PostgreSQL.
+    10. Owner deletes endpoint, returning HTTP 204 with empty body, and removes endpoint from PostgreSQL.
+    11. Subsequent GET, PATCH, and DELETE requests for the deleted endpoint return generic HTTP 404 ("Project not found").
+    12. Excludes deleted endpoint from endpoint collection listing while preserving sibling endpoints.
+    13. Cascades deletion across routes, scenarios, conditions, API keys, CORS, and request history, while preserving sibling endpoints and project usage records.
 
 ### 7. Relevant commit history
+- `faadc5a` `feat(api): add endpoint updating`
 - `09b65e1` `feat(api): add endpoint retrieval`
 - `972a65d` `feat(api): add endpoint listing`
 - `b0c29d5` `feat(api): add endpoint creation`
@@ -264,8 +290,8 @@
 ### 8. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test --workspace=@shadowapi/api` (full API test suite):
-  - **API:** 11 test files, 380 passed:
-    - `src/endpoints/endpoints.integration.test.ts` (64 tests: 22 creation + 9 listing + 10 retrieval + 23 update)
+  - **API:** 11 test files, 393 passed:
+    - `src/endpoints/endpoints.integration.test.ts` (77 tests: 22 creation + 9 listing + 10 retrieval + 23 update + 13 deletion)
     - `src/projects/projects.integration.test.ts` (39 tests)
     - `src/validation/mock-endpoint-config.test.ts` (192 tests)
     - `src/db/config.test.ts` (31 tests)
@@ -276,8 +302,8 @@ Executed and observed during the latest inspection:
     - `src/shutdown.test.ts` (5 tests)
     - `src/app.test.ts` (3 tests)
     - `src/db/client.test.ts` (1 test)
-- **Monorepo test baseline prior to endpoint updating:**
-  - `npm test` (monorepo root): 17 test files, 416 passed (357 API tests across 11 files, 59 Web tests across 6 files). The 23 new endpoint update tests bring the API total to 380 passed tests across 11 files.
+- **Monorepo test baseline prior to endpoint deletion:**
+  - Full monorepo verification baseline prior to endpoint deletion passed 439 tests across 17 files (380 API tests across 11 files, 59 Web tests across 6 files). The 13 new endpoint deletion tests bring the API total to 393 passed tests across 11 files. Frontend tests were not re-run as part of this backend feature.
 - **Command:** `npm run build --workspace=@shadowapi/api` (API TypeScript build):
   - `apps/api`: compiled successfully (`tsc -p tsconfig.build.json` with 0 errors).
 - **Command:** `git diff --check`:
@@ -289,7 +315,7 @@ Executed and observed during the latest inspection:
    - Express Better Auth mounting (`/api/auth/*splat`).
    - Session validation middleware (`requireAuth`).
    - Backend project CRUD router (`apps/api/src/projects/projects.router.ts`) and validation schemas (`apps/api/src/projects/projects.schema.ts`).
-   - Backend endpoint router (`apps/api/src/endpoints/endpoints.router.ts`) implementing creation (`POST`), listing (`GET`), individual retrieval (`GET /:endpointId`), and updating (`PATCH /:endpointId`), with parameter and body validation schemas (`apps/api/src/endpoints/endpoints.schema.ts`).
+   - Backend endpoint router (`apps/api/src/endpoints/endpoints.router.ts`) implementing creation (`POST`), listing (`GET`), individual retrieval (`GET /:endpointId`), updating (`PATCH /:endpointId`), and deletion (`DELETE /:endpointId`), with parameter and body validation schemas (`apps/api/src/endpoints/endpoints.schema.ts`).
    - Drizzle application schema definitions (`apps/api/src/db/app-schema.ts`) and root re-export (`apps/api/src/db/schema.ts`).
    - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
    - Next.js `/api/auth/*` proxy route.
@@ -298,28 +324,28 @@ Executed and observed during the latest inspection:
 2. **Covered by automated tests:**
    - Backend database and auth integration tests (including real PostgreSQL session flows).
    - Backend project management integration tests (39 tests in `apps/api/src/projects/projects.integration.test.ts` verifying all 5 endpoints, ownership isolation, and foreign-key cascades across all 8 dependent tables).
-   - Backend endpoint management integration tests (64 tests in `apps/api/src/endpoints/endpoints.integration.test.ts` verifying endpoint creation, listing, individual retrieval, updating, validation, ownership isolation, unique collision retries, deterministic ordering, and PostgreSQL row-locking concurrency).
+   - Backend endpoint management integration tests (77 tests in `apps/api/src/endpoints/endpoints.integration.test.ts` verifying endpoint creation, listing, individual retrieval, updating, deletion, validation, ownership isolation, unique collision retries, deterministic ordering, cascading deletes, and PostgreSQL row-locking concurrency).
    - Backend unit tests for configuration, shutdown, and validation.
    - Frontend proxy unit and route tests.
    - Frontend component tests (sign-up, sign-in, dashboard).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
-   - `npm test --workspace=@shadowapi/api`: 11 test files, 380 tests passed.
-   - Prior monorepo verification baseline passed 416 tests across 17 files (357 API tests across 11 files, 59 Web tests across 6 files).
+   - `npm test --workspace=@shadowapi/api`: 11 test files, 393 tests passed.
+   - Prior monorepo verification baseline passed 439 tests across 17 files (380 API tests across 11 files, 59 Web tests across 6 files).
    - `apps/api build`: passed (`tsc -p tsconfig.build.json` with 0 errors).
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Repository HEAD is commit `09b65e1` (`feat(api): add endpoint retrieval`). Prior committed operations include endpoint listing (`972a65d`), endpoint creation (`b0c29d5`), and project CRUD operations.
-   - The endpoint updating implementation (`apps/api/src/endpoints/endpoints.router.ts`, `apps/api/src/endpoints/endpoints.schema.ts`, `apps/api/src/endpoints/endpoints.integration.test.ts`) and associated documentation are implemented and locally tested, but currently uncommitted in the working tree.
+   - Repository HEAD is commit `faadc5a` (`feat(api): add endpoint updating`). Prior committed operations include endpoint retrieval (`09b65e1`), endpoint listing (`972a65d`), endpoint creation (`b0c29d5`), and project CRUD operations.
+   - The endpoint deletion implementation (`apps/api/src/endpoints/endpoints.router.ts`, `apps/api/src/endpoints/endpoints.integration.test.ts`) and associated documentation are implemented and locally tested, but currently uncommitted in the working tree.
 5. **Pushed:**
-   - Local `main` is up to date with `origin/main` at commit `09b65e1` (`feat(api): add endpoint retrieval`). All commits up to `09b65e1` are pushed to remote.
-   - The endpoint updating feature is uncommitted and unpushed.
+   - Local `main` is up to date with `origin/main` at commit `faadc5a` (`feat(api): add endpoint updating`). All commits up to `faadc5a` are pushed to remote.
+   - The endpoint deletion feature is uncommitted and unpushed.
 6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Endpoint updating, like all previous features, is not deployed).
+   - **No deployment has occurred. Nothing is deployed.** (Endpoint deletion, like all previous features, is not deployed).
 
 ## Not yet done (and not claimed)
 
-- No endpoint deletion; no route/scenario CRUD, mock serving engine, or quota accounting middleware.
+- No route/scenario CRUD, mock serving engine, or quota accounting middleware.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No management API proxy route in Next.js.
@@ -375,7 +401,7 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. Milestone **Phase 3 — Endpoints and scenarios**: implement remaining backend endpoint management operation (deletion `DELETE /api/projects/:projectId/endpoints/:endpointId`), followed by route and scenario management.
+1. Milestone **Phase 3 — Endpoints and scenarios**: backend endpoint management operations (creation, listing, retrieval, updating, deletion) are complete; proceed to route path normalization, route management, and scenario management.
 2. Implement the frontend **management API proxy** or project dashboard views.
 3. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
 

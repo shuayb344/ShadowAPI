@@ -133,9 +133,10 @@ configured mock responses over stable URLs.
 
 > **Progress: partially implemented.** Endpoint creation (`POST /api/projects/:projectId/endpoints`),
 > endpoint listing (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval
-> (`GET /api/projects/:projectId/endpoints/:endpointId`), and endpoint updating
-> (`PATCH /api/projects/:projectId/endpoints/:endpointId`) are implemented and verified with 64
-> PostgreSQL integration tests (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests). All operations
+> (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint updating
+> (`PATCH /api/projects/:projectId/endpoints/:endpointId`), and endpoint deletion
+> (`DELETE /api/projects/:projectId/endpoints/:endpointId`) are implemented and verified with 77
+> PostgreSQL integration tests (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests + 13 deletion tests). All operations
 > enforce session authentication and parent-project ownership verification, while only endpoint creation uses
 > `FOR KEY SHARE` transactional row locking. Endpoint creation also enforces strict request body validation
 > (name 3–50 characters, trimmed), server-generated base64url public IDs, bounded collision retries
@@ -146,16 +147,18 @@ configured mock responses over stable URLs.
 > Endpoint updating validates both UUID parameters, requires at least one supported field (`name` 3–50 chars, trimmed,
 > or boolean `isEnabled`), rejects empty or unexpected payloads, updates atomically with an owner-scoped subquery,
 > advances `updatedAt`, masks not-found/unauthorized resources with generic 404s, and projects the exact 7 fields in
-> `{ endpoint: { ... } }`. Endpoint deletion, route path normalization, HTTP method matching, scenarios, and mock
-> serving remain outstanding. Phase 3 is not complete.
+> `{ endpoint: { ... } }`. Endpoint deletion validates both UUID parameters, executes one atomic owner-scoped DELETE
+> statement, returns HTTP 204 with an empty body, masks nonexistent or unauthorized resources with generic 404s, and cascades
+> through routes, scenarios, conditions, API keys, CORS, and request history while preserving sibling endpoints and project usage
+> records, with no schema changes. Route path normalization, HTTP method matching, scenarios, and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
 - Implement endpoint management with generated, unpredictable public identifiers (3–50 char names)
   (creation `POST /api/projects/:projectId/endpoints` [22 integration tests], listing `GET /api/projects/:projectId/endpoints`
   [9 integration tests], individual retrieval `GET /api/projects/:projectId/endpoints/:endpointId` [10 integration tests],
-  and updating `PATCH /api/projects/:projectId/endpoints/:endpointId` [23 integration tests] implemented and tested;
-  deletion pending).
+  updating `PATCH /api/projects/:projectId/endpoints/:endpointId` [23 integration tests], and deletion
+  `DELETE /api/projects/:projectId/endpoints/:endpointId` [13 integration tests] implemented and tested; route management pending).
 - Implement route path normalization (case-sensitive, trailing/repeated slash normalization, safe
   segment-by-segment decoding, malformed percent-encoding rejection).
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
@@ -170,7 +173,7 @@ Tasks:
 **Exit criteria**
 
 - [x] Endpoint public ID is generated, unpredictable, and stable across edits (unpredictable creation
-      with `ep_` prefix, unique collision retry, and stability across updates tested; deletion pending).
+      with `ep_` prefix, unique collision retry, stability across updates, and clean deletion tested).
 - [ ] Path normalization correctly handles slashes, safe segment decoding, and malformed encoding (test observed).
 - [ ] Method mismatch returns HTTP 405 with `Allow` header; HEAD never returns a body (test observed).
 - [ ] New routes receive a valid default scenario atomically (test observed).

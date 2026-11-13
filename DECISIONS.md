@@ -333,6 +333,12 @@ deployment (Phase 6).
   (`apps/api/src/projects/projects.integration.test.ts`), confirming atomic row deletion and automatic database
   cascades across all 8 dependent tables (`endpoints`, `routes`, `scenarios`, `scenario_conditions`, `api_keys`,
   `endpoint_cors`, `usage_records`, `request_history`) with HTTP 204 No Content response.
+- **Implementation status (Endpoint deletion):** Endpoint deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId`)
+  is implemented in Express (`apps/api/src/endpoints/endpoints.router.ts`) and verified in PostgreSQL integration tests
+  (`apps/api/src/endpoints/endpoints.integration.test.ts`), confirming atomic owner-scoped deletion, HTTP 204 No Content with
+  empty body, masked generic HTTP 404s for nonexistent or foreign resources, and automatic database cascades across endpoint-owned
+  routes, scenarios, scenario conditions, API keys, CORS configurations, and request history, while preserving sibling endpoints
+  and project-level usage records.
 
 ---
 
@@ -387,14 +393,23 @@ deployment (Phase 6).
   limit per route are accepted in ADR-018. Scenario-name character validation rules and exact header limits
   remain open for validation. PostgreSQL/Drizzle connection details retain the status in ADR-003.
 - **Update (2026-11-12 / 2026-11-13):** Endpoint creation (`POST /api/projects/:projectId/endpoints`),
-  endpoint listing (`GET /api/projects/:projectId/endpoints`), and individual endpoint retrieval
-  (`GET /api/projects/:projectId/endpoints/:endpointId`) are implemented with strict ownership enforcement. Endpoint creation
+  endpoint listing (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval
+  (`GET /api/projects/:projectId/endpoints/:endpointId`), and endpoint updating
+  (`PATCH /api/projects/:projectId/endpoints/:endpointId`) are implemented with strict ownership enforcement. Endpoint creation
   uses transactional row locking (`FOR KEY SHARE` on `projects`), server-generated unpredictable public IDs (`ep_` followed
   by 16 random bytes in Base64URL), and bounded collision retries (maximum 3 attempts on `endpoints_public_id_unique` SQLSTATE `23505`),
   with project-deletion concurrency verified using observable PostgreSQL lock waits (`pg_stat_activity`, `pg_blocking_pids`).
   Endpoint listing scopes queries strictly to `projectId`, projects the seven required fields, and orders deterministically
   by `createdAt DESC`, then `id DESC`. Endpoint retrieval joins `endpoints` and `projects` scoped by endpoint ID, project ID,
   and owner ID, masking nonexistent or foreign-owned resources with generic 404s and projecting the seven required fields.
+  Endpoint updating validates UUID parameters, requires at least one supported field (`name` or `isEnabled`), updates atomically
+  with an owner subquery, and advances `updatedAt`.
+- **Update (2026-11-13):** Endpoint deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId`) is implemented with
+  atomic owner-scoped deletion. Validates both `:projectId` and `:endpointId` as UUIDs, enforces ownership via subquery
+  (`projects.id = projectId AND projects.ownerId = userId`), returns HTTP 204 No Content with empty body on success, masks
+  nonexistent or unauthorized resources with generic HTTP 404s, and relies on PostgreSQL `ON DELETE CASCADE` to remove routes,
+  scenarios, scenario conditions, API keys, CORS configurations, and request history while preserving sibling endpoints and
+  project-level usage records.
 
 ---
 
@@ -649,6 +664,11 @@ deployment (Phase 6).
   subquery, advancing `updatedAt: new Date()` on every accepted update while preserving omitted fields, server-managed
   fields (`id`, `projectId`, `createdAt`), and stable `publicId`. Nonexistent or foreign-owned resources return identical
   masked HTTP 404 responses.
+- **Update (2026-11-13):** Endpoint deletion is implemented (`DELETE /api/projects/:projectId/endpoints/:endpointId`).
+  Path parameters `:projectId` and `:endpointId` are validated as UUIDs. Deletion is executed via a single atomic PostgreSQL
+  delete statement scoped by endpoint ID, project ID, and an owner ID subquery. Returns HTTP 204 No Content with an empty
+  body on success, and generic HTTP 404 for missing or inaccessible resources. Database cascades clean up all endpoint-owned
+  dependent tables without touching project-level usage records.
 
 ---
 
@@ -724,6 +744,6 @@ deployment (Phase 6).
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, and updating implemented with stable public IDs; deletion, path normalization, and mock routing pending |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, and deletion implemented with stable public IDs; path normalization and mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
