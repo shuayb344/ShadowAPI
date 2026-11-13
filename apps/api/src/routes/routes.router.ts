@@ -1,0 +1,165 @@
+import { and, eq } from "drizzle-orm";
+import { Router } from "express";
+
+import type { Auth } from "../auth/auth.js";
+import { requireAuth } from "../auth/middleware.js";
+import type { Database } from "../db/client.js";
+import { endpoints, projects, routes, scenarios } from "../db/schema.js";
+import { createRouteSchema, routeParamsSchema } from "./routes.schema.js";
+
+export const ROUTES_UNIQUE_CONSTRAINT = "routes_endpoint_method_path_unique";
+export const PG_UNIQUE_VIOLATION_CODE = "23505";
+
+interface DatabaseConstraintError {
+  code?: string;
+  constraint?: string;
+  cause?: {
+    code?: string;
+    constraint?: string;
+  };
+}
+
+/**
+ * Checks whether an error is a PostgreSQL 23505 unique constraint violation
+ * specifically on routes_endpoint_method_path_unique.
+ */
+export function isRouteUniqueViolation(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const err = error as DatabaseConstraintError;
+  const code = err.cause?.code ?? err.code;
+  const constraint = err.cause?.constraint ?? err.constraint;
+
+  return (
+    code === PG_UNIQUE_VIOLATION_CODE &&
+    constraint === ROUTES_UNIQUE_CONSTRAINT
+  );
+}
+
+export interface RoutesRouterOptions {
+  db: Database;
+  auth: Auth;
+}
+
+/**
+ * Creates the Express router for route management under
+ * `/api/projects/:projectId/endpoints/:endpointId/routes`.
+ */
+export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
+  const router = Router({ mergeParams: true });
+
+  router.use(requireAuth(auth));
+
+  router.post("/", async (req, res, next) => {
+    try {
+      const paramsResult = routeParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const bodyResult = createRouteSchema.safeParse(req.body);
+      if (!bodyResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: bodyResult.error.issues[0]?.message ?? "Validation failed",
+          details: bodyResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId } = paramsResult.data;
+
+      try {
+        const result = await db.transaction(async (tx) => {
+          const [parentEndpoint] = await tx
+            .select({ id: endpoints.id })
+            .from(endpoints)
+            .innerJoin(projects, eq(endpoints.projectId, projects.id))
+            .where(
+              and(
+                eq(endpoints.id, endpointId),
+                eq(endpoints.projectId, projectId),
+                eq(projects.ownerId, userId),
+              ),
+            )
+            .for("key share");
+
+          if (!parentEndpoint) {
+            return { notFound: true as const, route: null };
+          }
+
+          const [createdRoute] = await tx
+            .insert(routes)
+            .values({
+              endpointId,
+              method: bodyResult.data.method,
+              path: bodyResult.data.path,
+              isEnabled: true,
+            })
+            .returning({
+              id: routes.id,
+              endpointId: routes.endpointId,
+              method: routes.method,
+              path: routes.path,
+              isEnabled: routes.isEnabled,
+              createdAt: routes.createdAt,
+              updatedAt: routes.updatedAt,
+            });
+
+          await tx.insert(scenarios).values({
+            routeId: createdRoute.id,
+            name: "success",
+            isDefault: true,
+            priority: null,
+            statusCode: 200,
+            responseBody: null,
+            responseHeaders: null,
+            delayMs: 0,
+            failureType: null,
+          });
+
+          return { notFound: false as const, route: createdRoute };
+        });
+
+        if (result.notFound) {
+          res.status(404).json({
+            error: "Not Found",
+            message: "Project not found",
+          });
+          return;
+        }
+
+        res.status(201).json({ route: result.route });
+      } catch (txError) {
+        if (isRouteUniqueViolation(txError)) {
+          res.status(409).json({
+            error: "Conflict",
+            message: "Route already exists for this method and path",
+          });
+          return;
+        }
+        next(txError);
+      }
+    } catch (outerError) {
+      next(outerError);
+    }
+  });
+
+  return router;
+}
