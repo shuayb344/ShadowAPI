@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Router } from "express";
 
 import type { Auth } from "../auth/auth.js";
@@ -51,6 +51,69 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
   router.use(requireAuth(auth));
+
+  router.get("/", async (req, res, next) => {
+    try {
+      const paramsResult = routeParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId } = paramsResult.data;
+
+      const [parentEndpoint] = await db
+        .select({ id: endpoints.id })
+        .from(endpoints)
+        .innerJoin(projects, eq(endpoints.projectId, projects.id))
+        .where(
+          and(
+            eq(endpoints.id, endpointId),
+            eq(endpoints.projectId, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      if (!parentEndpoint) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      const endpointRoutes = await db
+        .select({
+          id: routes.id,
+          endpointId: routes.endpointId,
+          method: routes.method,
+          path: routes.path,
+          isEnabled: routes.isEnabled,
+          createdAt: routes.createdAt,
+          updatedAt: routes.updatedAt,
+        })
+        .from(routes)
+        .where(eq(routes.endpointId, endpointId))
+        .orderBy(desc(routes.createdAt), desc(routes.id));
+
+      res.status(200).json({ routes: endpointRoutes });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.post("/", async (req, res, next) => {
     try {
