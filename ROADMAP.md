@@ -136,21 +136,13 @@ configured mock responses over stable URLs.
 > (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint updating
 > (`PATCH /api/projects/:projectId/endpoints/:endpointId`), and endpoint deletion
 > (`DELETE /api/projects/:projectId/endpoints/:endpointId`) are implemented and verified with 77
-> PostgreSQL integration tests (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests + 13 deletion tests). All operations
-> enforce session authentication and parent-project ownership verification, while only endpoint creation uses
-> `FOR KEY SHARE` transactional row locking. Endpoint creation also enforces strict request body validation
-> (name 3–50 characters, trimmed), server-generated base64url public IDs, bounded collision retries
-> (maximum 3 attempts on `endpoints_public_id_unique`), and race-condition safety against concurrent project
-> deletion. Endpoint listing enforces deterministic ordering (`createdAt DESC, id DESC`), exact 7-field projection,
-> and empty collection handling. Endpoint retrieval enforces two UUID parameters, joins endpoints and projects
-> scoped by owner and project ID, returns generic identical 404s, and projects the exact 7 fields in `{ endpoint: { ... } }`.
-> Endpoint updating validates both UUID parameters, requires at least one supported field (`name` 3–50 chars, trimmed,
-> or boolean `isEnabled`), rejects empty or unexpected payloads, updates atomically with an owner-scoped subquery,
-> advances `updatedAt`, masks not-found/unauthorized resources with generic 404s, and projects the exact 7 fields in
-> `{ endpoint: { ... } }`. Endpoint deletion validates both UUID parameters, executes one atomic owner-scoped DELETE
-> statement, returns HTTP 204 with an empty body, masks nonexistent or unauthorized resources with generic 404s, and cascades
-> through routes, scenarios, conditions, API keys, CORS, and request history while preserving sibling endpoints and project usage
-> records, with no schema changes. Route path normalization, HTTP method matching, scenarios, and mock serving remain outstanding. Phase 3 is not complete.
+> PostgreSQL integration tests (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests + 13 deletion tests).
+> Route path normalization utility (`apps/api/src/routes/routes.utils.ts`) is implemented and verified with 45 unit tests.
+> Route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`) is implemented and verified with 41 PostgreSQL
+> integration tests, validating UUID path parameters, enforcing supported HTTP methods, normalizing paths, acquiring `FOR KEY SHARE`
+> row locks on parent resources, atomically inserting the route and its default `success` scenario (HTTP 200), handling duplicates with
+> HTTP 409 (`routes_endpoint_method_path_unique`), and projecting `{ route: { ... } }`. Additional route management operations (listing,
+> retrieval, updating, deletion), HTTP method matching, scenarios, and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
@@ -160,7 +152,9 @@ Tasks:
   updating `PATCH /api/projects/:projectId/endpoints/:endpointId` [23 integration tests], and deletion
   `DELETE /api/projects/:projectId/endpoints/:endpointId` [13 integration tests] implemented and tested; route management pending).
 - Implement route path normalization (case-sensitive, trailing/repeated slash normalization, safe
-  segment-by-segment decoding, malformed percent-encoding rejection).
+  segment-by-segment decoding, malformed percent-encoding rejection; implemented in `apps/api/src/routes/routes.utils.ts` and verified with 45 unit tests).
+- Implement route management: route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`) implemented and verified
+  with 41 integration tests; route listing, retrieval, updating, and deletion pending.
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
   explicit HEAD / GET fallback with no response body, OPTIONS handling).
 - Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional).
@@ -174,9 +168,9 @@ Tasks:
 
 - [x] Endpoint public ID is generated, unpredictable, and stable across edits (unpredictable creation
       with `ep_` prefix, unique collision retry, stability across updates, and clean deletion tested).
-- [ ] Path normalization correctly handles slashes, safe segment decoding, and malformed encoding (test observed).
+- [x] Path normalization correctly handles slashes, safe segment decoding, and malformed encoding (implemented in `apps/api/src/routes/routes.utils.ts` and verified with 45 unit tests).
 - [ ] Method mismatch returns HTTP 405 with `Allow` header; HEAD never returns a body (test observed).
-- [ ] New routes receive a valid default scenario atomically (test observed).
+- [x] New routes receive a valid default scenario atomically (implemented in `POST /api/projects/:projectId/endpoints/:endpointId/routes` and verified with 41 PostgreSQL integration tests).
 - [ ] Scenario selection evaluates conditions with AND logic and selects highest-priority match,
       falling back to default scenario (tests observed).
 - [ ] Scenario limit per route (20 max: 1 default + 19 conditional) and condition limit (20 max) are enforced and tested.

@@ -669,6 +669,19 @@ deployment (Phase 6).
   delete statement scoped by endpoint ID, project ID, and an owner ID subquery. Returns HTTP 204 No Content with an empty
   body on success, and generic HTTP 404 for missing or inaccessible resources. Database cascades clean up all endpoint-owned
   dependent tables without touching project-level usage records.
+- **Update (2026-11-13):** Route path normalization is implemented (`apps/api/src/routes/routes.utils.ts`) and verified with
+  45 unit tests. It validates paths case-sensitively, requires paths to begin with `/` (rejecting paths without one),
+  collapses repeated slashes, normalizes trailing slashes, strips query strings, performs safe segment-by-segment
+  percent-encoding validation, protects `%2F` boundaries, and rejects malformed percent-encoding and control characters
+  via `RoutePathError`.
+- **Update (2026-11-13):** Route creation is implemented (`POST /api/projects/:projectId/endpoints/:endpointId/routes`)
+  and verified with 41 PostgreSQL integration tests. Path parameters `:projectId` and `:endpointId` are validated as UUIDs.
+  Request bodies are validated via `createRouteSchema` (accepting only supported HTTP methods `GET`, `POST`, `PUT`, `PATCH`,
+  `DELETE`, `HEAD`, `OPTIONS` and normalizing `path`; strictly rejecting client-supplied `isEnabled`, unknown, or server-managed
+  properties). In a single database transaction, the parent endpoint and project ownership are verified and locked with
+  `FOR KEY SHARE`, the route is inserted with `isEnabled: true`, and its default `success` scenario is created atomically
+  (`isDefault: true`, `priority: null`, `statusCode: 200`, `responseBody: null`). Duplicate method/path combinations within
+  the endpoint violate `routes_endpoint_method_path_unique` and return HTTP 409 Conflict. Success returns HTTP 201 with `{ route: { ... } }`.
 
 ---
 
@@ -744,6 +757,6 @@ deployment (Phase 6).
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, and deletion implemented with stable public IDs; path normalization and mock routing pending |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, deletion, route path normalization, and route creation implemented; additional route management and mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |

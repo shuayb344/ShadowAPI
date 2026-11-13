@@ -149,7 +149,21 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     when the project or endpoint is nonexistent, foreign-owned, or mismatched without leaking resource existence. PostgreSQL
     `ON DELETE CASCADE` removes endpoint-owned routes, scenarios, scenario conditions, API keys, CORS settings, and request history,
     while preserving project-level usage records and sibling endpoint records. No database schema, migration, or dependency changes were required.
-- **Pending:** Route management, scenario management, and public mock serving remain to be implemented.
+  - Route path normalization utility (`apps/api/src/routes/routes.utils.ts`) is implemented and verified with 45 unit tests.
+    It normalizes paths case-sensitively, requires paths to begin with `/` (rejecting paths without one), collapses repeated slashes, removes trailing slashes while preserving root `/`,
+    strips query strings, safely validates percent-encoding segment by segment, preserves encoded slash boundaries (`%2F`),
+    normalizes percent hex to uppercase, and rejects malformed percent-encoding and control characters via `RoutePathError`.
+  - Route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`) is implemented and verified with 41 PostgreSQL
+    integration tests. It enforces session authentication (`requireAuth`), validates `:projectId` and `:endpointId` as UUIDs,
+    strictly validates the request body (`createRouteSchema` accepting only supported HTTP verbs `GET`, `POST`, `PUT`, `PATCH`,
+    `DELETE`, `HEAD`, `OPTIONS` and normalizing `path`; strictly rejecting client-supplied `isEnabled`, unknown, or server-managed
+    properties), executes within a single atomic database transaction locking the parent endpoint and project via `FOR KEY SHARE`
+    while enforcing `projects.ownerId = userId`, sets `isEnabled: true`, and atomically creates its required default `success`
+    scenario (`isDefault: true`, `priority: null`, `statusCode: 200`, `responseBody: null`). Duplicate method/path combinations within
+    the endpoint violate `routes_endpoint_method_path_unique` and return HTTP 409 Conflict. Successful responses return HTTP 201 with
+    `{ "route": { ... } }` projecting exactly seven fields (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`).
+    No database migration or schema changes were required.
+- **Pending:** Additional route management operations (listing, retrieval, updating, deletion), scenario management, and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
