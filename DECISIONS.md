@@ -682,6 +682,13 @@ deployment (Phase 6).
   `FOR KEY SHARE`, the route is inserted with `isEnabled: true`, and its default `success` scenario is created atomically
   (`isDefault: true`, `priority: null`, `statusCode: 200`, `responseBody: null`). Duplicate method/path combinations within
   the endpoint violate `routes_endpoint_method_path_unique` and return HTTP 409 Conflict. Success returns HTTP 201 with `{ route: { ... } }`.
+- **Update (2026-11-13):** Route listing is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes`)
+  and verified with 15 PostgreSQL integration tests (bringing the route integration test suite to 56 tests). Path parameters
+  `:projectId` and `:endpointId` are validated as UUIDs. Parent endpoint and project ownership are verified via an `INNER JOIN`
+  scoped by `endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`, returning generic
+  HTTP 404 for missing, foreign, or mismatched resources. The read-only query executes without row locks or transactions,
+  returns HTTP 200 with `{ "routes": [] }` for empty collections, orders results deterministically by `createdAt DESC, id DESC`,
+  and projects exactly seven fields: `id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`.
 
 ---
 
@@ -757,6 +764,6 @@ deployment (Phase 6).
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, deletion, route path normalization, and route creation implemented; additional route management and mock routing pending |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, deletion, route path normalization, route creation, and route listing implemented; additional route management and mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |

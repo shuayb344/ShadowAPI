@@ -163,7 +163,15 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     the endpoint violate `routes_endpoint_method_path_unique` and return HTTP 409 Conflict. Successful responses return HTTP 201 with
     `{ "route": { ... } }` projecting exactly seven fields (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`).
     No database migration or schema changes were required.
-- **Pending:** Additional route management operations (listing, retrieval, updating, deletion), scenario management, and public mock serving remain to be implemented.
+  - Route listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes`) is implemented and verified with 15 PostgreSQL
+    integration tests (bringing the route integration test suite to 56 tests). It enforces session authentication (`requireAuth`),
+    validates both `:projectId` and `:endpointId` as UUIDs, verifies parent endpoint and project ownership via an `INNER JOIN`
+    (`endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`), returns the generic HTTP 404
+    response (`Project not found`) for missing, foreign-owned, or mismatched resources, executes as a read-only operation using two
+    queries without row locks or transactions, returns HTTP 200 with `{ "routes": [] }` for endpoints with no routes, orders results
+    deterministically by `createdAt DESC, id DESC`, and returns route objects with exactly seven fields (`id`, `endpointId`, `method`,
+    `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
+- **Pending:** Additional route management operations (retrieval, updating, deletion), scenario management, and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
