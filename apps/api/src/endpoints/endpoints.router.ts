@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { Router } from "express";
 
 import type { Auth } from "../auth/auth.js";
@@ -10,6 +10,7 @@ import {
   createEndpointSchema,
   endpointParamsSchema,
   endpointProjectParamsSchema,
+  updateEndpointSchema,
 } from "./endpoints.schema.js";
 
 export const ENDPOINTS_PUBLIC_ID_UNIQUE_CONSTRAINT = "endpoints_public_id_unique";
@@ -186,6 +187,87 @@ export function createEndpointsRouter({
       }
 
       res.status(200).json({ endpoint });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch("/:endpointId", async (req, res, next) => {
+    try {
+      const paramsResult = endpointParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const bodyResult = updateEndpointSchema.safeParse(req.body);
+      if (!bodyResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: bodyResult.error.issues[0]?.message ?? "Validation failed",
+          details: bodyResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId } = paramsResult.data;
+
+      const projectOwnerSubquery = db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(
+          and(
+            eq(projects.id, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      const [updatedEndpoint] = await db
+        .update(endpoints)
+        .set({
+          ...(bodyResult.data.name !== undefined ? { name: bodyResult.data.name } : {}),
+          ...(bodyResult.data.isEnabled !== undefined ? { isEnabled: bodyResult.data.isEnabled } : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(endpoints.id, endpointId),
+            eq(endpoints.projectId, projectId),
+            inArray(endpoints.projectId, projectOwnerSubquery),
+          ),
+        )
+        .returning({
+          id: endpoints.id,
+          projectId: endpoints.projectId,
+          name: endpoints.name,
+          publicId: endpoints.publicId,
+          isEnabled: endpoints.isEnabled,
+          createdAt: endpoints.createdAt,
+          updatedAt: endpoints.updatedAt,
+        });
+
+      if (!updatedEndpoint) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(200).json({ endpoint: updatedEndpoint });
     } catch (error) {
       next(error);
     }

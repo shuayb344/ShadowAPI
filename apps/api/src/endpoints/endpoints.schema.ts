@@ -47,3 +47,31 @@ export const createEndpointSchema = z.strictObject({
 });
 
 export type CreateEndpointInput = z.infer<typeof createEndpointSchema>;
+
+/**
+ * Request validation schema for updating an existing endpoint via
+ * PATCH /api/projects/:projectId/endpoints/:endpointId.
+ *
+ * Rules:
+ * - `name`: optional string, trimmed, 3 to 50 characters.
+ * - `isEnabled`: optional boolean.
+ * - Empty or whitespace-only strings are rejected.
+ * - At least one supported field (`name` or `isEnabled`) must be provided.
+ * - Strict object rejects any additional properties (e.g. server-managed fields like id,
+ *   projectId, publicId, createdAt, updatedAt, ownerId).
+ */
+export const updateEndpointSchema = z
+  .strictObject({
+    name: z
+      .string({ error: "Endpoint name must be a string" })
+      .trim()
+      .min(3, "Endpoint name must be at least 3 characters")
+      .max(50, "Endpoint name must be at most 50 characters")
+      .optional(),
+    isEnabled: z.boolean({ error: "isEnabled must be a boolean" }).optional(),
+  })
+  .refine((data) => data.name !== undefined || data.isEnabled !== undefined, {
+    message: "At least one field (name or isEnabled) must be provided",
+  });
+
+export type UpdateEndpointInput = z.infer<typeof updateEndpointSchema>;

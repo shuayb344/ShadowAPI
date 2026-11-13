@@ -641,6 +641,14 @@ deployment (Phase 6).
 - **Update (2026-11-12):** Endpoint creation is implemented (`POST /api/projects/:projectId/endpoints`).
   Public identifier generation format is implemented as `ep_${crypto.randomBytes(16).toString("base64url")}`
   with bounded unique-constraint retry handling (3 attempts on `endpoints_public_id_unique`).
+- **Update (2026-11-13):** Endpoint updating is implemented (`PATCH /api/projects/:projectId/endpoints/:endpointId`).
+  Path parameters `:projectId` and `:endpointId` are validated as UUIDs. Request bodies are validated via
+  `updateEndpointSchema` (requiring at least one supported field: optional trimmed `name` 3–50 chars, optional
+  boolean `isEnabled`; rejecting empty payloads, nulls, incorrect types, and server-managed or unknown properties).
+  Updates are executed via a single atomic PostgreSQL update query scoped by endpoint ID, project ID, and an owner ID
+  subquery, advancing `updatedAt: new Date()` on every accepted update while preserving omitted fields, server-managed
+  fields (`id`, `projectId`, `createdAt`), and stable `publicId`. Nonexistent or foreign-owned resources return identical
+  masked HTTP 404 responses.
 
 ---
 
@@ -716,6 +724,6 @@ deployment (Phase 6).
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, and updating implemented with stable public IDs; deletion, path normalization, and mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |

@@ -82,18 +82,19 @@ The `auth` schema tables (`user`, `session`, `account`, `verification`) and thei
   `DELETE /api/projects/:projectId`) is implemented with strict ownership enforcement and verified
   via PostgreSQL integration tests (including cascade deletion across dependent resources).
   Backend endpoint creation (`POST /api/projects/:projectId/endpoints`), endpoint listing
-  (`GET /api/projects/:projectId/endpoints`), and individual endpoint retrieval
-  (`GET /api/projects/:projectId/endpoints/:endpointId`) are implemented with strict session
-  authentication, parent-project ownership verification, database join scoping, server-generated
+  (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval
+  (`GET /api/projects/:projectId/endpoints/:endpointId`), and endpoint updating
+  (`PATCH /api/projects/:projectId/endpoints/:endpointId`) are implemented with strict session
+  authentication, parent-project ownership verification, database join and subquery scoping, server-generated
   public IDs (`ep_` + 16 random bytes base64url), bounded unique-collision retries, transactional
   row locking (`FOR KEY SHARE`) on creation, deterministic ordering (`createdAt DESC, id DESC`)
-  on listing, and verified via PostgreSQL integration tests.
+  on listing, single-statement atomic updates touching `updatedAt`, and verified via PostgreSQL integration tests.
 - **Frontend:** The Next.js frontend has a shared Better Auth client, functional sign-up (`/sign-up`)
   and sign-in (`/sign-in`) pages that redirect to `/dashboard` upon success, and a protected
   dashboard (`/dashboard`) that verifies session state, prevents content flashing, and provides a
   sign-out action with a synchronous concurrency lock.
 - **Pending:** Google OAuth end-to-end flow, management API proxying in Next.js, ownership
-  enforcement for future resource-management operations (endpoint updating, endpoint deletion,
+  enforcement for future resource-management operations (endpoint deletion,
   routes, scenarios, API keys), and a complete browser-to-deployed authentication flow
   remain to be implemented and verified.
 
@@ -131,8 +132,16 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     nonexistent or foreign-owned projects and endpoints without disclosing resource existence, and returns HTTP 200 with
     `{ "endpoint": { ... } }` projecting exactly the seven required fields (`id`, `projectId`, `name`, `publicId`,
     `isEnabled`, `createdAt`, `updatedAt`).
-- **Pending:** Endpoint updating (`PATCH /api/projects/:projectId/endpoints/:endpointId`), endpoint deletion
-  (`DELETE /api/projects/:projectId/endpoints/:endpointId`), route management, scenario management, and public mock
+  - Endpoint updating (`PATCH /api/projects/:projectId/endpoints/:endpointId`) is implemented and verified with 23 PostgreSQL
+    integration tests. It enforces session authentication and parent-project ownership, validates both `:projectId` and
+    `:endpointId` as UUIDs, validates update payloads via `updateEndpointSchema` (requiring at least one supported field:
+    optional trimmed `name` 3–50 chars, optional boolean `isEnabled`; rejecting empty objects, nulls, incorrect types, and
+    unknown or server-managed properties), executes a single atomic database update statement scoped by endpoint ID, project ID,
+    and owner ID subquery, advances `updatedAt` on every accepted update, preserves omitted and server-managed fields, returns
+    identical generic HTTP 404 responses (`Project not found`) for nonexistent or foreign-owned resources, and returns HTTP 200 with
+    `{ "endpoint": { ... } }` projecting exactly the seven required fields (`id`, `projectId`, `name`, `publicId`,
+    `isEnabled`, `createdAt`, `updatedAt`).
+- **Pending:** Endpoint deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId`), route management, scenario management, and public mock
   serving remain to be implemented.
 
 #### Endpoint identity

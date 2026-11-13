@@ -1427,3 +1427,511 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
     });
   });
 });
+
+describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/endpoints/:endpointId)", () => {
+  let connection: DatabaseConnection;
+  let auth: ReturnType<typeof createAuth>;
+  let app: ReturnType<typeof createApp>;
+
+  // Primary test user
+  let userAId: string;
+  let userACookie: string;
+  let projectA1Id: string;
+  let projectA2Id: string;
+  let endpointA1Id: string;
+  let endpointA1PublicId: string;
+  let endpointA2Id: string;
+  let endpointA3Id: string;
+
+  // Secondary test user for cross-user isolation
+  let userBId: string;
+  let userBCookie: string;
+  let projectBId: string;
+  let endpointBId: string;
+
+  beforeAll(async () => {
+    const url = getTestDatabaseUrl();
+    connection = createDatabaseConnection(url);
+
+    auth = createAuth(connection.db, {
+      baseUrl: "http://localhost:3000",
+      secret: "test-auth-secret-for-endpoints-patch-tests",
+      google: null,
+    });
+
+    app = createApp({ auth, db: connection.db });
+
+    // Register User A
+    const userAEmail = `endpoint-patch-a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+    const userARes = await request(app)
+      .post("/api/auth/sign-up/email")
+      .send({
+        email: userAEmail,
+        password: "Password123!",
+        name: "User A",
+      });
+    expect(userARes.status).toBe(200);
+    userACookie = extractCookies(userARes);
+    userAId = userARes.body.user.id;
+
+    // Create Project A1 for User A
+    const projA1Res = await request(app)
+      .post("/api/projects")
+      .set("Cookie", userACookie)
+      .send({ name: "Project Alpha 1" });
+    expect(projA1Res.status).toBe(201);
+    projectA1Id = projA1Res.body.id;
+
+    // Create Endpoint A1 under Project A1
+    const epA1Res = await request(app)
+      .post(`/api/projects/${projectA1Id}/endpoints`)
+      .set("Cookie", userACookie)
+      .send({ name: "Endpoint Alpha 1" });
+    expect(epA1Res.status).toBe(201);
+    endpointA1Id = epA1Res.body.id;
+    endpointA1PublicId = epA1Res.body.publicId;
+
+    // Create Endpoint A2 under Project A1 (sibling endpoint)
+    const epA2Res = await request(app)
+      .post(`/api/projects/${projectA1Id}/endpoints`)
+      .set("Cookie", userACookie)
+      .send({ name: "Endpoint Alpha 2" });
+    expect(epA2Res.status).toBe(201);
+    endpointA2Id = epA2Res.body.id;
+
+    // Create Project A2 for User A
+    const projA2Res = await request(app)
+      .post("/api/projects")
+      .set("Cookie", userACookie)
+      .send({ name: "Project Alpha 2" });
+    expect(projA2Res.status).toBe(201);
+    projectA2Id = projA2Res.body.id;
+
+    // Create Endpoint A3 under Project A2
+    const epA3Res = await request(app)
+      .post(`/api/projects/${projectA2Id}/endpoints`)
+      .set("Cookie", userACookie)
+      .send({ name: "Endpoint Alpha 3" });
+    expect(epA3Res.status).toBe(201);
+    endpointA3Id = epA3Res.body.id;
+
+    // Register User B
+    const userBEmail = `endpoint-patch-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+    const userBRes = await request(app)
+      .post("/api/auth/sign-up/email")
+      .send({
+        email: userBEmail,
+        password: "Password123!",
+        name: "User B",
+      });
+    expect(userBRes.status).toBe(200);
+    userBCookie = extractCookies(userBRes);
+    userBId = userBRes.body.user.id;
+
+    // Create Project B for User B
+    const projBRes = await request(app)
+      .post("/api/projects")
+      .set("Cookie", userBCookie)
+      .send({ name: "Project Beta" });
+    expect(projBRes.status).toBe(201);
+    projectBId = projBRes.body.id;
+
+    // Create Endpoint B under Project B
+    const epBRes = await request(app)
+      .post(`/api/projects/${projectBId}/endpoints`)
+      .set("Cookie", userBCookie)
+      .send({ name: "Endpoint Beta" });
+    expect(epBRes.status).toBe(201);
+    endpointBId = epBRes.body.id;
+  });
+
+  afterAll(async () => {
+    if (connection) {
+      if (userAId) {
+        await connection.db.delete(user).where(eq(user.id, userAId));
+      }
+      if (userBId) {
+        await connection.db.delete(user).where(eq(user.id, userBId));
+      }
+      await connection.close();
+    }
+  });
+
+  describe("Authentication", () => {
+    it("rejects unauthenticated request with HTTP 401", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .send({ name: "Updated Name" });
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("rejects request with invalid session token with HTTP 401", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", "better-auth.session_token=invalid-cookie-token")
+        .send({ name: "Updated Name" });
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+  });
+
+  describe("Path parameter validation", () => {
+    it("rejects invalid project UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/not-a-valid-uuid/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Updated Name" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid project ID format");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+
+    it("rejects invalid endpoint UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/not-a-valid-uuid`)
+        .set("Cookie", userACookie)
+        .send({ name: "Updated Name" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid endpoint ID format");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+  });
+
+  describe("Request body validation", () => {
+    it("rejects empty object payload with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("At least one field (name or isEnabled) must be provided");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+
+    it("rejects endpoint name shorter than 3 characters with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "ab" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be at least 3 characters");
+    });
+
+    it("rejects endpoint name longer than 50 characters with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "a".repeat(51) });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be at most 50 characters");
+    });
+
+    it("rejects explicitly empty endpoint name with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be at least 3 characters");
+    });
+
+    it("rejects endpoint name that is empty or whitespace-only with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "   " });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be at least 3 characters");
+    });
+
+    it("rejects non-string endpoint name with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: 123 });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Endpoint name must be a string");
+    });
+
+    it("rejects non-boolean isEnabled with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: "false" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("isEnabled must be a boolean");
+    });
+
+    it("rejects unexpected or server-managed properties with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "Valid Name",
+          publicId: "ep_custom",
+          id: "00000000-0000-0000-0000-000000000000",
+          projectId: "00000000-0000-0000-0000-000000000000",
+          extraField: "ignored",
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+  });
+
+  describe("Authorization and not-found behavior", () => {
+    it("returns HTTP 404 when project does not exist", async () => {
+      const nonexistentProjectId = "00000000-0000-0000-0000-000000000000";
+      const res = await request(app)
+        .patch(`/api/projects/${nonexistentProjectId}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Updated Name" });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("returns identical HTTP 404 when project belongs to another user", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectBId}/endpoints/${endpointBId}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Hijacked Name" });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("returns HTTP 404 when endpoint does not exist", async () => {
+      const nonexistentEndpointId = "00000000-0000-0000-0000-000000000000";
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${nonexistentEndpointId}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Updated Name" });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("returns HTTP 404 when endpoint belongs to another project of the same user", async () => {
+      // endpointA3Id belongs to projectA2Id, updating under projectA1Id must fail
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA3Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Cross Project Update" });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("returns HTTP 404 when endpoint belongs to another user's project", async () => {
+      // endpointBId belongs to User B's projectBId, updating under User A's projectA1Id must fail
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointBId}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Cross User Update" });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+  });
+
+  describe("Successful updates", () => {
+    it("updates name only while preserving isEnabled and other fields", async () => {
+      const [beforeEndpoint] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA1Id));
+
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Renamed Endpoint Alpha 1" });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveProperty("endpoint");
+
+      const { endpoint } = res.body;
+      expect(endpoint.id).toBe(endpointA1Id);
+      expect(endpoint.projectId).toBe(projectA1Id);
+      expect(endpoint.name).toBe("Renamed Endpoint Alpha 1");
+      expect(endpoint.publicId).toBe(endpointA1PublicId);
+      expect(endpoint.isEnabled).toBe(true);
+      expect(endpoint.createdAt).toBe(beforeEndpoint.createdAt.toISOString());
+      expect(new Date(endpoint.updatedAt).getTime()).toBeGreaterThanOrEqual(
+        beforeEndpoint.updatedAt.getTime(),
+      );
+
+      // Verify exact keys present
+      expect(Object.keys(endpoint).sort()).toEqual([
+        "createdAt",
+        "id",
+        "isEnabled",
+        "name",
+        "projectId",
+        "publicId",
+        "updatedAt",
+      ]);
+
+      // Direct database verification
+      const [dbEndpoint] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA1Id));
+      expect(dbEndpoint.name).toBe("Renamed Endpoint Alpha 1");
+      expect(dbEndpoint.isEnabled).toBe(true);
+      expect(dbEndpoint.publicId).toBe(endpointA1PublicId);
+    });
+
+    it("disables an enabled endpoint (isEnabled: false)", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(200);
+      expect(res.body.endpoint.isEnabled).toBe(false);
+      expect(res.body.endpoint.name).toBe("Renamed Endpoint Alpha 1");
+
+      const [dbEndpoint] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA1Id));
+      expect(dbEndpoint.isEnabled).toBe(false);
+    });
+
+    it("re-enables a disabled endpoint (isEnabled: true)", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: true });
+
+      expect(res.status).toBe(200);
+      expect(res.body.endpoint.isEnabled).toBe(true);
+
+      const [dbEndpoint] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA1Id));
+      expect(dbEndpoint.isEnabled).toBe(true);
+    });
+
+    it("updates both name and isEnabled simultaneously", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Fully Updated Endpoint", isEnabled: false });
+
+      expect(res.status).toBe(200);
+      expect(res.body.endpoint.name).toBe("Fully Updated Endpoint");
+      expect(res.body.endpoint.isEnabled).toBe(false);
+
+      const [dbEndpoint] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA1Id));
+      expect(dbEndpoint.name).toBe("Fully Updated Endpoint");
+      expect(dbEndpoint.isEnabled).toBe(false);
+    });
+
+    it("updates updatedAt timestamp even when values are unchanged", async () => {
+      const [beforeEndpoint] = await connection.db
+        .select({ updatedAt: endpoints.updatedAt })
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA1Id));
+
+      // Small delay to ensure timestamp resolution difference
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ name: "Fully Updated Endpoint", isEnabled: false });
+
+      expect(res.status).toBe(200);
+
+      const [afterEndpoint] = await connection.db
+        .select({ updatedAt: endpoints.updatedAt })
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA1Id));
+
+      expect(afterEndpoint.updatedAt.getTime()).toBeGreaterThan(
+        beforeEndpoint.updatedAt.getTime(),
+      );
+      expect(new Date(res.body.endpoint.updatedAt).getTime()).toBe(
+        afterEndpoint.updatedAt.getTime(),
+      );
+      expect(res.body.endpoint.updatedAt).toBe(
+        afterEndpoint.updatedAt.toISOString(),
+      );
+    });
+
+    it("preserves untouched endpoints across project and database", async () => {
+      // Endpoint A2 in same project
+      const [epA2] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA2Id));
+      expect(epA2.name).toBe("Endpoint Alpha 2");
+      expect(epA2.isEnabled).toBe(true);
+
+      // Endpoint A3 in User A's second project
+      const [epA3] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA3Id));
+      expect(epA3.name).toBe("Endpoint Alpha 3");
+      expect(epA3.isEnabled).toBe(true);
+
+      // Endpoint B in User B's project
+      const [epB] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointBId));
+      expect(epB.name).toBe("Endpoint Beta");
+      expect(epB.isEnabled).toBe(true);
+    });
+  });
+});
