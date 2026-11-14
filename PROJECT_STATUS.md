@@ -34,14 +34,15 @@
   integration tests against PostgreSQL (22 creation tests + 9 listing tests + 10 retrieval tests + 23 update tests + 13 deletion tests).
   Route path normalization utility (`apps/api/src/routes/routes.utils.ts`) is implemented and verified with 45 unit tests.
   Route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`) [41 integration tests], route listing
-  (`GET /api/projects/:projectId/endpoints/:endpointId/routes`) [15 integration tests], and route retrieval
-  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [16 integration tests] are implemented and locally verified
-  with 72 integration tests against PostgreSQL, covering strict validation, supported HTTP methods, path normalization, `FOR KEY SHARE` parent
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes`) [15 integration tests], route retrieval
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [16 integration tests], and route updating
+  (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [28 integration tests] are implemented and locally verified
+  with 100 integration tests against PostgreSQL, covering strict validation, supported HTTP methods, path normalization, `FOR KEY SHARE` parent
   locking, atomic route and default `success` scenario creation (HTTP 200), duplicate handling (HTTP 409 Conflict on `routes_endpoint_method_path_unique`),
   atomicity rollback on scenario failure, parent resource ownership verification via `INNER JOIN`, generic 404 masking, empty collection handling
   (`{ "routes": [] }`), exact 7-field projection, deterministic ordering (`createdAt DESC, id DESC`), complete parent-child scoping traversal
-  across `routes → endpoints → projects`, and read-only execution without row locks.
-  Additional route management operations (updating, deletion), scenarios, and mock serving remain outstanding.
+  across `routes → endpoints → projects`, single-statement atomic updates with PostgreSQL-side strictly advancing `updatedAt`, scenario preservation, and read-only execution without row locks.
+  Additional route management operations (deletion), scenarios, and mock serving remain outstanding.
 
 ## Verified accomplishments
 
@@ -304,7 +305,18 @@
   5. **Read-only execution:** performs a single standard query without transactions or row locks, operating safely under default Read Committed snapshot isolation.
   6. **Projection & response:** returns HTTP 200 with `{ "route": { ... } }`, explicitly projecting the seven required fields: `id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`.
   7. **No schema changes:** relies entirely on the existing database schema, requiring no migrations or dependencies.
-- **PostgreSQL integration tests:** `apps/api/src/routes/routes.integration.test.ts` executes 72 integration tests against the local PostgreSQL test database (41 creation tests + 15 listing tests + 16 retrieval tests), verifying:
+- **Route updating operation:**
+  1. `PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`: validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`singleRouteParamsSchema`).
+  2. **Authentication & authorization:** requires an authenticated session (`req.user.id`).
+  3. **Request body validation:** strictly validates request body via `updateRouteSchema` using `z.strictObject`, accepting optional `method` (one of the 7 supported HTTP verbs), optional `path` (normalized via `normalizeRoutePath()`), and optional `isEnabled` (boolean). Requires at least one supported field; empty bodies, unknown properties, and server-managed fields (`id`, `endpointId`, `createdAt`, `updatedAt`) are strictly rejected.
+  4. **Single-statement atomic execution:** executes a single atomic PostgreSQL UPDATE statement scoped by route ID, endpoint ID, and a parent project ownership subquery (`inArray(routes.endpointId, endpointOwnerSubquery)`), avoiding separate authorization queries.
+  5. **Not-found masking:** nonexistent projects, foreign-owned projects, nonexistent endpoints, cross-project endpoints, nonexistent routes, cross-endpoint routes, cross-project routes, and foreign-owned routes return the identical generic HTTP 404 response (`{ error: "Not Found", message: "Project not found" }`), leaking no existence information.
+  6. **Duplicate route conflict handling:** catches PostgreSQL unique constraint violation (`23505`) on `routes_endpoint_method_path_unique` via `isRouteUniqueViolation()` and returns HTTP 409 Conflict (`{ error: "Conflict", message: "Route already exists for this method and path" }`). Self-updates to identical method/path and updates matching routes under different endpoints succeed without conflict.
+  7. **Monotonic timestamp advancement:** guarantees strictly advancing `updatedAt` on every accepted update (including no-op updates and rapid consecutive requests) using PostgreSQL-side `GREATEST(clock_timestamp(), routes.updated_at + interval '1 millisecond')`.
+  8. **Immutability & scenario preservation:** `id`, `endpointId`, and `createdAt` remain strictly immutable; all child scenarios remain attached and intact.
+  9. **Projection & response:** returns HTTP 200 with `{ "route": { ... } }`, explicitly projecting the seven required fields: `id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`.
+  10. **No schema changes:** relies entirely on the existing database schema, requiring no migrations or dependencies.
+- **PostgreSQL integration tests:** `apps/api/src/routes/routes.integration.test.ts` executes 100 integration tests against the local PostgreSQL test database (41 creation tests + 15 listing tests + 16 retrieval tests + 28 updating tests), verifying:
   - **Route creation (41 tests):**
     - Authentication rejection (HTTP 401 for missing session and invalid session cookie).
     - Parameter validation (HTTP 400 for malformed project UUID and malformed endpoint UUID).
@@ -331,8 +343,22 @@
     - Resource scoping and isolation (generic HTTP 404 `Project not found` for nonexistent project, foreign-owned project, nonexistent endpoint, endpoint belonging to another project, nonexistent route, route belonging to another endpoint, route belonging to another project, and route owned by another user).
     - Exact seven-field projection and data types (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`, with internal/scenario fields strictly omitted).
     - Read-only database verification (asserting route and scenario records and timestamps remain strictly unmodified in PostgreSQL before and after retrieval).
+  - **Route updating (28 tests):**
+    - Authentication rejection (HTTP 401 for missing session and invalid session token).
+    - Parameter validation (HTTP 400 for malformed project UUID, malformed endpoint UUID, and malformed route UUID).
+    - Request body validation (HTTP 400 for empty JSON body, no supported update fields, unknown/extraneous properties, server-managed/immutable properties `id`, `endpointId`, `createdAt`, `updatedAt`).
+    - Value validation (HTTP 400 for invalid/lowercase HTTP method, non-boolean `isEnabled`, missing leading slash, empty path, malformed percent-encoding).
+    - Database preservation after failed validation (verifying route record and timestamps remain unmodified).
+    - Resource scoping & generic 404 masking (generic HTTP 404 `Project not found` for nonexistent project, foreign-owned project, nonexistent endpoint, cross-project endpoint, foreign-owned endpoint, nonexistent route, sibling endpoint route, cross-project route, and foreign-owned route).
+    - Successful updates (toggling `isEnabled` true/false, updating `path` with automatic slash collapsing, trailing slash stripping, and percent-encoding hex normalization to uppercase, updating `method`, and simultaneous three-field update).
+    - Exact response projection and field types (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`, with server/internal fields strictly omitted).
+    - Timestamp advancement and scenario preservation (asserting `updatedAt` advances, `createdAt` and `id` remain immutable, and default scenario values remain intact).
+    - Strictly advancing `updatedAt` without delay (asserting monotonic `updatedAt.getTime()` advancement across no-op updates and rapid back-to-back updates without artificial delay).
+    - Duplicate route conflict handling (HTTP 409 Conflict on collision within the same endpoint; self-update to identical method/path permitted without false conflict; identical method/path permitted across different endpoints).
 
 ### 8. Relevant commit history
+- `531b283` `docs: reconcile route retrieval status`
+- `66d533c` `feat(api): add route retrieval`
 - `cdee81d` `docs: reconcile route listing status`
 - `3cc3c75` `feat(api): add route listing`
 - `6867bc0` `docs: reconcile route creation status`
@@ -367,9 +393,9 @@
 ### 9. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test --workspace=@shadowapi/api` (full API test suite):
-  - **API:** 13 test files, 510 passed:
+  - **API:** 13 test files, 538 passed:
     - `src/endpoints/endpoints.integration.test.ts` (77 tests: 22 creation + 9 listing + 10 retrieval + 23 update + 13 deletion)
-    - `src/routes/routes.integration.test.ts` (72 tests: 41 creation + 15 listing + 16 retrieval)
+    - `src/routes/routes.integration.test.ts` (100 tests: 41 creation + 15 listing + 16 retrieval + 28 update)
     - `src/routes/routes.utils.test.ts` (45 tests)
     - `src/projects/projects.integration.test.ts` (39 tests)
     - `src/validation/mock-endpoint-config.test.ts` (192 tests)
@@ -382,7 +408,7 @@ Executed and observed during the latest inspection:
     - `src/app.test.ts` (3 tests)
     - `src/db/client.test.ts` (1 test)
 - **Monorepo test baseline prior to endpoint deletion:**
-  - Full monorepo verification baseline prior to endpoint deletion passed 439 tests across 17 files (380 API tests across 11 files, 59 Web tests across 6 files). The 13 endpoint deletion tests, 45 route utility tests, 41 route creation tests, 15 route listing tests, and 16 route retrieval tests bring the API total to 510 passed tests across 13 files (130 tests added since that baseline). Frontend tests were not re-run as part of these backend features.
+  - Full monorepo verification baseline prior to endpoint deletion passed 439 tests across 17 files (380 API tests across 11 files, 59 Web tests across 6 files). The 13 endpoint deletion tests, 45 route utility tests, 41 route creation tests, 15 route listing tests, 16 route retrieval tests, and 28 route updating tests bring the API total to 538 passed tests across 13 files (158 tests added since that baseline). Recorded combined total: 597 (538 API + 59 Web). Frontend tests were not re-run as part of these backend features.
 - **Command:** `npm run build --workspace=@shadowapi/api` (API TypeScript build):
   - `apps/api`: compiled successfully (`tsc -p tsconfig.build.json` with 0 errors).
 - **Command:** `git diff --check`:
@@ -396,7 +422,7 @@ Executed and observed during the latest inspection:
    - Backend project CRUD router (`apps/api/src/projects/projects.router.ts`) and validation schemas (`apps/api/src/projects/projects.schema.ts`).
    - Backend endpoint router (`apps/api/src/endpoints/endpoints.router.ts`) implementing creation (`POST`), listing (`GET`), individual retrieval (`GET /:endpointId`), updating (`PATCH /:endpointId`), and deletion (`DELETE /:endpointId`), with parameter and body validation schemas (`apps/api/src/endpoints/endpoints.schema.ts`).
    - Route path normalization utility (`apps/api/src/routes/routes.utils.ts`).
-   - Backend route router (`apps/api/src/routes/routes.router.ts`) implementing route creation (`POST`), route listing (`GET`), and route retrieval (`GET /:routeId`), with parameter and body validation schemas (`apps/api/src/routes/routes.schema.ts`), mounted at `/api/projects/:projectId/endpoints/:endpointId/routes` in `apps/api/src/app.ts`.
+   - Backend route router (`apps/api/src/routes/routes.router.ts`) implementing route creation (`POST`), route listing (`GET`), route retrieval (`GET /:routeId`), and route updating (`PATCH /:routeId`), with parameter and body validation schemas (`apps/api/src/routes/routes.schema.ts`), mounted at `/api/projects/:projectId/endpoints/:endpointId/routes` in `apps/api/src/app.ts`.
    - Drizzle application schema definitions (`apps/api/src/db/app-schema.ts`) and root re-export (`apps/api/src/db/schema.ts`).
    - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
    - Next.js `/api/auth/*` proxy route.
@@ -407,20 +433,20 @@ Executed and observed during the latest inspection:
    - Backend project management integration tests (39 tests in `apps/api/src/projects/projects.integration.test.ts` verifying all 5 endpoints, ownership isolation, and foreign-key cascades across all 8 dependent tables).
    - Backend endpoint management integration tests (77 tests in `apps/api/src/endpoints/endpoints.integration.test.ts` verifying endpoint creation, listing, individual retrieval, updating, deletion, validation, ownership isolation, unique collision retries, deterministic ordering, cascading deletes, and PostgreSQL row-locking concurrency).
    - Route path normalization unit tests (45 tests in `apps/api/src/routes/routes.utils.test.ts`).
-   - Route management integration tests (72 tests in `apps/api/src/routes/routes.integration.test.ts` verifying route creation [41 tests], route listing [15 tests], and route retrieval [16 tests]).
+   - Route management integration tests (100 tests in `apps/api/src/routes/routes.integration.test.ts` verifying route creation [41 tests], route listing [15 tests], route retrieval [16 tests], and route updating [28 tests]).
    - Backend unit tests for configuration, shutdown, and validation.
    - Frontend proxy unit and route tests.
    - Frontend component tests (sign-up, sign-in, dashboard).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
-   - `npm test --workspace=@shadowapi/api`: 13 test files, 510 passing API tests, including PostgreSQL integration tests.
-   - Prior monorepo verification baseline prior to endpoint deletion passed 439 tests across 17 files (380 API tests across 11 files, 59 Web tests across 6 files); 130 tests added since baseline.
+   - `npm test --workspace=@shadowapi/api`: 13 test files, 538 passing API tests, including PostgreSQL integration tests.
+   - Prior monorepo verification baseline prior to endpoint deletion passed 439 tests across 17 files (380 API tests across 11 files, 59 Web tests across 6 files); 158 tests added since baseline.
    - `apps/api build`: passed (`tsc -p tsconfig.build.json` with 0 errors).
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Repository HEAD is commit `cdee81d` (`docs: reconcile route listing status`). Prior committed operations include `3cc3c75` (`feat(api): add route listing`), `6867bc0` (`docs: reconcile route creation status`), `e107333` (`feat(api): add route creation`), `4247f6e` (`feat(api): add route path normalization`), `c423b5a` (`feat(api): add endpoint deletion`), `faadc5a` (`feat(api): add endpoint updating`), `09b65e1` (`feat(api): add endpoint retrieval`), `972a65d` (`feat(api): add endpoint listing`), `b0c29d5` (`feat(api): add endpoint creation`), and project CRUD operations.
+   - Repository HEAD is commit `531b283` (`docs: reconcile route retrieval status`). Route retrieval implementation (`66d533c`, `feat(api): add route retrieval`) and its documentation reconciliation (`531b283`, `docs: reconcile route retrieval status`) are committed and pushed. Prior committed operations include `cdee81d` (`docs: reconcile route listing status`), `3cc3c75` (`feat(api): add route listing`), `6867bc0` (`docs: reconcile route creation status`), `e107333` (`feat(api): add route creation`), `4247f6e` (`feat(api): add route path normalization`), `c423b5a` (`feat(api): add endpoint deletion`), `faadc5a` (`feat(api): add endpoint updating`), `09b65e1` (`feat(api): add endpoint retrieval`), `972a65d` (`feat(api): add endpoint listing`), `b0c29d5` (`feat(api): add endpoint creation`), and project CRUD operations.
    - The working tree contains uncommitted changes for:
-     - Route retrieval implementation in:
+     - Route updating implementation in:
        - `apps/api/src/routes/routes.schema.ts`
        - `apps/api/src/routes/routes.router.ts`
        - `apps/api/src/routes/routes.integration.test.ts`
@@ -430,16 +456,16 @@ Executed and observed during the latest inspection:
        - `PROJECT_STATUS.md`
        - `DECISIONS.md`
        - `README.md`
-   - These changes are currently uncommitted in the local working tree; no commit has occurred.
+   - These changes are currently uncommitted in the local working tree; no commit has occurred for route updating.
 5. **Pushed:**
-   - Local `main` is up to date with `origin/main` at commit `cdee81d` (`docs: reconcile route listing status`). All commits up to `cdee81d` are pushed to remote.
-   - The route retrieval implementation and documentation updates are uncommitted and unpushed; no commit or push has occurred.
+   - Local `main` is up to date with `origin/main` at commit `531b283` (`docs: reconcile route retrieval status`). All commits up to `531b283` are pushed to remote (including route retrieval and its documentation reconciliation).
+   - The route updating implementation and documentation updates are uncommitted and unpushed; no commit or push has occurred.
 6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Route retrieval, like all previous features, is not deployed).
+   - **No deployment has occurred. Nothing is deployed.** (Route updating, like all previous features, is not deployed).
 
 ## Not yet done (and not claimed)
 
-- Route creation, route listing, route retrieval, and route path normalization are implemented; route updating, deletion, scenario CRUD, mock serving engine, and quota accounting middleware remain pending.
+- Route creation, route listing, route retrieval, route updating, and route path normalization are implemented; route deletion, scenario CRUD, mock serving engine, and quota accounting middleware remain pending.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No management API proxy route in Next.js.
@@ -464,7 +490,7 @@ Architecture / technical:
 ## Accepted architecture not yet implemented
 
 - Scenario evaluation engine with AND logic, priority 1–1000, and default fallback (ADR-018).
-- Route path normalization is implemented (`apps/api/src/routes/routes.utils.ts`), route creation is implemented (`POST /api/projects/:projectId/endpoints/:endpointId/routes`), route listing is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes`), and route retrieval is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`). Remaining: route updating, deletion, scenario management, segment decoding during mock serving, and HTTP 405 with `Allow` header (ADR-019).
+- Route path normalization is implemented (`apps/api/src/routes/routes.utils.ts`), route creation is implemented (`POST /api/projects/:projectId/endpoints/:endpointId/routes`), route listing is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes`), route retrieval is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), and route updating is implemented (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`). Remaining: route deletion, scenario management, segment decoding during mock serving, and HTTP 405 with `Allow` header (ADR-019).
 - Atomic monthly quota accounting logic (first-request creation and subsequent increments), failure simulations (`http_error`, `timeout`, `connection_reset`), and independent artificial delay (ADR-020).
 - Public mock CORS policy and API key authentication runtime middleware (ADR-021).
 - 1 MiB stream-enforced request/response body caps and 30,000 ms delay limits (ADR-013).
@@ -495,7 +521,7 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. Milestone **Phase 3 — Endpoints and scenarios**: backend endpoint management (creation, listing, retrieval, updating, deletion), route path normalization, route creation, route listing, and route retrieval are complete; proceed to route updating, deletion, and scenario management.
+1. Milestone **Phase 3 — Endpoints and scenarios**: backend endpoint management (creation, listing, retrieval, updating, deletion), route path normalization, route creation, route listing, route retrieval, and route updating are complete; proceed to route deletion and scenario management.
 2. Implement the frontend **management API proxy** or project dashboard views.
 3. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
 

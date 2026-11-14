@@ -697,6 +697,17 @@ deployment (Phase 6).
   returning generic HTTP 404 (`Project not found`) for missing, foreign, or mismatched resources. The query executes without
   row locks or transactions, returning HTTP 200 with `{ route: { ... } }` projecting exactly seven fields: `id`, `endpointId`,
   `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`.
+- **Update (2026-11-14):** Route updating is implemented (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`)
+  and verified with 28 PostgreSQL integration tests (bringing the route integration test suite to 100 tests). Path parameters
+  `:projectId`, `:endpointId`, and `:routeId` are validated as UUIDs (`singleRouteParamsSchema`). Request bodies are validated
+  via `updateRouteSchema` (accepting optional `method`, `path` normalized via `normalizeRoutePath()`, and `isEnabled`, requiring
+  at least one supported field and rejecting empty bodies, unknown properties, and server-managed fields). Updates execute via a single
+  atomic, owner-scoped PostgreSQL UPDATE statement (`inArray(routes.endpointId, endpointOwnerSubquery)`), returning generic HTTP 404
+  (`Project not found`) for missing, foreign, or mismatched resources. Compound uniqueness on `(endpoint_id, method, path)` is enforced,
+  mapping `routes_endpoint_method_path_unique` violations to HTTP 409 Conflict. Route ID, endpoint ID, creation timestamp, and all
+  attached scenarios remain immutable and preserved, while `updatedAt` is guaranteed to strictly advance on every accepted update
+  (including no-op updates) via PostgreSQL-side `GREATEST(clock_timestamp(), routes.updated_at + interval '1 millisecond')`. Returns HTTP 200
+  with `{ route: { ... } }` projecting exactly seven fields: `id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`.
 
 ---
 
@@ -772,6 +783,6 @@ deployment (Phase 6).
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, deletion, route path normalization, route creation, route listing, and route retrieval implemented; additional route management and mock routing pending |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, deletion, route path normalization, route creation, route listing, route retrieval, and route updating implemented; additional route management and mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |

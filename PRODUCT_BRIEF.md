@@ -175,7 +175,18 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     integration tests (bringing the route integration test suite to 72 tests). It enforces session authentication (`requireAuth`),
     validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`singleRouteParamsSchema`), verifies parent endpoint, project, and route
     ownership in a single Drizzle query joining `routes → endpoints → projects` (`routes.id = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`), returns the generic HTTP 404 response (`Project not found`) for missing, foreign-owned, or mismatched resources, executes as a read-only operation without row locks or transactions, and returns HTTP 200 with `{ "route": { ... } }` projecting exactly seven fields (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
-- **Pending:** Additional route management operations (updating, deletion), scenario management, and public mock serving remain to be implemented.
+  - Route updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) is implemented and verified with 28 PostgreSQL
+    integration tests (bringing the route integration test suite to 100 tests). It enforces session authentication (`requireAuth`),
+    validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`singleRouteParamsSchema`), strictly validates the request body
+    via `updateRouteSchema` (accepting optional `method`, `path` normalized with `normalizeRoutePath()`, and `isEnabled`, requiring
+    at least one supported field and rejecting empty bodies, unknown properties, and server-managed fields), enforces parent endpoint
+    and project ownership via a single atomic owner-scoped database UPDATE (`inArray(routes.endpointId, endpointOwnerSubquery)`), returns
+    the generic HTTP 404 response (`Project not found`) for missing, foreign-owned, or mismatched resources, returns HTTP 409 Conflict
+    on duplicate method/path within the endpoint (`routes_endpoint_method_path_unique`), keeps `id`, `endpointId`, and `createdAt`
+    immutable, guarantees strictly advancing `updatedAt` (including on no-op updates) using PostgreSQL-side `GREATEST(clock_timestamp(), routes.updated_at + interval '1 millisecond')`,
+    preserves all attached scenarios intact, and returns HTTP 200 with `{ "route": { ... } }` projecting exactly seven fields
+    (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
+- **Pending:** Additional route management operations (deletion), scenario management, and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
