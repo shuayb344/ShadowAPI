@@ -65,3 +65,52 @@ export const createRouteSchema = z.strictObject({
 });
 
 export type CreateRouteInput = z.infer<typeof createRouteSchema>;
+
+/**
+ * Request body schema for route updating via
+ * PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId.
+ *
+ * Rules:
+ * - `method`: optional, one of the 7 supported HTTP methods.
+ * - `path`: optional string, normalized via `normalizeRoutePath()`.
+ * - `isEnabled`: optional boolean.
+ * - At least one field (`method`, `path`, or `isEnabled`) must be provided.
+ * - Strictly rejects unknown, server-managed, or extraneous fields (e.g. `id`, `endpointId`, `createdAt`, `updatedAt`).
+ */
+export const updateRouteSchema = z
+  .strictObject({
+    method: z
+      .enum(ROUTE_METHODS, {
+        error: `Method must be one of: ${ROUTE_METHODS.join(", ")}`,
+      })
+      .optional(),
+    path: z
+      .string({ error: "Route path must be a string" })
+      .transform((val, ctx) => {
+        try {
+          return normalizeRoutePath(val);
+        } catch (err) {
+          if (err instanceof RoutePathError) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: err.message,
+            });
+            return z.NEVER;
+          }
+          throw err;
+        }
+      })
+      .optional(),
+    isEnabled: z.boolean({ error: "isEnabled must be a boolean" }).optional(),
+  })
+  .refine(
+    (data) =>
+      data.method !== undefined ||
+      data.path !== undefined ||
+      data.isEnabled !== undefined,
+    {
+      message: "At least one field (method, path, or isEnabled) must be provided",
+    },
+  );
+
+export type UpdateRouteInput = z.infer<typeof updateRouteSchema>;

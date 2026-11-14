@@ -1896,3 +1896,849 @@ describeWithDatabase(
     });
   },
 );
+
+describeWithDatabase(
+  "Route Updating Endpoint (PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId)",
+  () => {
+    let connection: DatabaseConnection;
+    let auth: ReturnType<typeof createAuth>;
+    let app: ReturnType<typeof createApp>;
+
+    // User A fixtures
+    let userAId: string;
+    let userACookie: string;
+    let projectA1Id: string;
+    let endpointA1Id: string;
+    let routeA1Id: string;
+    let routeA2Id: string;
+
+    // Sibling endpoint under Project A1
+    let endpointA2Id: string;
+    let routeA2SiblingId: string;
+
+    // Secondary project under User A
+    let projectA2Id: string;
+    let endpointA3Id: string;
+    let routeA3Id: string;
+
+    // User B fixtures (for ownership isolation)
+    let userBId: string;
+    let userBCookie: string;
+    let projectBId: string;
+    let endpointBId: string;
+    let routeBId: string;
+
+    beforeAll(async () => {
+      const url = getTestDatabaseUrl();
+      connection = createDatabaseConnection(url);
+
+      auth = createAuth(connection.db, {
+        baseUrl: "http://localhost:3000",
+        secret: "test-auth-secret-for-routes-updating-tests",
+        google: null,
+      });
+
+      app = createApp({ auth, db: connection.db });
+
+      // Register User A
+      const userAEmail = `route-update-a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userARes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User A",
+        });
+      expect(userARes.status).toBe(200);
+      userACookie = extractCookies(userARes);
+      userAId = userARes.body.user.id;
+
+      // Create Project A1 for User A
+      const projA1Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Update A1" });
+      expect(projA1Res.status).toBe(201);
+      projectA1Id = projA1Res.body.id;
+
+      // Create Endpoint A1 under Project A1
+      const epA1Res = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Update A1" });
+      expect(epA1Res.status).toBe(201);
+      endpointA1Id = epA1Res.body.id;
+
+      // Create Route A1 (GET /api/users) under Endpoint A1
+      const rA1Res = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/users" });
+      expect(rA1Res.status).toBe(201);
+      routeA1Id = rA1Res.body.route.id;
+
+      // Create Route A2 (POST /api/items) under Endpoint A1 for duplicate testing
+      const rA2Res = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "POST", path: "/api/items" });
+      expect(rA2Res.status).toBe(201);
+      routeA2Id = rA2Res.body.route.id;
+
+      // Create Endpoint A2 (sibling) under Project A1
+      const epA2Res = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Update A2 (Sibling)" });
+      expect(epA2Res.status).toBe(201);
+      endpointA2Id = epA2Res.body.id;
+
+      // Create Route A2_sibling (GET /api/orders) under Endpoint A2
+      const rA2SibRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA2Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/orders" });
+      expect(rA2SibRes.status).toBe(201);
+      routeA2SiblingId = rA2SibRes.body.route.id;
+
+      // Create Project A2 for User A
+      const projA2Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Update A2" });
+      expect(projA2Res.status).toBe(201);
+      projectA2Id = projA2Res.body.id;
+
+      // Create Endpoint A3 under Project A2
+      const epA3Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Update A3" });
+      expect(epA3Res.status).toBe(201);
+      endpointA3Id = epA3Res.body.id;
+
+      // Create Route A3 (GET /api/catalog) under Endpoint A3
+      const rA3Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints/${endpointA3Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/catalog" });
+      expect(rA3Res.status).toBe(201);
+      routeA3Id = rA3Res.body.route.id;
+
+      // Register User B
+      const userBEmail = `route-update-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userBRes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User B",
+        });
+      expect(userBRes.status).toBe(200);
+      userBCookie = extractCookies(userBRes);
+      userBId = userBRes.body.user.id;
+
+      // Create Project B for User B
+      const projBRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Project Update Beta" });
+      expect(projBRes.status).toBe(201);
+      projectBId = projBRes.body.id;
+
+      // Create Endpoint B under Project B
+      const epBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints`)
+        .set("Cookie", userBCookie)
+        .send({ name: "Endpoint Update Beta" });
+      expect(epBRes.status).toBe(201);
+      endpointBId = epBRes.body.id;
+
+      // Create Route B (GET /api/users) under Endpoint B
+      const rBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes`)
+        .set("Cookie", userBCookie)
+        .send({ method: "GET", path: "/api/users" });
+      expect(rBRes.status).toBe(201);
+      routeBId = rBRes.body.route.id;
+    });
+
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+        await connection.pool.end();
+      }
+    });
+
+    // 1. Authentication failures
+    it("1. rejects unauthenticated request with HTTP 401", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("2. rejects request with invalid session token with HTTP 401", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", "better-auth.session_token=definitely-invalid-session-token")
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    // 2. Invalid UUID parameters
+    it("3. rejects malformed projectId with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/not-a-uuid/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid project ID format");
+    });
+
+    it("4. rejects malformed endpointId with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/not-a-valid-uuid/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid endpoint ID format");
+    });
+
+    it("5. rejects malformed routeId with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/not-a-valid-uuid`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid route ID format");
+    });
+
+    // 3. Request body structure, empty payloads, and unexpected properties
+    it("6. rejects empty JSON body with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("At least one field (method, path, or isEnabled) must be provided");
+    });
+
+    it("7. rejects request with unknown/extraneous properties with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({
+          isEnabled: false,
+          unknownProperty: "unexpected",
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+    });
+
+    it("8. rejects server-managed or immutable fields (id, endpointId, createdAt, updatedAt) with HTTP 400", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({
+          isEnabled: false,
+          id: "00000000-0000-0000-0000-000000000000",
+          endpointId: "00000000-0000-0000-0000-000000000000",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+    });
+
+    // 4. Invalid field values & database preservation after failed updates
+    it("9. rejects invalid HTTP method (unsupported verb or lowercase) with HTTP 400", async () => {
+      const resUnsupported = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ method: "CONNECT" });
+
+      expect(resUnsupported.status).toBe(400);
+      expect(resUnsupported.body.error).toBe("Bad Request");
+
+      const resLowercase = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ method: "get" });
+
+      expect(resLowercase.status).toBe(400);
+      expect(resLowercase.body.error).toBe("Bad Request");
+    });
+
+    it("10. rejects non-boolean isEnabled (string, number, null) with HTTP 400", async () => {
+      const resString = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: "false" });
+
+      expect(resString.status).toBe(400);
+      expect(resString.body.error).toBe("Bad Request");
+
+      const resNumber = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: 0 });
+
+      expect(resNumber.status).toBe(400);
+      expect(resNumber.body.error).toBe("Bad Request");
+
+      const resNull = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: null });
+
+      expect(resNull.status).toBe(400);
+      expect(resNull.body.error).toBe("Bad Request");
+    });
+
+    it("11. rejects invalid path (non-string, missing leading slash, empty, malformed percent-encoding) with HTTP 400", async () => {
+      const resNonString = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ path: 12345 });
+
+      expect(resNonString.status).toBe(400);
+      expect(resNonString.body.error).toBe("Bad Request");
+
+      const resNoLeadingSlash = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ path: "missing-leading-slash" });
+
+      expect(resNoLeadingSlash.status).toBe(400);
+      expect(resNoLeadingSlash.body.error).toBe("Bad Request");
+
+      const resEmpty = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ path: "" });
+
+      expect(resEmpty.status).toBe(400);
+      expect(resEmpty.body.error).toBe("Bad Request");
+
+      const resMalformedPercent = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ path: "/api/invalid%ZZ" });
+
+      expect(resMalformedPercent.status).toBe(400);
+      expect(resMalformedPercent.body.error).toBe("Bad Request");
+    });
+
+    it("12. verifies database state remains unmodified after failed validation", async () => {
+      const [beforeRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA1Id));
+      expect(beforeRoute).toBeDefined();
+
+      const failedRes = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ path: "/bad%ZZ", isEnabled: "not-bool" });
+
+      expect(failedRes.status).toBe(400);
+
+      const [afterRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA1Id));
+      expect(afterRoute).toBeDefined();
+
+      expect(afterRoute.method).toBe(beforeRoute.method);
+      expect(afterRoute.path).toBe(beforeRoute.path);
+      expect(afterRoute.isEnabled).toBe(beforeRoute.isEnabled);
+      expect(afterRoute.updatedAt.getTime()).toBe(beforeRoute.updatedAt.getTime());
+    });
+
+    // 5. Generic 404 ownership and resource masking
+    it("13. returns generic 404 for nonexistent project UUID", async () => {
+      const nonexistentProjectId = crypto.randomUUID();
+      const res = await request(app)
+        .patch(`/api/projects/${nonexistentProjectId}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("14. returns generic 404 for foreign-owned project (User B's project)", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectBId}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("15. returns generic 404 for nonexistent endpoint UUID or endpoint of another project", async () => {
+      const nonexistentEndpointId = crypto.randomUUID();
+      const resNonexistent = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${nonexistentEndpointId}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(resNonexistent.status).toBe(404);
+      expect(resNonexistent.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Endpoint A3 belongs to Project A2, not Project A1
+      const resMismatch = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA3Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(resMismatch.status).toBe(404);
+      expect(resMismatch.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("16. returns generic 404 for foreign-owned endpoint (User B's endpoint)", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointBId}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("17. returns generic 404 for nonexistent route UUID or route of sibling endpoint", async () => {
+      const nonexistentRouteId = crypto.randomUUID();
+      const resNonexistent = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${nonexistentRouteId}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(resNonexistent.status).toBe(404);
+      expect(resNonexistent.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // routeA2SiblingId belongs to endpointA2Id, not endpointA1Id
+      const resSibling = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA2SiblingId}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(resSibling.status).toBe(404);
+      expect(resSibling.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("18. returns generic 404 for foreign-owned route (User B's route)", async () => {
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeBId}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    // 6. Successful individual and combined updates
+    it("19. successfully updates isEnabled (toggle from true to false and false to true)", async () => {
+      // Toggle to false
+      const res1 = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res1.status).toBe(200);
+      expect(res1.body.route.isEnabled).toBe(false);
+
+      // Verify in DB
+      const [dbRoute1] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA1Id));
+      expect(dbRoute1.isEnabled).toBe(false);
+
+      // Toggle back to true
+      const res2 = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: true });
+
+      expect(res2.status).toBe(200);
+      expect(res2.body.route.isEnabled).toBe(true);
+
+      const [dbRoute2] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA1Id));
+      expect(dbRoute2.isEnabled).toBe(true);
+    });
+
+    it("20. successfully updates path with automatic normalization (collapsing repeated slashes, removing trailing slash, normalizing hex to uppercase)", async () => {
+      // Create dedicated route for path updating
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/path-norm-init" });
+      expect(createRes.status).toBe(201);
+      const testRouteId = createRes.body.route.id;
+
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${testRouteId}`)
+        .set("Cookie", userACookie)
+        .send({ path: "///api//v2///%2fusers///" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.route.path).toBe("/api/v2/%2Fusers");
+
+      const [dbRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, testRouteId));
+      expect(dbRoute.path).toBe("/api/v2/%2Fusers");
+    });
+
+    it("21. successfully updates method (e.g. GET -> PUT)", async () => {
+      // Create dedicated route
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/method-test" });
+      expect(createRes.status).toBe(201);
+      const testRouteId = createRes.body.route.id;
+
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${testRouteId}`)
+        .set("Cookie", userACookie)
+        .send({ method: "PUT" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.route.method).toBe("PUT");
+      expect(res.body.route.path).toBe("/api/method-test");
+
+      const [dbRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, testRouteId));
+      expect(dbRoute.method).toBe("PUT");
+    });
+
+    it("22. successfully updates all three fields simultaneously (method, path, isEnabled)", async () => {
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/multi-init" });
+      expect(createRes.status).toBe(201);
+      const testRouteId = createRes.body.route.id;
+
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${testRouteId}`)
+        .set("Cookie", userACookie)
+        .send({
+          method: "DELETE",
+          path: "//api//multi-updated//",
+          isEnabled: false,
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.route.method).toBe("DELETE");
+      expect(res.body.route.path).toBe("/api/multi-updated");
+      expect(res.body.route.isEnabled).toBe(false);
+
+      const [dbRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, testRouteId));
+      expect(dbRoute.method).toBe("DELETE");
+      expect(dbRoute.path).toBe("/api/multi-updated");
+      expect(dbRoute.isEnabled).toBe(false);
+    });
+
+    // 7. Exact response projection, timestamp advancement, and scenario preservation
+    it("23. returns exact seven fields with correct types, strictly omitting internal/server fields", async () => {
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "PATCH", path: "/api/projection-route" });
+      expect(createRes.status).toBe(201);
+      const testRouteId = createRes.body.route.id;
+
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${testRouteId}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(200);
+      expect(Object.keys(res.body)).toEqual(["route"]);
+
+      const r = res.body.route;
+      const sortedKeys = Object.keys(r).sort();
+      expect(sortedKeys).toEqual([
+        "createdAt",
+        "endpointId",
+        "id",
+        "isEnabled",
+        "method",
+        "path",
+        "updatedAt",
+      ]);
+
+      expect(typeof r.id).toBe("string");
+      expect(typeof r.endpointId).toBe("string");
+      expect(typeof r.method).toBe("string");
+      expect(typeof r.path).toBe("string");
+      expect(typeof r.isEnabled).toBe("boolean");
+      expect(typeof r.createdAt).toBe("string");
+      expect(typeof r.updatedAt).toBe("string");
+
+      expect(r.id).toBe(testRouteId);
+      expect(r.endpointId).toBe(endpointA1Id);
+      expect(r.method).toBe("PATCH");
+      expect(r.path).toBe("/api/projection-route");
+      expect(r.isEnabled).toBe(false);
+      expect(Number.isNaN(Date.parse(r.createdAt))).toBe(false);
+      expect(Number.isNaN(Date.parse(r.updatedAt))).toBe(false);
+
+      // Verify server-managed or internal fields are strictly omitted
+      expect((r as any).projectId).toBeUndefined();
+      expect((r as any).ownerId).toBeUndefined();
+      expect((r as any).scenarios).toBeUndefined();
+      expect((r as any).priority).toBeUndefined();
+      expect((r as any).statusCode).toBeUndefined();
+    });
+
+    it("24. advances updatedAt while preserving id, endpointId, createdAt, and all existing scenarios", async () => {
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/scenario-preserve" });
+      expect(createRes.status).toBe(201);
+      const testRouteId = createRes.body.route.id;
+
+      // Query database record directly before update
+      const [beforeRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, testRouteId));
+      expect(beforeRoute).toBeDefined();
+
+      const beforeScenarios = await connection.db
+        .select()
+        .from(scenarios)
+        .where(eq(scenarios.routeId, testRouteId));
+      expect(beforeScenarios).toHaveLength(1);
+      expect(beforeScenarios[0]).toMatchObject({
+        routeId: testRouteId,
+        name: "success",
+        isDefault: true,
+        priority: null,
+        statusCode: 200,
+        responseBody: null,
+        responseHeaders: null,
+        delayMs: 0,
+        failureType: null,
+      });
+
+      // Small delay to ensure timestamp advancement is observable
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${testRouteId}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+
+      expect(res.status).toBe(200);
+
+      const [afterRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, testRouteId));
+      expect(afterRoute).toBeDefined();
+
+      const afterScenarios = await connection.db
+        .select()
+        .from(scenarios)
+        .where(eq(scenarios.routeId, testRouteId));
+
+      // Route identity and creation timestamp preserved
+      expect(afterRoute.id).toBe(beforeRoute.id);
+      expect(afterRoute.endpointId).toBe(beforeRoute.endpointId);
+      expect(afterRoute.createdAt.getTime()).toBe(beforeRoute.createdAt.getTime());
+
+      // updatedAt strictly advanced
+      expect(afterRoute.updatedAt.getTime()).toBeGreaterThan(beforeRoute.updatedAt.getTime());
+
+      // Scenarios strictly preserved
+      expect(afterScenarios).toEqual(beforeScenarios);
+    });
+
+    it("25. advances updatedAt on a no-op update and rapid consecutive updates without delay", async () => {
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/noop-test" });
+      expect(createRes.status).toBe(201);
+      const testRouteId = createRes.body.route.id;
+
+      const [beforeRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, testRouteId));
+      expect(beforeRoute).toBeDefined();
+
+      // Submit identical values immediately: method GET, path /api/noop-test, isEnabled true
+      const res1 = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${testRouteId}`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/noop-test", isEnabled: true });
+
+      expect(res1.status).toBe(200);
+      expect(res1.body.route.method).toBe("GET");
+      expect(res1.body.route.path).toBe("/api/noop-test");
+      expect(res1.body.route.isEnabled).toBe(true);
+
+      const [afterRoute1] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, testRouteId));
+      expect(afterRoute1).toBeDefined();
+
+      expect(afterRoute1.updatedAt.getTime()).toBeGreaterThan(beforeRoute.updatedAt.getTime());
+      expect(afterRoute1.createdAt.getTime()).toBe(beforeRoute.createdAt.getTime());
+
+      // Immediate second update to verify strictly advancing updatedAt under rapid consecutive calls
+      const res2 = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${testRouteId}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: true });
+
+      expect(res2.status).toBe(200);
+
+      const [afterRoute2] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, testRouteId));
+      expect(afterRoute2).toBeDefined();
+
+      expect(afterRoute2.updatedAt.getTime()).toBeGreaterThan(afterRoute1.updatedAt.getTime());
+    });
+
+    // 8. Uniqueness and conflict handling
+    it("26. rejects updating method and path to collide with an existing route under the same endpoint with HTTP 409", async () => {
+      // Under endpointA1Id:
+      // routeA1Id: GET /api/users
+      // routeA2Id: POST /api/items
+
+      // Attempt to update routeA1Id to POST /api/items (collides with routeA2Id)
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie)
+        .send({
+          method: "POST",
+          path: "//api//items///", // Normalized to /api/items
+        });
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: "Conflict",
+        message: "Route already exists for this method and path",
+      });
+
+      // Verify routeA1Id was not updated in database
+      const [dbRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA1Id));
+      expect(dbRoute.method).toBe("GET");
+      expect(dbRoute.path).toBe("/api/users");
+    });
+
+    it("27. permits updating to the exact same method and path on the same route without false conflict", async () => {
+      // Updating routeA2Id (POST /api/items) to POST /api/items + isEnabled: false
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA2Id}`)
+        .set("Cookie", userACookie)
+        .send({
+          method: "POST",
+          path: "/api/items",
+          isEnabled: false,
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.route.method).toBe("POST");
+      expect(res.body.route.path).toBe("/api/items");
+      expect(res.body.route.isEnabled).toBe(false);
+    });
+
+    it("28. permits updating to an identical method and path that already exists under a different endpoint or different project", async () => {
+      // routeA2SiblingId under endpointA2Id has GET /api/orders
+      // routeBId under endpointBId has GET /api/users
+      // We update routeA2Id under endpointA1Id to GET /api/orders
+      const res = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA2Id}`)
+        .set("Cookie", userACookie)
+        .send({
+          method: "GET",
+          path: "/api/orders",
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.route.method).toBe("GET");
+      expect(res.body.route.path).toBe("/api/orders");
+
+      const [dbRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA2Id));
+      expect(dbRoute.method).toBe("GET");
+      expect(dbRoute.path).toBe("/api/orders");
+    });
+  },
+);

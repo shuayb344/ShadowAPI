@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Router } from "express";
 
 import type { Auth } from "../auth/auth.js";
@@ -9,6 +9,7 @@ import {
   createRouteSchema,
   routeParamsSchema,
   singleRouteParamsSchema,
+  updateRouteSchema,
 } from "./routes.schema.js";
 
 export const ROUTES_UNIQUE_CONSTRAINT = "routes_endpoint_method_path_unique";
@@ -173,6 +174,107 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
       }
 
       res.status(200).json({ route });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch("/:routeId", async (req, res, next) => {
+    try {
+      const paramsResult = singleRouteParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const bodyResult = updateRouteSchema.safeParse(req.body);
+      if (!bodyResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: bodyResult.error.issues[0]?.message ?? "Validation failed",
+          details: bodyResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId, routeId } = paramsResult.data;
+
+      const endpointOwnerSubquery = db
+        .select({ id: endpoints.id })
+        .from(endpoints)
+        .innerJoin(projects, eq(endpoints.projectId, projects.id))
+        .where(
+          and(
+            eq(endpoints.id, endpointId),
+            eq(endpoints.projectId, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      try {
+        const [updatedRoute] = await db
+          .update(routes)
+          .set({
+            ...(bodyResult.data.method !== undefined
+              ? { method: bodyResult.data.method }
+              : {}),
+            ...(bodyResult.data.path !== undefined
+              ? { path: bodyResult.data.path }
+              : {}),
+            ...(bodyResult.data.isEnabled !== undefined
+              ? { isEnabled: bodyResult.data.isEnabled }
+              : {}),
+            updatedAt: sql`GREATEST(clock_timestamp(), ${routes.updatedAt} + interval '1 millisecond')`,
+          })
+          .where(
+            and(
+              eq(routes.id, routeId),
+              eq(routes.endpointId, endpointId),
+              inArray(routes.endpointId, endpointOwnerSubquery),
+            ),
+          )
+          .returning({
+            id: routes.id,
+            endpointId: routes.endpointId,
+            method: routes.method,
+            path: routes.path,
+            isEnabled: routes.isEnabled,
+            createdAt: routes.createdAt,
+            updatedAt: routes.updatedAt,
+          });
+
+        if (!updatedRoute) {
+          res.status(404).json({
+            error: "Not Found",
+            message: "Project not found",
+          });
+          return;
+        }
+
+        res.status(200).json({ route: updatedRoute });
+      } catch (updateError) {
+        if (isRouteUniqueViolation(updateError)) {
+          res.status(409).json({
+            error: "Conflict",
+            message: "Route already exists for this method and path",
+          });
+          return;
+        }
+        next(updateError);
+      }
     } catch (error) {
       next(error);
     }
