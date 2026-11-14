@@ -145,8 +145,12 @@ configured mock responses over stable URLs.
 > (`GET /api/projects/:projectId/endpoints/:endpointId/routes`) is implemented and verified with 15 PostgreSQL
 > integration tests, validating UUID path parameters, enforcing parent ownership via `INNER JOIN`, masking missing or foreign
 > resources with generic 404s, returning `{ "routes": [] }` for empty collections, and projecting exact 7 fields in
-> `createdAt DESC, id DESC` order without row locks or transactions. Additional route management operations (retrieval,
-> updating, deletion), HTTP method matching, scenarios, and mock serving remain outstanding. Phase 3 is not complete.
+> `createdAt DESC, id DESC` order without row locks or transactions. Route retrieval
+> (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) is implemented and verified with 16 PostgreSQL
+> integration tests, validating UUID path parameters, enforcing complete parent-child resource ownership in a single query
+> across `routes → endpoints → projects`, masking missing or foreign resources with generic 404s, and projecting exact 7 fields
+> in a read-only query without row locks or transactions. Additional route management operations (updating, deletion),
+> HTTP method matching, scenarios, and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
@@ -157,9 +161,10 @@ Tasks:
   `DELETE /api/projects/:projectId/endpoints/:endpointId` [13 integration tests] implemented and tested; route management pending).
 - Implement route path normalization (case-sensitive, trailing/repeated slash normalization, safe
   segment-by-segment decoding, malformed percent-encoding rejection; implemented in `apps/api/src/routes/routes.utils.ts` and verified with 45 unit tests).
-- Implement route management: route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`) [41 integration tests]
-  and route listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes`) [15 integration tests] implemented and verified
-  (56 total route integration tests); route retrieval, updating, and deletion pending.
+- Implement route management: route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`) [41 integration tests],
+  route listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes`) [15 integration tests], and route retrieval
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [16 integration tests] implemented and verified
+  (72 total route integration tests); route updating and deletion pending.
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
   explicit HEAD / GET fallback with no response body, OPTIONS handling).
 - Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional).

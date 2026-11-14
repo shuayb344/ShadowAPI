@@ -171,7 +171,11 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     queries without row locks or transactions, returns HTTP 200 with `{ "routes": [] }` for endpoints with no routes, orders results
     deterministically by `createdAt DESC, id DESC`, and returns route objects with exactly seven fields (`id`, `endpointId`, `method`,
     `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
-- **Pending:** Additional route management operations (retrieval, updating, deletion), scenario management, and public mock serving remain to be implemented.
+  - Route retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) is implemented and verified with 16 PostgreSQL
+    integration tests (bringing the route integration test suite to 72 tests). It enforces session authentication (`requireAuth`),
+    validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`singleRouteParamsSchema`), verifies parent endpoint, project, and route
+    ownership in a single Drizzle query joining `routes → endpoints → projects` (`routes.id = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`), returns the generic HTTP 404 response (`Project not found`) for missing, foreign-owned, or mismatched resources, executes as a read-only operation without row locks or transactions, and returns HTTP 200 with `{ "route": { ... } }` projecting exactly seven fields (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
+- **Pending:** Additional route management operations (updating, deletion), scenario management, and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

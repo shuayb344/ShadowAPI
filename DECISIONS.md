@@ -689,6 +689,14 @@ deployment (Phase 6).
   HTTP 404 for missing, foreign, or mismatched resources. The read-only query executes without row locks or transactions,
   returns HTTP 200 with `{ "routes": [] }` for empty collections, orders results deterministically by `createdAt DESC, id DESC`,
   and projects exactly seven fields: `id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`.
+- **Update (2026-11-14):** Route retrieval is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`)
+  and verified with 16 PostgreSQL integration tests (bringing the route integration test suite to 72 tests). Path parameters
+  `:projectId`, `:endpointId`, and `:routeId` are validated as UUIDs (`singleRouteParamsSchema`). Complete parent-child resource
+  ownership is verified in a single read-only Drizzle query joining `routes → endpoints → projects` scoped by
+  `routes.id = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`,
+  returning generic HTTP 404 (`Project not found`) for missing, foreign, or mismatched resources. The query executes without
+  row locks or transactions, returning HTTP 200 with `{ route: { ... } }` projecting exactly seven fields: `id`, `endpointId`,
+  `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`.
 
 ---
 
@@ -764,6 +772,6 @@ deployment (Phase 6).
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, deletion, route path normalization, route creation, and route listing implemented; additional route management and mock routing pending |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, deletion, route path normalization, route creation, route listing, and route retrieval implemented; additional route management and mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
