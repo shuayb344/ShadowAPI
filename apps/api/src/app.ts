@@ -6,6 +6,7 @@ import type { Database } from "./db/client.js";
 import { createEndpointsRouter } from "./endpoints/endpoints.router.js";
 import { createProjectsRouter } from "./projects/projects.router.js";
 import { createRoutesRouter } from "./routes/routes.router.js";
+import { createScenariosRouter } from "./scenarios/scenarios.router.js";
 
 export interface AppOptions {
   auth: Auth;
@@ -36,6 +37,10 @@ export function createApp(options: AppOptions): Express {
   app.use(express.json({ limit: "1mb" }));
 
   if (options.db) {
+    app.use(
+      "/api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios",
+      createScenariosRouter({ db: options.db, auth: options.auth }),
+    );
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/routes",
       createRoutesRouter({ db: options.db, auth: options.auth }),
