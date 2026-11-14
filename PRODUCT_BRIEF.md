@@ -204,7 +204,18 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     and eliminate wire-amplification of large response bodies. Scenario ordering is deterministic (default scenarios first,
     `priority DESC NULLS LAST`, `createdAt ASC`, `id ASC`), condition ordering is deterministic (`createdAt ASC`, `id ASC`), and execution
     is purely read-only without row locks, transactions, or schema changes.
-- **Pending:** Scenario creation, retrieval, updating, deletion, condition management, and public mock serving remain to be implemented.
+  - Scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) is implemented in the dedicated
+    scenarios module (`apps/api/src/scenarios/`) and verified with 68 PostgreSQL integration tests (bringing the scenarios test suite to 92 tests).
+    It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`scenarioParamsSchema`),
+    strictly validates the request body (`createScenarioSchema`) for non-default conditional scenarios (`isDefault: false`, priority 1–1000,
+    1–20 conditions evaluated with AND logic), and executes within a single atomic database transaction. The transaction locks the parent route
+    using `FOR UPDATE OF routes` while verifying 4-tier ownership across `routes → endpoints → projects` (`projects.ownerId = userId`).
+    Route row locking serializes concurrent scenario additions, prevents race conditions, and strictly enforces the maximum limit of 20 scenarios
+    per route (1 default + up to 19 conditional). Duplicate scenario names on the same route violate `scenarios_route_name_unique` and return
+    HTTP 409 Conflict. If any condition or limit check fails, the transaction rolls back completely with zero rows inserted. Missing or foreign
+    parent resources return the generic HTTP 404 response (`Project not found`), leaking no existence information. Successful creation returns
+    HTTP 201 Created with `{ "scenario": { ... } }`, explicitly projecting 12 scenario fields and an array of 7-field condition objects.
+- **Pending:** Scenario retrieval, updating, deletion, condition editing, and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
@@ -263,8 +274,20 @@ A scenario can configure:
 - **Status codes:** Valid HTTP status codes from 200 through 599. Reject informational codes from
   100 through 199. Reject invalid or unassigned codes. Bodyless status codes (204, 205, 304) and
   HEAD responses must have a null body.
-- **Response headers:** Validate header names and values; prevent header injection; reject unsafe
-  headers. Concrete header count and aggregate size limits remain to be finalized **[NEEDS VALIDATION]**.
+- **Response headers:** Maximum 50 response headers. Header names are limited to 256 bytes and must conform to
+  RFC 7230 token syntax (`^[a-zA-Z0-9!#$%&'*+\-.^_`|~]+$`). Duplicate header names (compared case-insensitively)
+  are rejected. Header values are limited to 8 KiB (8,192 bytes) each and must match the Node.js HTTP response
+  character set (`^[\t\x20-\x7E\x80-\xFF]*$`). Aggregate size of all header names and values combined is limited
+  to 256 KiB (262,144 bytes).
+- **JSON parser limits and transport envelope:**
+  - Standard management API endpoints enforce a 1 MiB JSON parser limit.
+  - Scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) uses a dedicated
+    route-scoped Express JSON parser with an **8 MiB (8,388,608 bytes)** limit.
+  - *Transport limit clarification:* The 8 MiB limit is a transport-level envelope designed to accommodate worst-case JSON
+    control-character escaping (e.g. byte values in headers expanding up to 6 characters, such as `\u0001`), along with scenario
+    metadata and serialized condition values. It is a transport limit, not a guarantee that every logically valid configuration
+    will fit within 8 MiB (excessive JSON whitespace or formatting padding in the raw request can still exceed 8 MiB and be rejected
+    at the transport boundary).
 
 Users must not be able to execute arbitrary JavaScript as part of response generation.
 
@@ -300,6 +323,15 @@ Users must not be able to execute arbitrary JavaScript as part of response gener
 - Supported operators: `equals`, `not_equals`, `exists`, `not_exists`.
 - No OR groups or nested condition groups in the initial release (alternative logic is represented
   using separate scenarios with different priorities).
+- **Condition value resource limits:**
+  - Individual serialized condition value: maximum **64 KiB (65,536 bytes)** of serialized JSON UTF-8 bytes.
+  - Aggregate serialized condition values: maximum **256 KiB (262,144 bytes)** across all conditions in a scenario.
+  - Maximum condition nesting depth: **32**.
+  - Maximum JSON nodes per condition value: **4,096**.
+  - Depth, node count, and JSON-compatible types are verified recursively and stack-safely using bounded inspection
+    before any serialization is attempted. Non-finite numbers (`NaN`, `Infinity`), non-JSON-compatible types (functions,
+    symbols, undefined, circular structures), and prototype pollution properties are strictly rejected. Each condition
+    value is inspected and serialized exactly once during validation.
 
 #### Comparison semantics
 - Equality is strict and type-aware (number `25` does not equal string `"25"`).

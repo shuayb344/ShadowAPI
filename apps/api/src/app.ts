@@ -33,14 +33,24 @@ export function createApp(options: AppOptions): Express {
     res.status(200).json({ status: "ok", service: "shadowapi-api" });
   });
 
-  // Body parsing for JSON management APIs mounted after Better Auth
-  app.use(express.json({ limit: "1mb" }));
-
+  // Scenario endpoints support up to 1 MiB decoded UTF-8 response bodies.
+  // In the worst case where a 1 MiB response body consists of escaped control
+  // characters (e.g. \u0001 requiring 6 ASCII bytes per character in JSON), the
+  // raw JSON string requires ~6.0 MiB, plus scenario metadata, headers, and conditions.
+  // Configured with an 8 MiB limit to accommodate this bound with headroom, mounted
+  // ahead of the general 1 MiB parser so unrelated management endpoints remain restricted to 1 MiB.
   if (options.db) {
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios",
+      express.json({ limit: "8mb" }),
       createScenariosRouter({ db: options.db, auth: options.auth }),
     );
+  }
+
+  // Default body parsing for general JSON management APIs (1 MiB limit)
+  app.use(express.json({ limit: "1mb" }));
+
+  if (options.db) {
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/routes",
       createRoutesRouter({ db: options.db, auth: options.auth }),
@@ -70,6 +80,19 @@ export function createApp(options: AppOptions): Express {
       res.status(400).json({
         error: "Bad Request",
         message: "Invalid JSON payload",
+      });
+      return;
+    }
+
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "type" in err &&
+      (err as { type?: unknown }).type === "entity.too.large"
+    ) {
+      res.status(413).json({
+        error: "Payload Too Large",
+        message: "Request payload exceeds size limit",
       });
       return;
     }

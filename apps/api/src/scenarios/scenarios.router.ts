@@ -11,7 +11,41 @@ import {
   scenarioConditions,
   scenarios,
 } from "../db/schema.js";
-import { scenarioParamsSchema } from "./scenarios.schema.js";
+import {
+  createScenarioSchema,
+  scenarioParamsSchema,
+} from "./scenarios.schema.js";
+
+export const SCENARIO_NAME_UNIQUE_CONSTRAINT = "scenarios_route_name_unique";
+export const PG_UNIQUE_VIOLATION_CODE = "23505";
+
+interface DatabaseConstraintError {
+  code?: string;
+  constraint?: string;
+  cause?: {
+    code?: string;
+    constraint?: string;
+  };
+}
+
+/**
+ * Checks whether an error is a PostgreSQL 23505 unique constraint violation
+ * specifically on scenarios_route_name_unique.
+ */
+export function isScenarioNameUniqueViolation(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const err = error as DatabaseConstraintError;
+  const code = err.cause?.code ?? err.code;
+  const constraint = err.cause?.constraint ?? err.constraint;
+
+  return (
+    code === PG_UNIQUE_VIOLATION_CODE &&
+    constraint === SCENARIO_NAME_UNIQUE_CONSTRAINT
+  );
+}
 
 export interface ScenariosRouterOptions {
   db: Database;
@@ -144,6 +178,171 @@ export function createScenariosRouter({
       res.status(200).json({ scenarios: responseScenarios });
     } catch (error) {
       next(error);
+    }
+  });
+
+  router.post("/", async (req, res, next) => {
+    try {
+      const paramsResult = scenarioParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const bodyResult = createScenarioSchema.safeParse(req.body);
+      if (!bodyResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: bodyResult.error.issues[0]?.message ?? "Validation failed",
+          details: bodyResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId, routeId } = paramsResult.data;
+
+      try {
+        const result = await db.transaction(async (tx) => {
+          // Step 1: Lock route and verify ownership
+          const [parentRoute] = await tx
+            .select({ id: routes.id })
+            .from(routes)
+            .innerJoin(endpoints, eq(routes.endpointId, endpoints.id))
+            .innerJoin(projects, eq(endpoints.projectId, projects.id))
+            .where(
+              and(
+                eq(routes.id, routeId),
+                eq(routes.endpointId, endpointId),
+                eq(endpoints.projectId, projectId),
+                eq(projects.ownerId, userId),
+              ),
+            )
+            .for("update", { of: routes });
+
+          if (!parentRoute) {
+            return { kind: "not_found" as const };
+          }
+
+          // Step 2: Enforce the scenario limit (max 20 scenarios per route)
+          const [countResult] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(scenarios)
+            .where(eq(scenarios.routeId, routeId));
+
+          const scenarioCount = countResult?.count ?? 0;
+          if (scenarioCount >= 20) {
+            return { kind: "limit_exceeded" as const };
+          }
+
+          // Step 3: Insert the scenario (always non-default)
+          const [createdScenario] = await tx
+            .insert(scenarios)
+            .values({
+              routeId,
+              name: bodyResult.data.name,
+              isDefault: false,
+              priority: bodyResult.data.priority,
+              statusCode: bodyResult.data.statusCode,
+              responseBody: bodyResult.data.responseBody,
+              responseHeaders: bodyResult.data.responseHeaders,
+              delayMs: bodyResult.data.delayMs,
+              failureType: bodyResult.data.failureType,
+            })
+            .returning({
+              id: scenarios.id,
+              routeId: scenarios.routeId,
+              name: scenarios.name,
+              isDefault: scenarios.isDefault,
+              priority: scenarios.priority,
+              statusCode: scenarios.statusCode,
+              responseBody: scenarios.responseBody,
+              responseHeaders: scenarios.responseHeaders,
+              delayMs: scenarios.delayMs,
+              failureType: scenarios.failureType,
+              createdAt: scenarios.createdAt,
+              updatedAt: scenarios.updatedAt,
+            });
+
+          // Step 4: Batch insert conditions
+          const conditionRowsToInsert = bodyResult.data.conditions.map(
+            (cond) => ({
+              scenarioId: createdScenario.id,
+              source: cond.source,
+              property: cond.property,
+              operator: cond.operator,
+              value:
+                cond.operator === "exists" || cond.operator === "not_exists"
+                  ? null
+                  : cond.value === null
+                    ? sql`'null'::jsonb`
+                    : cond.value,
+            }),
+          );
+
+          const createdConditions = await tx
+            .insert(scenarioConditions)
+            .values(conditionRowsToInsert)
+            .returning({
+              id: scenarioConditions.id,
+              scenarioId: scenarioConditions.scenarioId,
+              source: scenarioConditions.source,
+              property: scenarioConditions.property,
+              operator: scenarioConditions.operator,
+              value: scenarioConditions.value,
+              createdAt: scenarioConditions.createdAt,
+            });
+
+          return {
+            kind: "created" as const,
+            scenario: {
+              ...createdScenario,
+              conditions: createdConditions,
+            },
+          };
+        });
+
+        if (result.kind === "not_found") {
+          res.status(404).json({
+            error: "Not Found",
+            message: "Project not found",
+          });
+          return;
+        }
+
+        if (result.kind === "limit_exceeded") {
+          res.status(409).json({
+            error: "Conflict",
+            message: "Route has reached the maximum of 20 scenarios",
+          });
+          return;
+        }
+
+        res.status(201).json({ scenario: result.scenario });
+      } catch (txError) {
+        if (isScenarioNameUniqueViolation(txError)) {
+          res.status(409).json({
+            error: "Conflict",
+            message: "Scenario name already exists on this route",
+          });
+          return;
+        }
+        next(txError);
+      }
+    } catch (outerError) {
+      next(outerError);
     }
   });
 

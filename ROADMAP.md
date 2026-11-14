@@ -160,10 +160,14 @@ configured mock responses over stable URLs.
 > DELETE statement, returning HTTP 204 with an empty body on success, cascading to scenarios and scenario conditions (`ON DELETE CASCADE`),
 > preserving request-history records by nullifying route and scenario references (`ON DELETE SET NULL`), and leaving sibling resources
 > unaffected. Route management (creation, listing, retrieval, updating, deletion) is complete (118 total route integration tests).
-> Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) is implemented in a dedicated module
-> (`apps/api/src/scenarios/`) and verified with 24 PostgreSQL integration tests, validating UUID path parameters, verifying full 4-tier ownership,
-> returning `{ "scenarios": [...] }` with deterministic scenario and condition ordering, and using a 3-query batch strategy. Scenario creation,
-> retrieval, updating, deletion, condition management, HTTP method matching, and mock serving remain outstanding. Phase 3 is not complete.
+> Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests] and
+> scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests, 92 scenario tests total]
+> are implemented in a dedicated module (`apps/api/src/scenarios/`) and verified against PostgreSQL. Scenario creation enforces UUID path parameters,
+> 4-tier resource ownership, atomic scenario and condition insertion, route-level `FOR UPDATE OF routes` locking to protect the 20-scenario limit
+> against concurrent creation, unique scenario name enforcement per route (HTTP 409 Conflict), and comprehensive resource limits (64 KiB individual
+> condition value, 256 KiB aggregate condition values, max depth 32, max 4,096 nodes, 50 headers, 256 B header name, 8 KiB header value,
+> 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit). Scenario retrieval, updating,
+> deletion, condition editing, HTTP method matching, and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
@@ -183,8 +187,9 @@ Tasks:
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
   explicit HEAD / GET fallback with no response body, OPTIONS handling).
 - Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional). Scenario listing
-  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) is implemented and verified with 24 PostgreSQL integration tests;
-  scenario creation, retrieval, updating, deletion, and condition management remain pending.
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests] and scenario creation
+  (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests, 92 scenario tests total]
+  are implemented and verified; scenario retrieval, updating, deletion, and condition editing remain pending.
 - Implement scenario evaluation engine: AND condition matching, priority numbers (1–1000), default fallback,
   condition sources (query, body, headers, decoded path params), and operators (`equals`, `not_equals`, `exists`, `not_exists`).
 - Implement response configuration and limits (1 MiB incoming request stream limit [413], 1 MiB configured
@@ -200,11 +205,11 @@ Tasks:
 - [x] New routes receive a valid default scenario atomically (implemented in `POST /api/projects/:projectId/endpoints/:endpointId/routes` and verified with 41 PostgreSQL integration tests).
 - [ ] Scenario selection evaluates conditions with AND logic and selects highest-priority match,
       falling back to default scenario (tests observed).
-- [ ] Scenario limit per route (20 max: 1 default + 19 conditional) and condition limit (20 max) are enforced and tested.
+- [x] Scenario limit per route (20 max: 1 default + 19 conditional) and condition limit (20 max) are enforced and tested (verified in scenario creation with PostgreSQL row locking and boundary integration tests).
 - [ ] Request body limit (1 MiB streaming cap) and response body limit (1 MiB) are enforced and tested.
 - [ ] Artificial delay (0–30,000 ms) is applied as configured.
 - [ ] Disabled endpoints do not serve configured responses.
-- [ ] Invalid JSON and unsafe headers are rejected (tests observed).
+- [x] Invalid JSON and unsafe headers are rejected (tests observed: RFC 7230 header name tokens, Node.js HTTP character set, 50-header count cap, 256 B name / 8 KiB value / 256 KiB aggregate limits, and 64 KiB / 256 KiB condition value limits).
 
 ## Phase 4 — Request history, failure simulation, and quotas
 

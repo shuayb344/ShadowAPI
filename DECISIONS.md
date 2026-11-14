@@ -295,14 +295,36 @@ deployment (Phase 6).
   - Maximum configured JSON response body: **1 MiB (1,048,576 bytes)** of serialized JSON UTF-8 bytes.
   - Maximum artificial delay: **30,000 ms** (minimum 0 ms).
   - Maximum **20 conditions per scenario**.
+  - **Condition value limits:**
+    - Individual serialized condition value: maximum **64 KiB (65,536 bytes)** of serialized JSON UTF-8 bytes.
+    - Aggregate serialized condition values: maximum **256 KiB (262,144 bytes)** across all conditions in a scenario.
+    - Maximum condition nesting depth: **32**.
+    - Maximum JSON nodes per condition value: **4,096**.
+    - Bounded recursive, stack-safe inspection runs before any serialization is attempted, strictly rejecting non-finite numbers (`NaN`, `Infinity`), non-JSON-compatible types (functions, symbols, undefined, circular structures), and prototype pollution properties. Each condition value is inspected and serialized exactly once during validation.
+  - **Response header limits:**
+    - Maximum **50 response headers**.
+    - Header name: maximum **256 bytes**, conforming to RFC 7230 token syntax (`^[a-zA-Z0-9!#$%&'*+\-.^_`|~]+$`). Duplicate header names (compared case-insensitively) are rejected.
+    - Header value: maximum **8 KiB (8,192 bytes)**, matching the Node.js HTTP response character set (`^[\t\x20-\x7E\x80-\xFF]*$`).
+    - Aggregate response headers: maximum **256 KiB (262,144 bytes)** for all header names and values combined.
+  - **JSON parser limits and transport envelope:**
+    - Standard management API endpoints enforce a **1 MiB (1,048,576 bytes)** JSON parser limit.
+    - Scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) uses a dedicated route-scoped Express JSON parser with an **8 MiB (8,388,608 bytes)** limit.
+    - *Transport limit clarification:* The 8 MiB parser limit is a transport-level envelope designed to accommodate worst-case JSON control-character escaping (e.g. byte values in headers expanding up to 6 characters, such as `\u0001`), along with scenario metadata and condition values. It is a transport limit, not a guarantee that every logically valid configuration fits within it (arbitrary JSON whitespace or padding in the raw request can still exceed 8 MiB and be rejected at the transport boundary).
   - Endpoint name: **3–50 characters**, validated by the backend.
+  - Scenario name: **1–100 characters** (trimmed string), unique per route.
   - Request-history retention: **7 days** (approved in ADR-016).
   - History page size: **50 by default, 100 maximum** [PROPOSED].
 - **Reasoning / trade-offs:** 1 MiB accommodates modern REST API payloads while protecting server
   memory. Bounded 30,000 ms delay accommodates testing slow network conditions and client timeouts.
+  Condition and header resource limits protect memory and CPU against unbounded recursive allocations,
+  deep call stacks, and quadratic JSON stringification. The 8 MiB transport parser envelope ensures
+  requests with escaped control characters can be transported safely without artificial payload truncation.
 - **Consequences:** All limits are enforced server-side; frontend validation is insufficient.
-  Concrete header count and aggregate size limits remain to be finalized [NEEDS VALIDATION].
+  Concrete header count, header size, and condition value limits are accepted and verified.
   The 30-second delay must be validated against hosting provider timeouts (e.g. Render).
+- **Implementation status (Scenario creation resource limits):** Implemented in Express schema validation
+  (`apps/api/src/scenarios/scenarios.schema.ts`) and router configuration (`apps/api/src/scenarios/scenarios.router.ts`),
+  and verified with 68 PostgreSQL integration tests (`apps/api/src/scenarios/scenarios.integration.test.ts`).
 
 ## ADR-014 — Initial hard-deletion semantics
 
@@ -405,7 +427,7 @@ deployment (Phase 6).
   the application owns the `public` schema. Seven-day request-history retention is approved in ADR-016.
   Path normalization and method handling are accepted in ADR-019. Scenario evaluation rules and 20-scenario
   limit per route are accepted in ADR-018. Scenario-name character validation rules and exact header limits
-  remain open for validation. PostgreSQL/Drizzle connection details retain the status in ADR-003.
+  are accepted and implemented in ADR-013 and ADR-018. PostgreSQL/Drizzle connection details retain the status in ADR-003.
 - **Update (2026-11-12 / 2026-11-13):** Endpoint creation (`POST /api/projects/:projectId/endpoints`),
   endpoint listing (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval
   (`GET /api/projects/:projectId/endpoints/:endpointId`), and endpoint updating
@@ -651,6 +673,21 @@ deployment (Phase 6).
   fields and a `conditions` array of 7-field condition objects. Ordering is deterministic: scenarios are ordered by `isDefault DESC`,
   `priority DESC NULLS LAST`, `createdAt ASC`, and `id ASC`; conditions are ordered by `createdAt ASC` and `id ASC`. The query executes
   read-only without row locks or transactions.
+- **Update (2026-11-14):** Scenario creation is implemented (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`)
+  in the dedicated module (`apps/api/src/scenarios/`) and verified with 68 PostgreSQL integration tests (bringing the scenarios test suite to 92 tests).
+  Path parameters `:projectId`, `:endpointId`, and `:routeId` are validated as UUIDs (`scenarioParamsSchema`).
+  Complete parent-child resource ownership is verified across `routes → endpoints → projects` scoped by
+  `routes.id = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`,
+  returning generic HTTP 404 (`Project not found`) for missing, foreign, or mismatched resources.
+  The creation executes within a single database transaction acquiring a row-level lock on the parent route (`FOR UPDATE OF routes`),
+  which serializes concurrent scenario additions, eliminates race conditions, and strictly enforces the maximum limit of 20 scenarios per route
+  (1 default + up to 19 conditional). The scenario and its accompanying conditions (1–20 conditions, evaluated with AND logic) are inserted
+  atomically within the same transaction; any validation or constraint error rolls back the transaction completely with zero orphan rows.
+  Scenario names must be unique within a route; duplicate names violate `scenarios_route_name_unique` and return HTTP 409 Conflict.
+  The endpoint strictly enforces all approved resource limits (64 KiB individual condition value, 256 KiB aggregate condition values,
+  max depth 32, max 4,096 nodes, 50 headers, 256 B header name, 8 KiB header value, 256 KiB aggregate headers, 1 MiB response body,
+  and an 8 MiB route-scoped raw request JSON transport limit). Successful creation returns HTTP 201 Created with `{ "scenario": { ... } }`,
+  projecting 12 scenario fields and an array of 7-field condition objects.
 
 ---
 
@@ -809,12 +846,12 @@ deployment (Phase 6).
 | 010 | No arbitrary JS responses | Accepted |
 | 011 | TypeScript across the stack | Proposed |
 | 012 | npm-workspace monorepo layout | Proposed |
-| 013 | Resource limits and quotas | Accepted for revised limits (1 MiB payload, 30s delay, 20 scenarios per route, 7-day retention) |
+| 013 | Resource limits and quotas | Accepted for revised limits (1 MiB payloads, 8 MiB transport parser, 30s delay, 20 scenarios per route, 20 conditions, condition and header size limits, 7-day retention) |
 | 014 | Initial hard-deletion semantics | Accepted (cascading deletes across endpoints, routes, scenarios, API keys, history, and usage) |
 | 015 | Approved initial data-model decisions | Accepted (hierarchy: projects → endpoints → routes → scenarios → scenario_conditions; updated by ADR-018–021) |
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
-| 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario listing implemented and verified; scenario creation/updating/deletion pending) |
+| 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario listing and creation implemented and verified; scenario retrieval/updating/deletion pending) |
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD (creation, listing, retrieval, updating, deletion), route path normalization, and route CRUD (creation, listing, retrieval, updating, deletion) implemented; mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
