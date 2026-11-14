@@ -12,7 +12,9 @@ import { getTestDatabaseUrl } from "../db/config.js";
 import {
   endpoints,
   projects,
+  requestHistory,
   routes,
+  scenarioConditions,
   scenarios,
   user,
 } from "../db/schema.js";
@@ -2739,6 +2741,742 @@ describeWithDatabase(
         .where(eq(routes.id, routeA2Id));
       expect(dbRoute.method).toBe("GET");
       expect(dbRoute.path).toBe("/api/orders");
+    });
+  },
+);
+
+describeWithDatabase(
+  "Route Deletion Endpoint (DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId)",
+  () => {
+    let connection: DatabaseConnection;
+    let auth: ReturnType<typeof createAuth>;
+    let app: ReturnType<typeof createApp>;
+
+    // Primary test user
+    let userAId: string;
+    let userACookie: string;
+    let projectA1Id: string;
+    let projectA2Id: string;
+    let endpointA1Id: string;
+    let endpointA2Id: string;
+    let endpointA3Id: string;
+    let routeA1Id: string;
+    let routeA1SiblingId: string;
+    let routeA2Id: string;
+    let routeA3Id: string;
+
+    // Secondary test user for ownership isolation testing
+    let userBId: string;
+    let userBCookie: string;
+    let projectBId: string;
+    let endpointBId: string;
+    let routeBId: string;
+
+    beforeAll(async () => {
+      const url = getTestDatabaseUrl();
+      connection = createDatabaseConnection(url);
+
+      auth = createAuth(connection.db, {
+        baseUrl: "http://localhost:3000",
+        secret: "test-auth-secret-for-routes-delete-tests",
+        google: null,
+      });
+
+      app = createApp({ auth, db: connection.db });
+
+      // Register User A
+      const userAEmail = `route-del-a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userARes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User A",
+        });
+      expect(userARes.status).toBe(200);
+      userACookie = extractCookies(userARes);
+      userAId = userARes.body.user.id;
+
+      // Project A1 under User A
+      const projA1Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Alpha 1" });
+      expect(projA1Res.status).toBe(201);
+      projectA1Id = projA1Res.body.id;
+
+      // Project A2 under User A
+      const projA2Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Alpha 2" });
+      expect(projA2Res.status).toBe(201);
+      projectA2Id = projA2Res.body.id;
+
+      // Endpoint A1 under Project A1
+      const epA1Res = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha 1" });
+      expect(epA1Res.status).toBe(201);
+      endpointA1Id = epA1Res.body.id;
+
+      // Endpoint A2 under Project A1 (sibling endpoint)
+      const epA2Res = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha 2" });
+      expect(epA2Res.status).toBe(201);
+      endpointA2Id = epA2Res.body.id;
+
+      // Endpoint A3 under Project A2 (cross-project endpoint)
+      const epA3Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha 3" });
+      expect(epA3Res.status).toBe(201);
+      endpointA3Id = epA3Res.body.id;
+
+      // Route A1 under Endpoint A1
+      const rA1Res = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/users" });
+      expect(rA1Res.status).toBe(201);
+      routeA1Id = rA1Res.body.route.id;
+
+      // Sibling Route under Endpoint A1
+      const rA1SibRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "POST", path: "/api/users" });
+      expect(rA1SibRes.status).toBe(201);
+      routeA1SiblingId = rA1SibRes.body.route.id;
+
+      // Route A2 under Endpoint A2 (sibling endpoint)
+      const rA2Res = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA2Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/orders" });
+      expect(rA2Res.status).toBe(201);
+      routeA2Id = rA2Res.body.route.id;
+
+      // Route A3 under Endpoint A3 (cross-project endpoint)
+      const rA3Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints/${endpointA3Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/items" });
+      expect(rA3Res.status).toBe(201);
+      routeA3Id = rA3Res.body.route.id;
+
+      // Register User B
+      const userBEmail = `route-del-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userBRes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User B",
+        });
+      expect(userBRes.status).toBe(200);
+      userBCookie = extractCookies(userBRes);
+      userBId = userBRes.body.user.id;
+
+      // Project B under User B
+      const projBRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Project Beta" });
+      expect(projBRes.status).toBe(201);
+      projectBId = projBRes.body.id;
+
+      // Endpoint B under Project B
+      const epBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints`)
+        .set("Cookie", userBCookie)
+        .send({ name: "Endpoint Beta" });
+      expect(epBRes.status).toBe(201);
+      endpointBId = epBRes.body.id;
+
+      // Route B under Endpoint B
+      const rBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes`)
+        .set("Cookie", userBCookie)
+        .send({ method: "GET", path: "/api/data" });
+      expect(rBRes.status).toBe(201);
+      routeBId = rBRes.body.route.id;
+    });
+
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+        await connection.close();
+      }
+    });
+
+    // 1. Missing session -> 401
+    it("1. rejects unauthenticated request with HTTP 401", async () => {
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    // 2. Invalid session token -> 401
+    it("2. rejects request with invalid session token with HTTP 401", async () => {
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", "better-auth.session_token=invalid-cookie-token");
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    // 3. Invalid project UUID -> 400
+    it("3. rejects invalid project UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .delete(`/api/projects/not-a-valid-uuid/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid project ID format");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+
+    // 4. Invalid endpoint UUID -> 400
+    it("4. rejects invalid endpoint UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/not-a-valid-uuid/routes/${routeA1Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid endpoint ID format");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+
+    // 5. Invalid route UUID -> 400
+    it("5. rejects invalid route UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/not-a-valid-uuid`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Invalid route ID format");
+      expect(res.body.details).toEqual(expect.any(Array));
+    });
+
+    // 6. Missing project -> generic 404
+    it("6. returns generic HTTP 404 when project does not exist and preserves route in PostgreSQL", async () => {
+      const nonexistentProjectId = crypto.randomUUID();
+      const res = await request(app)
+        .delete(`/api/projects/${nonexistentProjectId}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      const [r] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA1Id));
+      expect(r).toBeDefined();
+    });
+
+    // 7. Foreign-owned project -> generic 404
+    it("7. returns generic HTTP 404 when project belongs to another user (foreign-owned project)", async () => {
+      // User A attempts to delete User B's route under Project B
+      const resA = await request(app)
+        .delete(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes/${routeBId}`)
+        .set("Cookie", userACookie);
+
+      expect(resA.status).toBe(404);
+      expect(resA.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // User B attempts to delete User A's route under Project A1
+      const resB = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA1Id}`)
+        .set("Cookie", userBCookie);
+
+      expect(resB.status).toBe(404);
+      expect(resB.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Both routes preserved
+      const [rA] = await connection.db.select().from(routes).where(eq(routes.id, routeA1Id));
+      expect(rA).toBeDefined();
+      const [rB] = await connection.db.select().from(routes).where(eq(routes.id, routeBId));
+      expect(rB).toBeDefined();
+    });
+
+    // 8. Missing endpoint -> generic 404
+    it("8. returns generic HTTP 404 when endpoint does not exist and preserves route in PostgreSQL", async () => {
+      const nonexistentEndpointId = crypto.randomUUID();
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${nonexistentEndpointId}/routes/${routeA1Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      const [r] = await connection.db.select().from(routes).where(eq(routes.id, routeA1Id));
+      expect(r).toBeDefined();
+    });
+
+    // 9. Endpoint belonging to another project -> generic 404
+    it("9. returns generic HTTP 404 when endpoint belongs to another project of the same user", async () => {
+      // endpointA3Id belongs to projectA2Id; attempting delete under projectA1Id must fail
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA3Id}/routes/${routeA3Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      const [r] = await connection.db.select().from(routes).where(eq(routes.id, routeA3Id));
+      expect(r).toBeDefined();
+    });
+
+    // 10. Missing route -> generic 404
+    it("10. returns generic HTTP 404 when route does not exist", async () => {
+      const nonexistentRouteId = crypto.randomUUID();
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${nonexistentRouteId}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    // 11. Route belonging to a sibling endpoint -> generic 404
+    it("11. returns generic HTTP 404 when route belongs to a sibling endpoint under the same project", async () => {
+      // routeA2Id belongs to endpointA2Id; attempting delete under endpointA1Id must fail
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA2Id}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      const [r] = await connection.db.select().from(routes).where(eq(routes.id, routeA2Id));
+      expect(r).toBeDefined();
+    });
+
+    // 12. Route belonging to another project or user -> generic 404
+    it("12. returns generic HTTP 404 when route belongs to another project or another user", async () => {
+      // routeA3Id belongs to projectA2Id; attempting delete under projectA1Id/endpointA1Id must fail
+      const resCrossProj = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeA3Id}`)
+        .set("Cookie", userACookie);
+
+      expect(resCrossProj.status).toBe(404);
+      expect(resCrossProj.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // routeBId belongs to User B; attempting delete under User A's project/endpoint must fail
+      const resCrossUser = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${routeBId}`)
+        .set("Cookie", userACookie);
+
+      expect(resCrossUser.status).toBe(404);
+      expect(resCrossUser.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      const [rA3] = await connection.db.select().from(routes).where(eq(routes.id, routeA3Id));
+      expect(rA3).toBeDefined();
+      const [rB] = await connection.db.select().from(routes).where(eq(routes.id, routeBId));
+      expect(rB).toBeDefined();
+    });
+
+    // 13. Successful deletion -> 204 and empty body
+    it("13. allows owner to delete route, returning HTTP 204 with empty body, and removes route from PostgreSQL", async () => {
+      // Create dedicated route for deletion
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "DELETE", path: "/api/route-for-deletion" });
+      expect(createRes.status).toBe(201);
+      const targetRouteId = createRes.body.route.id;
+
+      const res = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(204);
+      expect(res.body).toEqual({});
+      expect(res.text).toBe("");
+
+      // Verify row removed from PostgreSQL
+      const rows = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, targetRouteId));
+      expect(rows).toHaveLength(0);
+    });
+
+    // 14. Repeated deletion -> 404
+    it("14. returns HTTP 404 on repeated deletion of the same route", async () => {
+      // Create dedicated route
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/route-repeated-del" });
+      expect(createRes.status).toBe(201);
+      const targetRouteId = createRes.body.route.id;
+
+      // First delete -> 204
+      const firstDelRes = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie);
+      expect(firstDelRes.status).toBe(204);
+
+      // Repeated delete -> 404
+      const secondDelRes = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie);
+      expect(secondDelRes.status).toBe(404);
+      expect(secondDelRes.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    // 15. Deleted route is no longer retrievable or updatable
+    it("15. verifies deleted route is no longer retrievable via GET or updatable via PATCH", async () => {
+      // Create dedicated route
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "POST", path: "/api/route-no-longer-retrievable" });
+      expect(createRes.status).toBe(201);
+      const targetRouteId = createRes.body.route.id;
+
+      // Delete route
+      const delRes = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie);
+      expect(delRes.status).toBe(204);
+
+      // Retrieval via GET /:routeId -> 404
+      const getRes = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie);
+      expect(getRes.status).toBe(404);
+      expect(getRes.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Updating via PATCH /:routeId -> 404
+      const patchRes = await request(app)
+        .patch(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie)
+        .send({ isEnabled: false });
+      expect(patchRes.status).toBe(404);
+      expect(patchRes.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+
+      // Excluded from route collection listing GET /
+      const listRes = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie);
+      expect(listRes.status).toBe(200);
+      const foundInList = listRes.body.routes.some((r: any) => r.id === targetRouteId);
+      expect(foundInList).toBe(false);
+    });
+
+    // 16. Scenarios and scenario conditions are cascade-deleted
+    it("16. cascades deletion across scenarios and scenario conditions in PostgreSQL", async () => {
+      // Create dedicated route
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/route-cascade-test" });
+      expect(createRes.status).toBe(201);
+      const targetRouteId = createRes.body.route.id;
+
+      // Default scenario was automatically created
+      const defaultScenarios = await connection.db
+        .select()
+        .from(scenarios)
+        .where(eq(scenarios.routeId, targetRouteId));
+      expect(defaultScenarios).toHaveLength(1);
+      const defaultScenarioId = defaultScenarios[0].id;
+
+      // Insert an additional conditional scenario
+      const [customScenario] = await connection.db
+        .insert(scenarios)
+        .values({
+          routeId: targetRouteId,
+          name: "custom-outcome",
+          isDefault: false,
+          priority: 10,
+          statusCode: 201,
+        })
+        .returning();
+      expect(customScenario).toBeDefined();
+
+      // Insert scenario conditions for both scenarios
+      const [cond1] = await connection.db
+        .insert(scenarioConditions)
+        .values({
+          scenarioId: defaultScenarioId,
+          source: "query",
+          property: "mode",
+          operator: "equals",
+          value: "test",
+        })
+        .returning();
+      expect(cond1).toBeDefined();
+
+      const [cond2] = await connection.db
+        .insert(scenarioConditions)
+        .values({
+          scenarioId: customScenario.id,
+          source: "header",
+          property: "x-version",
+          operator: "equals",
+          value: "v2",
+        })
+        .returning();
+      expect(cond2).toBeDefined();
+
+      // Delete the route
+      const delRes = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie);
+      expect(delRes.status).toBe(204);
+
+      // Verify route is deleted
+      const dbRoutes = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, targetRouteId));
+      expect(dbRoutes).toHaveLength(0);
+
+      // Verify both scenarios were cascaded
+      const dbScenarios = await connection.db
+        .select()
+        .from(scenarios)
+        .where(eq(scenarios.routeId, targetRouteId));
+      expect(dbScenarios).toHaveLength(0);
+
+      // Verify both conditions were cascaded
+      const dbCond1 = await connection.db
+        .select()
+        .from(scenarioConditions)
+        .where(eq(scenarioConditions.id, cond1.id));
+      expect(dbCond1).toHaveLength(0);
+
+      const dbCond2 = await connection.db
+        .select()
+        .from(scenarioConditions)
+        .where(eq(scenarioConditions.id, cond2.id));
+      expect(dbCond2).toHaveLength(0);
+    });
+
+    // 17. Request-history records survive with route_id and scenario_id set to NULL
+    it("17. preserves request_history records while setting route_id and scenario_id to NULL", async () => {
+      // Create dedicated route
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/route-history-test" });
+      expect(createRes.status).toBe(201);
+      const targetRouteId = createRes.body.route.id;
+
+      // Get default scenario
+      const [defaultScenario] = await connection.db
+        .select()
+        .from(scenarios)
+        .where(eq(scenarios.routeId, targetRouteId));
+      expect(defaultScenario).toBeDefined();
+
+      // Insert request history record pointing to this route and scenario
+      const [histRecord] = await connection.db
+        .insert(requestHistory)
+        .values({
+          projectId: projectA1Id,
+          endpointId: endpointA1Id,
+          routeId: targetRouteId,
+          scenarioId: defaultScenario.id,
+          scenarioName: "success",
+          httpMethod: "GET",
+          path: "/api/route-history-test",
+          statusCode: 200,
+          durationMs: 42,
+          delayMs: 0,
+          matched: true,
+        })
+        .returning();
+      expect(histRecord).toBeDefined();
+
+      // 1. Read and retain the complete inserted request_history record before deletion
+      const [beforeHist] = await connection.db
+        .select()
+        .from(requestHistory)
+        .where(eq(requestHistory.id, histRecord.id));
+      expect(beforeHist).toBeDefined();
+      expect(beforeHist.routeId).toBe(targetRouteId);
+      expect(beforeHist.scenarioId).toBe(defaultScenario.id);
+
+      // 2. Delete the route
+      const delRes = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie);
+      expect(delRes.status).toBe(204);
+
+      // Verify route and scenario are gone
+      const dbRoutes = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, targetRouteId));
+      expect(dbRoutes).toHaveLength(0);
+
+      const dbScenarios = await connection.db
+        .select()
+        .from(scenarios)
+        .where(eq(scenarios.routeId, targetRouteId));
+      expect(dbScenarios).toHaveLength(0);
+
+      // 3. Read the history record again
+      const [afterHist] = await connection.db
+        .select()
+        .from(requestHistory)
+        .where(eq(requestHistory.id, histRecord.id));
+      expect(afterHist).toBeDefined();
+
+      // 4. Assert that the complete record is unchanged except routeId and scenarioId become null
+      expect(afterHist).toEqual({
+        ...beforeHist,
+        routeId: null,
+        scenarioId: null,
+      });
+      expect(afterHist.id).toBe(beforeHist.id);
+      expect(afterHist.projectId).toBe(projectA1Id);
+      expect(afterHist.endpointId).toBe(endpointA1Id);
+      expect(afterHist.routeId).toBeNull();
+      expect(afterHist.scenarioId).toBeNull();
+      expect(afterHist.scenarioName).toBe("success");
+      expect(afterHist.httpMethod).toBe("GET");
+      expect(afterHist.path).toBe("/api/route-history-test");
+      expect(afterHist.statusCode).toBe(200);
+      expect(afterHist.durationMs).toBe(42);
+      expect(afterHist.delayMs).toBe(0);
+      expect(afterHist.matched).toBe(true);
+      expect(afterHist.failureType).toBeNull();
+      expect(afterHist.createdAt).toEqual(beforeHist.createdAt);
+    });
+
+    // 18. Sibling routes and endpoints remain unchanged
+    it("18. preserves sibling routes under the same endpoint and sibling endpoints under the same project", async () => {
+      // 1. Create a dedicated target route under endpointA1Id
+      const createRes = await request(app)
+        .post(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/api/sibling-preservation-target" });
+      expect(createRes.status).toBe(201);
+      const targetRouteId = createRes.body.route.id;
+
+      // 2. Capture the relevant sibling route and sibling endpoint records before deletion
+      const [beforeSiblingRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA1SiblingId));
+      expect(beforeSiblingRoute).toBeDefined();
+
+      const [beforeSiblingEndpoint] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA2Id));
+      expect(beforeSiblingEndpoint).toBeDefined();
+
+      const [beforeRouteOnSiblingEndpoint] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA2Id));
+      expect(beforeRouteOnSiblingEndpoint).toBeDefined();
+
+      // 3. Send DELETE for the target route using the authenticated User A session
+      const delRes = await request(app)
+        .delete(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/routes/${targetRouteId}`)
+        .set("Cookie", userACookie);
+
+      // 4. Assert HTTP 204 with an empty response
+      expect(delRes.status).toBe(204);
+      expect(delRes.body).toEqual({});
+      expect(delRes.text).toBe("");
+
+      // 5. Query PostgreSQL and verify the target route no longer exists
+      const targetCheck = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, targetRouteId));
+      expect(targetCheck).toHaveLength(0);
+
+      // 6. Verify the sibling route under the same endpoint still exists and its relevant fields are unchanged
+      const [afterSiblingRoute] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA1SiblingId));
+      expect(afterSiblingRoute).toBeDefined();
+      expect(afterSiblingRoute).toEqual(beforeSiblingRoute);
+
+      // 7. Verify the sibling endpoint under the same project still exists and its relevant fields are unchanged
+      const [afterSiblingEndpoint] = await connection.db
+        .select()
+        .from(endpoints)
+        .where(eq(endpoints.id, endpointA2Id));
+      expect(afterSiblingEndpoint).toBeDefined();
+      expect(afterSiblingEndpoint).toEqual(beforeSiblingEndpoint);
+
+      // 8. Verify the route belonging to that sibling endpoint also remains unchanged
+      const [afterRouteOnSiblingEndpoint] = await connection.db
+        .select()
+        .from(routes)
+        .where(eq(routes.id, routeA2Id));
+      expect(afterRouteOnSiblingEndpoint).toBeDefined();
+      expect(afterRouteOnSiblingEndpoint).toEqual(beforeRouteOnSiblingEndpoint);
     });
   },
 );

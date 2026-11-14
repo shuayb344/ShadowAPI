@@ -14,8 +14,9 @@ without writing custom mocking code.
 > (`DELETE /api/projects/:projectId/endpoints/:endpointId`), route path normalization (`routes.utils.ts`), route creation
 > (`POST /api/projects/:projectId/endpoints/:endpointId/routes`), route listing
 > (`GET /api/projects/:projectId/endpoints/:endpointId/routes`), route retrieval
-> (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), and route updating
-> (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) implemented and tested. Backend authentication (Better Auth in Express),
+> (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), route updating
+> (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), and route deletion
+> (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) implemented and tested. Backend authentication (Better Auth in Express),
 > session middleware, database integration tests, project CRUD management (`/api/projects`), endpoint management
 > (`/api/projects/:projectId/endpoints`), route management (`/api/projects/:projectId/endpoints/:endpointId/routes`),
 > Next.js auth proxying, and frontend auth pages (sign-up, sign-in, protected dashboard)
@@ -80,11 +81,11 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | Layer | Technology | Status |
 |---|---|---|
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS | Implemented auth pages (`/sign-up`, `/sign-in`, `/dashboard`) and auth proxy |
-| Backend | Node.js (>= 22.9), Express 5, TypeScript | Implemented health check, Better Auth mounting, session middleware, project CRUD management endpoints, endpoint management (creation, listing, retrieval, updating, deletion under `/api/projects/:projectId/endpoints`), route path normalization, route creation (`POST`), route listing (`GET`), route retrieval (`GET`), and route updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) |
+| Backend | Node.js (>= 22.9), Express 5, TypeScript | Implemented health check, Better Auth mounting, session middleware, project CRUD management endpoints, endpoint management (creation, listing, retrieval, updating, deletion under `/api/projects/:projectId/endpoints`), route path normalization, route creation (`POST`), route listing (`GET`), route retrieval (`GET`), route updating (`PATCH`), and route deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) |
 | Database | PostgreSQL, Drizzle ORM, Drizzle Kit | Implemented `auth` and `public` application schemas (migrations 0000 and 0001 applied to dev), runtime pool with graceful shutdown |
 | Authentication | Better Auth 1.7.15 (self-hosted in Express) | Implemented backend mounting, `requireAuth` middleware, PostgreSQL integration tests, and frontend client |
 | Deployment | Vercel (frontend), Render (backend), Neon (database) | Planned — not configured or verified; **nothing is deployed** |
-| Testing | Vitest, Supertest, React Testing Library | Implemented — 13 API test files with 538 passing API tests, including PostgreSQL integration tests; prior monorepo verification baseline prior to endpoint deletion passed 439 tests across 17 files (380 API, 59 Web) |
+| Testing | Vitest, Supertest, React Testing Library | Implemented — 13 API test files with 556 passing API tests, including PostgreSQL integration tests; prior monorepo verification baseline prior to endpoint deletion passed 439 tests across 17 files (380 API, 59 Web) |
 | CI | GitHub Actions | Planned — not yet configured |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
@@ -183,7 +184,7 @@ npm run build
 ## Testing status
 
 The repository maintains automated test suites across both workspaces:
-- **Backend (`apps/api`):** 13 test files, 538 passing API tests, including PostgreSQL integration tests.
+- **Backend (`apps/api`):** 13 test files, 556 passing API tests, including PostgreSQL integration tests.
   - `src/db/config.test.ts` (31 tests): DB URL validation, test DB safety guards, local allowlists.
   - `src/auth/middleware.test.ts` (5 tests): `requireAuth` session middleware unit tests.
   - `src/validation/mock-endpoint-config.test.ts` (192 tests): input validation for mock endpoint configs.
@@ -201,8 +202,8 @@ The repository maintains automated test suites across both workspaces:
     endpoint creation, listing, individual retrieval, updating, and deletion, input validation, project ownership isolation, public ID collision retries,
     row-level lock concurrency with project deletion, database `updatedAt` advances, deterministic sorting, and cascading deletes across dependent entities.
   - `src/routes/routes.utils.test.ts` (45 tests): pure route-path normalization utility unit tests.
-  - `src/routes/routes.integration.test.ts` (100 tests): real PostgreSQL integration tests verifying
-    route creation (41 tests), route listing (15 tests), route retrieval (16 tests), and route updating (28 tests), covering parameter and body validation, parent project and endpoint ownership isolation, atomic default scenario creation, duplicate method/path conflict handling, transaction rollback, deterministic ordering, empty collection handling, read-only single-query traversal, single-statement atomic updates with strictly advancing updatedAt, scenario preservation, and row-locking concurrency.
+  - `src/routes/routes.integration.test.ts` (118 tests): real PostgreSQL integration tests verifying
+    route creation (41 tests), route listing (15 tests), route retrieval (16 tests), route updating (28 tests), and route deletion (18 tests), covering parameter and body validation, parent project and endpoint ownership isolation, atomic default scenario creation, duplicate method/path conflict handling, transaction rollback, deterministic ordering, empty collection handling, read-only single-query traversal, single-statement atomic updates with strictly advancing updatedAt, single-statement atomic deletions with foreign-key cascades across scenarios and conditions, request-history preservation with nullified foreign keys, sibling resource preservation, and row-locking concurrency.
 - **Frontend (`apps/web`):** 6 test files, 59 tests passed.
   - `src/app/api/auth/[...path]/route.test.ts` (4 tests): Next.js auth proxy route tests.
   - `src/lib/auth-client.test.ts` (3 tests): shared Better Auth client exports.
@@ -213,14 +214,14 @@ The repository maintains automated test suites across both workspaces:
     loading states, duplicate submission guard, dashboard redirect.
   - `src/app/sign-in/page.test.tsx` (9 tests): sign-in form rendering, validation, error handling,
     loading states, duplicate submission guard, dashboard redirect.
-- **Verification baseline:** Prior to endpoint deletion, full monorepo verification passed 439 tests across 17 files (380 API, 59 Web). With 13 endpoint deletion tests, 45 route utility tests, 41 route creation tests, 15 route listing tests, 16 route retrieval tests, and 28 route updating tests (158 tests added since the baseline), the API suite passes 538 passing API tests across 13 files, including PostgreSQL integration tests. Frontend tests were not re-run for these backend features.
+- **Verification baseline:** Prior to endpoint deletion, full monorepo verification passed 439 tests across 17 files (380 API, 59 Web). With 13 endpoint deletion tests, 45 route utility tests, 41 route creation tests, 15 route listing tests, 16 route retrieval tests, 28 route updating tests, and 18 route deletion tests (176 tests added since the baseline), the API suite passes 556 passing API tests across 13 files, including PostgreSQL integration tests (recorded combined total: 615 tests). Frontend tests were not re-run for these backend features.
 
 ## Current status and limitations
 
 - **Phase 1 complete; Phase 2 partially implemented; Phase 3 in progress:**
   - **Phase 1:** Complete.
   - **Phase 2:** Partially implemented, with authentication and project management capabilities in place but remaining integration work outstanding (Google OAuth end-to-end verification, browser-to-proxy-to-Express testing, frontend management API proxying).
-  - **Phase 3:** In progress, with backend endpoint creation (`POST /api/projects/:projectId/endpoints`), endpoint listing (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint updating (`PATCH /api/projects/:projectId/endpoints/:endpointId`), endpoint deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId`), route path normalization (`routes.utils.ts`), route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`), route listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes`), route retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), and route updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) implemented and tested. Additional route management operations (deletion), scenarios, public mock serving, and management proxy remain pending.
+  - **Phase 3:** In progress, with backend endpoint creation (`POST /api/projects/:projectId/endpoints`), endpoint listing (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint updating (`PATCH /api/projects/:projectId/endpoints/:endpointId`), endpoint deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId`), route path normalization (`routes.utils.ts`), route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`), route listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes`), route retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), route updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), and route deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) implemented and tested. Additional scenarios, public mock serving, and management proxy remain pending.
 - **Nothing is deployed.** Deployment targets (Vercel, Render, Neon) are planned but not configured.
 - **Request history is best-effort:** Entries are recorded asynchronously and may be lost on crash or DB failure.
 - **Free-tier hosting constraints:** Render Free cold-start latency (~1 min after 15 min idle) and Neon

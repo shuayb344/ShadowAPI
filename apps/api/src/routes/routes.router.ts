@@ -280,6 +280,66 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
     }
   });
 
+  router.delete("/:routeId", async (req, res, next) => {
+    try {
+      const paramsResult = singleRouteParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId, routeId } = paramsResult.data;
+
+      const endpointOwnerSubquery = db
+        .select({ id: endpoints.id })
+        .from(endpoints)
+        .innerJoin(projects, eq(endpoints.projectId, projects.id))
+        .where(
+          and(
+            eq(endpoints.id, endpointId),
+            eq(endpoints.projectId, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      const [deletedRoute] = await db
+        .delete(routes)
+        .where(
+          and(
+            eq(routes.id, routeId),
+            eq(routes.endpointId, endpointId),
+            inArray(routes.endpointId, endpointOwnerSubquery),
+          ),
+        )
+        .returning({ id: routes.id });
+
+      if (!deletedRoute) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/", async (req, res, next) => {
     try {
       const paramsResult = routeParamsSchema.safeParse(req.params);

@@ -154,7 +154,13 @@ configured mock responses over stable URLs.
 > integration tests, strictly validating request bodies with `updateRouteSchema`, enforcing parent-child ownership in a single
 > atomic owner-scoped UPDATE, strictly advancing `updatedAt` via PostgreSQL `GREATEST(clock_timestamp(), routes.updated_at + interval '1 millisecond')`,
 > handling duplicates with HTTP 409 (`routes_endpoint_method_path_unique`), preserving scenarios and immutable fields, and projecting
-> exact 7 fields. Additional route management operations (deletion), HTTP method matching, scenarios, and mock serving remain outstanding. Phase 3 is not complete.
+> exact 7 fields. Route deletion
+> (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) is implemented and verified with 18 PostgreSQL
+> integration tests, validating UUID path parameters, enforcing parent-child ownership via a single atomic owner-scoped
+> DELETE statement, returning HTTP 204 with an empty body on success, cascading to scenarios and scenario conditions (`ON DELETE CASCADE`),
+> preserving request-history records by nullifying route and scenario references (`ON DELETE SET NULL`), and leaving sibling resources
+> unaffected. Route management (creation, listing, retrieval, updating, deletion) is complete (118 total route integration tests).
+> HTTP method matching, scenarios, and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
@@ -162,14 +168,15 @@ Tasks:
   (creation `POST /api/projects/:projectId/endpoints` [22 integration tests], listing `GET /api/projects/:projectId/endpoints`
   [9 integration tests], individual retrieval `GET /api/projects/:projectId/endpoints/:endpointId` [10 integration tests],
   updating `PATCH /api/projects/:projectId/endpoints/:endpointId` [23 integration tests], and deletion
-  `DELETE /api/projects/:projectId/endpoints/:endpointId` [13 integration tests] implemented and tested; route management pending).
+  `DELETE /api/projects/:projectId/endpoints/:endpointId` [13 integration tests] implemented and tested; route management complete).
 - Implement route path normalization (case-sensitive, trailing/repeated slash normalization, safe
   segment-by-segment decoding, malformed percent-encoding rejection; implemented in `apps/api/src/routes/routes.utils.ts` and verified with 45 unit tests).
 - Implement route management: route creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes`) [41 integration tests],
   route listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes`) [15 integration tests], route retrieval
-  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [16 integration tests], and route updating
-  (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [28 integration tests] implemented and verified
-  (100 total route integration tests); route deletion pending.
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [16 integration tests], route updating
+  (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [28 integration tests], and route deletion
+  (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [18 integration tests] implemented and verified
+  (118 total route integration tests); route management complete.
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
   explicit HEAD / GET fallback with no response body, OPTIONS handling).
 - Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional).

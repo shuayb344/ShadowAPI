@@ -186,7 +186,15 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     immutable, guarantees strictly advancing `updatedAt` (including on no-op updates) using PostgreSQL-side `GREATEST(clock_timestamp(), routes.updated_at + interval '1 millisecond')`,
     preserves all attached scenarios intact, and returns HTTP 200 with `{ "route": { ... } }` projecting exactly seven fields
     (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
-- **Pending:** Additional route management operations (deletion), scenario management, and public mock serving remain to be implemented.
+  - Route deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) is implemented and verified with 18 PostgreSQL
+    integration tests (bringing the route integration test suite to 118 tests). It enforces session authentication (`requireAuth`),
+    validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`singleRouteParamsSchema`), enforces parent endpoint and project
+    ownership in a single atomic owner-scoped database DELETE (`inArray(routes.endpointId, endpointOwnerSubquery)`), returns the generic HTTP 404
+    response (`Project not found`) for missing, foreign-owned, or mismatched resources, returns HTTP 204 No Content with an empty body on success,
+    relies on PostgreSQL foreign-key cascades to delete associated scenarios and scenario conditions (`ON DELETE CASCADE`), preserves historical
+    `request_history` records by setting `route_id` and `scenario_id` to `NULL` (`ON DELETE SET NULL`), and leaves sibling routes, sibling
+    endpoints, and project usage records unaffected. No database schema or migration changes were required.
+- **Pending:** Scenario management and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

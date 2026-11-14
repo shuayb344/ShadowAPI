@@ -339,6 +339,12 @@ deployment (Phase 6).
   empty body, masked generic HTTP 404s for nonexistent or foreign resources, and automatic database cascades across endpoint-owned
   routes, scenarios, scenario conditions, API keys, CORS configurations, and request history, while preserving sibling endpoints
   and project-level usage records.
+- **Implementation status (Route deletion):** Route deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`)
+  is implemented in Express (`apps/api/src/routes/routes.router.ts`) and verified in PostgreSQL integration tests
+  (`apps/api/src/routes/routes.integration.test.ts`), confirming atomic owner-scoped deletion via an endpoint-owner subquery, HTTP 204 No Content with
+  empty body, masked generic HTTP 404s for nonexistent or foreign resources, automatic database cascade deletion across child scenarios
+  and scenario conditions (`ON DELETE CASCADE`), preservation of historical `request_history` records with `route_id` and `scenario_id` set to `NULL` (`ON DELETE SET NULL`),
+  and preservation of sibling routes, sibling endpoints, and project usage records.
 
 ---
 
@@ -708,6 +714,14 @@ deployment (Phase 6).
   attached scenarios remain immutable and preserved, while `updatedAt` is guaranteed to strictly advance on every accepted update
   (including no-op updates) via PostgreSQL-side `GREATEST(clock_timestamp(), routes.updated_at + interval '1 millisecond')`. Returns HTTP 200
   with `{ route: { ... } }` projecting exactly seven fields: `id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`.
+- **Update (2026-11-14):** Route deletion is implemented (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`)
+  and verified with 18 PostgreSQL integration tests (bringing the route integration test suite to 118 tests). Path parameters
+  `:projectId`, `:endpointId`, and `:routeId` are validated as UUIDs (`singleRouteParamsSchema`). Deletion executes via a single
+  atomic, owner-scoped PostgreSQL DELETE statement (`inArray(routes.endpointId, endpointOwnerSubquery)`), returning generic HTTP 404
+  (`Project not found`) for missing, foreign, or mismatched resources. Returns HTTP 204 No Content with an empty body on success.
+  PostgreSQL database cascades cleanly delete attached child scenarios and scenario conditions (`ON DELETE CASCADE`), while
+  preserving historical `request_history` records by setting `route_id` and `scenario_id` to `NULL` (`ON DELETE SET NULL`), leaving sibling
+  routes, sibling endpoints, and project-level usage records completely intact.
 
 ---
 
@@ -783,6 +797,6 @@ deployment (Phase 6).
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint creation, listing, retrieval, updating, deletion, route path normalization, route creation, route listing, route retrieval, and route updating implemented; additional route management and mock routing pending |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD (creation, listing, retrieval, updating, deletion), route path normalization, and route CRUD (creation, listing, retrieval, updating, deletion) implemented; mock routing and scenarios pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
