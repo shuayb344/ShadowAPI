@@ -194,7 +194,17 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     relies on PostgreSQL foreign-key cascades to delete associated scenarios and scenario conditions (`ON DELETE CASCADE`), preserves historical
     `request_history` records by setting `route_id` and `scenario_id` to `NULL` (`ON DELETE SET NULL`), and leaves sibling routes, sibling
     endpoints, and project usage records unaffected. No database schema or migration changes were required.
-- **Pending:** Scenario management and public mock serving remain to be implemented.
+  - Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) is implemented in a dedicated
+    module (`apps/api/src/scenarios/`) and verified with 24 PostgreSQL integration tests. It enforces session authentication (`requireAuth`),
+    validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`scenarioParamsSchema`), enforces complete parent-child resource
+    ownership across `routes → endpoints → projects`, returns the generic HTTP 404 response (`Project not found`) for missing,
+    foreign-owned, or mismatched resources, and returns HTTP 200 with `{ "scenarios": [...] }` (or `{ "scenarios": [] }` for empty
+    collections). Scenarios project exactly 12 fields plus a `conditions` array, where each condition projects exactly 7 fields.
+    Queries use an efficient three-query batch strategy (ownership check, scenario retrieval, condition retrieval) to prevent N+1 queries
+    and eliminate wire-amplification of large response bodies. Scenario ordering is deterministic (default scenarios first,
+    `priority DESC NULLS LAST`, `createdAt ASC`, `id ASC`), condition ordering is deterministic (`createdAt ASC`, `id ASC`), and execution
+    is purely read-only without row locks, transactions, or schema changes.
+- **Pending:** Scenario creation, retrieval, updating, deletion, condition management, and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

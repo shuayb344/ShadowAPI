@@ -160,7 +160,10 @@ configured mock responses over stable URLs.
 > DELETE statement, returning HTTP 204 with an empty body on success, cascading to scenarios and scenario conditions (`ON DELETE CASCADE`),
 > preserving request-history records by nullifying route and scenario references (`ON DELETE SET NULL`), and leaving sibling resources
 > unaffected. Route management (creation, listing, retrieval, updating, deletion) is complete (118 total route integration tests).
-> HTTP method matching, scenarios, and mock serving remain outstanding. Phase 3 is not complete.
+> Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) is implemented in a dedicated module
+> (`apps/api/src/scenarios/`) and verified with 24 PostgreSQL integration tests, validating UUID path parameters, verifying full 4-tier ownership,
+> returning `{ "scenarios": [...] }` with deterministic scenario and condition ordering, and using a 3-query batch strategy. Scenario creation,
+> retrieval, updating, deletion, condition management, HTTP method matching, and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
@@ -179,7 +182,9 @@ Tasks:
   (118 total route integration tests); route management complete.
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
   explicit HEAD / GET fallback with no response body, OPTIONS handling).
-- Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional).
+- Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional). Scenario listing
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) is implemented and verified with 24 PostgreSQL integration tests;
+  scenario creation, retrieval, updating, deletion, and condition management remain pending.
 - Implement scenario evaluation engine: AND condition matching, priority numbers (1–1000), default fallback,
   condition sources (query, body, headers, decoded path params), and operators (`equals`, `not_equals`, `exists`, `not_exists`).
 - Implement response configuration and limits (1 MiB incoming request stream limit [413], 1 MiB configured

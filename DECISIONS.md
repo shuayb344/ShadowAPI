@@ -345,6 +345,14 @@ deployment (Phase 6).
   empty body, masked generic HTTP 404s for nonexistent or foreign resources, automatic database cascade deletion across child scenarios
   and scenario conditions (`ON DELETE CASCADE`), preservation of historical `request_history` records with `route_id` and `scenario_id` set to `NULL` (`ON DELETE SET NULL`),
   and preservation of sibling routes, sibling endpoints, and project usage records.
+- **Implementation status (Scenario listing):** Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`)
+  is implemented in Express (`apps/api/src/scenarios/scenarios.router.ts`) and verified in PostgreSQL integration tests
+  (`apps/api/src/scenarios/scenarios.integration.test.ts`, 24 tests), confirming strict UUID parameter validation, 4-tier ownership verification
+  across `routes → endpoints → projects`, masked generic HTTP 404s for nonexistent or foreign resources, HTTP 200 response returning
+  `{ "scenarios": [...] }`, exact 12-field scenario projection and 7-field condition projection, a 3-query batch strategy avoiding N+1 queries
+  and wire-amplification of large response bodies, deterministic scenario ordering (`isDefault DESC, priority DESC NULLS LAST, createdAt ASC, id ASC`),
+  deterministic condition ordering (`createdAt ASC, id ASC`), empty collection handling (`{ "scenarios": [] }`), and preservation of PostgreSQL
+  JSONB types and JSON-null vs SQL-NULL semantics.
 
 ---
 
@@ -633,6 +641,16 @@ deployment (Phase 6).
   distinct priorities.
 - **Consequences:** The evaluation engine must inspect streaming/parsed request data safely and
   execute comparisons strictly according to these types.
+- **Update (2026-11-14):** Scenario listing is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`)
+  in a dedicated module (`apps/api/src/scenarios/`) and verified with 24 PostgreSQL integration tests. Path parameters `:projectId`,
+  `:endpointId`, and `:routeId` are validated as UUIDs (`scenarioParamsSchema`). Complete parent-child resource ownership is verified across
+  `routes → endpoints → projects` scoped by `routes.id = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`,
+  returning generic HTTP 404 (`Project not found`) for missing, foreign, or mismatched resources. The implementation uses a three-query batch
+  strategy (route verification, scenario retrieval, condition retrieval) to prevent N+1 queries and avoid wire-amplification of large response
+  bodies. Results return HTTP 200 with `{ "scenarios": [...] }` (or `{ "scenarios": [] }` for empty collections), projecting exactly 12 scenario
+  fields and a `conditions` array of 7-field condition objects. Ordering is deterministic: scenarios are ordered by `isDefault DESC`,
+  `priority DESC NULLS LAST`, `createdAt ASC`, and `id ASC`; conditions are ordered by `createdAt ASC` and `id ASC`. The query executes
+  read-only without row locks or transactions.
 
 ---
 
@@ -796,7 +814,7 @@ deployment (Phase 6).
 | 015 | Approved initial data-model decisions | Accepted (hierarchy: projects → endpoints → routes → scenarios → scenario_conditions; updated by ADR-018–021) |
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
-| 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD (creation, listing, retrieval, updating, deletion), route path normalization, and route CRUD (creation, listing, retrieval, updating, deletion) implemented; mock routing and scenarios pending |
+| 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario listing implemented and verified; scenario creation/updating/deletion pending) |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD (creation, listing, retrieval, updating, deletion), route path normalization, and route CRUD (creation, listing, retrieval, updating, deletion) implemented; mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
