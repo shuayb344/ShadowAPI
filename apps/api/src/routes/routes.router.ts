@@ -5,7 +5,11 @@ import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { endpoints, projects, routes, scenarios } from "../db/schema.js";
-import { createRouteSchema, routeParamsSchema } from "./routes.schema.js";
+import {
+  createRouteSchema,
+  routeParamsSchema,
+  singleRouteParamsSchema,
+} from "./routes.schema.js";
 
 export const ROUTES_UNIQUE_CONSTRAINT = "routes_endpoint_method_path_unique";
 export const PG_UNIQUE_VIOLATION_CODE = "23505";
@@ -110,6 +114,65 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
         .orderBy(desc(routes.createdAt), desc(routes.id));
 
       res.status(200).json({ routes: endpointRoutes });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:routeId", async (req, res, next) => {
+    try {
+      const paramsResult = singleRouteParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId, routeId } = paramsResult.data;
+
+      const [route] = await db
+        .select({
+          id: routes.id,
+          endpointId: routes.endpointId,
+          method: routes.method,
+          path: routes.path,
+          isEnabled: routes.isEnabled,
+          createdAt: routes.createdAt,
+          updatedAt: routes.updatedAt,
+        })
+        .from(routes)
+        .innerJoin(endpoints, eq(routes.endpointId, endpoints.id))
+        .innerJoin(projects, eq(endpoints.projectId, projects.id))
+        .where(
+          and(
+            eq(routes.id, routeId),
+            eq(routes.endpointId, endpointId),
+            eq(endpoints.projectId, projectId),
+            eq(projects.ownerId, userId),
+          ),
+        );
+
+      if (!route) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(200).json({ route });
     } catch (error) {
       next(error);
     }

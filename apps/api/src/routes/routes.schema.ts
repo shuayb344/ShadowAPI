@@ -25,6 +25,17 @@ export const routeParamsSchema = z.strictObject({
 export type RouteParams = z.infer<typeof routeParamsSchema>;
 
 /**
+ * Route parameter validation schema for route endpoints expecting `:projectId`, `:endpointId`, and `:routeId`.
+ */
+export const singleRouteParamsSchema = z.strictObject({
+  projectId: z.string().uuid({ message: "Invalid project ID format" }),
+  endpointId: z.string().uuid({ message: "Invalid endpoint ID format" }),
+  routeId: z.string().uuid({ message: "Invalid route ID format" }),
+});
+
+export type SingleRouteParams = z.infer<typeof singleRouteParamsSchema>;
+
+/**
  * Request body schema for route creation via
  * POST /api/projects/:projectId/endpoints/:endpointId/routes.
  *
