@@ -215,7 +215,17 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     HTTP 409 Conflict. If any condition or limit check fails, the transaction rolls back completely with zero rows inserted. Missing or foreign
     parent resources return the generic HTTP 404 response (`Project not found`), leaking no existence information. Successful creation returns
     HTTP 201 Created with `{ "scenario": { ... } }`, explicitly projecting 12 scenario fields and an array of 7-field condition objects.
-- **Pending:** Scenario retrieval, updating, deletion, condition editing, and public mock serving remain to be implemented.
+  - Scenario retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) is implemented in the dedicated
+    scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 117 tests; pending commit, not deployed).
+    It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
+    and executes inside a single read-only transaction with repeatable-read isolation (`isolationLevel: "repeatable read", accessMode: "read only"`).
+    The transaction traverses the full 4-tier ownership hierarchy across `scenarios → routes → endpoints → projects` (`projects.ownerId = userId`)
+    in query 1, followed by condition retrieval in query 2, ensuring both queries observe a single consistent database snapshot without acquiring
+    row locks. Missing, foreign-owned, or mismatched resources uniformly return the generic HTTP 404 response (`Project not found`), leaking no
+    resource existence details. Condition ordering is deterministic (`createdAt ASC`, `id ASC`), and condition values preserve JSON scalar types,
+    including distinctions between SQL `NULL` and JSON `null`. Successful retrieval returns HTTP 200 with `{ "scenario": { ... } }`, explicitly
+    projecting 12 scenario fields and an array of 7-field condition objects.
+- **Pending:** Scenario updating, deletion, condition editing, and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

@@ -160,13 +160,16 @@ configured mock responses over stable URLs.
 > DELETE statement, returning HTTP 204 with an empty body on success, cascading to scenarios and scenario conditions (`ON DELETE CASCADE`),
 > preserving request-history records by nullifying route and scenario references (`ON DELETE SET NULL`), and leaving sibling resources
 > unaffected. Route management (creation, listing, retrieval, updating, deletion) is complete (118 total route integration tests).
-> Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests] and
-> scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests, 92 scenario tests total]
-> are implemented in a dedicated module (`apps/api/src/scenarios/`) and verified against PostgreSQL. Scenario creation enforces UUID path parameters,
-> 4-tier resource ownership, atomic scenario and condition insertion, route-level `FOR UPDATE OF routes` locking to protect the 20-scenario limit
+> Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests],
+> scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests], and
+> scenario retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests, 117 scenario tests total]
+> are implemented in a dedicated module (`apps/api/src/scenarios/`) and verified against PostgreSQL (pending commit, not deployed). Scenario retrieval enforces UUID path parameters,
+> complete 4-tier ownership verification across `scenarios → routes → endpoints → projects`, generic 404 masking (`Project not found`), exact 13-key scenario object projection (12 scenario fields plus the conditions array) and 7-field condition projections,
+> deterministic condition ordering (`createdAt ASC`, `id ASC`), JSON scalar type preservation (SQL `NULL` vs JSON `null`), and executes inside a read-only transaction with repeatable-read isolation without row locks.
+> Scenario creation enforces UUID path parameters, 4-tier resource ownership, atomic scenario and condition insertion, route-level `FOR UPDATE OF routes` locking to protect the 20-scenario limit
 > against concurrent creation, unique scenario name enforcement per route (HTTP 409 Conflict), and comprehensive resource limits (64 KiB individual
 > condition value, 256 KiB aggregate condition values, max depth 32, max 4,096 nodes, 50 headers, 256 B header name, 8 KiB header value,
-> 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit). Scenario retrieval, updating,
+> 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit). Scenario updating,
 > deletion, condition editing, HTTP method matching, and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
@@ -187,9 +190,10 @@ Tasks:
 - Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
   explicit HEAD / GET fallback with no response body, OPTIONS handling).
 - Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional). Scenario listing
-  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests] and scenario creation
-  (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests, 92 scenario tests total]
-  are implemented and verified; scenario retrieval, updating, deletion, and condition editing remain pending.
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests], scenario creation
+  (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests], and scenario retrieval
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests, 117 scenario tests total]
+  are implemented and verified; scenario updating, deletion, and condition editing remain pending.
 - Implement scenario evaluation engine: AND condition matching, priority numbers (1–1000), default fallback,
   condition sources (query, body, headers, decoded path params), and operators (`equals`, `not_equals`, `exists`, `not_exists`).
 - Implement response configuration and limits (1 MiB incoming request stream limit [413], 1 MiB configured
