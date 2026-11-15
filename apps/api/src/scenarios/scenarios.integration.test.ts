@@ -3520,3 +3520,1163 @@ describeWithDatabase(
     });
   },
 );
+
+describeWithDatabase(
+  "Scenario Retrieval Endpoint (GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId)",
+  () => {
+    let connection: DatabaseConnection;
+    let auth: ReturnType<typeof createAuth>;
+    let app: ReturnType<typeof createApp>;
+
+    // User A (Primary)
+    let userAId: string;
+    let userACookie: string;
+    let projectAId: string;
+    let projectA2Id: string;
+    let endpointAId: string;
+    let endpointA2Id: string;
+    let endpointA3Id: string;
+    let routeAId: string;
+    let routeA2Id: string;
+    let routeA3Id: string;
+    let routeA4Id: string;
+    let defaultScenarioAId: string;
+    let conditionalScenarioAId: string;
+    let scenarioA2Id: string;
+    let scenarioA3Id: string;
+    let scenarioA4Id: string;
+
+    // User B (Foreign user for ownership isolation)
+    let userBId: string;
+    let userBCookie: string;
+    let projectBId: string;
+    let endpointBId: string;
+    let routeBId: string;
+    let defaultScenarioBId: string;
+    let scenarioBId: string;
+
+    beforeAll(async () => {
+      const url = getTestDatabaseUrl();
+      connection = createDatabaseConnection(url);
+
+      auth = createAuth(connection.db, {
+        baseUrl: "http://localhost:3000",
+        secret: "test-auth-secret-for-scenarios-retrieval-integration-tests",
+        google: null,
+      });
+
+      app = createApp({ auth, db: connection.db });
+
+      // Register User A
+      const userAEmail = `sc-retrieval-user-a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userARes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User A",
+        });
+      expect(userARes.status).toBe(200);
+      userACookie = extractCookies(userARes);
+      userAId = userARes.body.user.id;
+
+      // Create Project A under User A
+      const projARes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Alpha" });
+      expect(projARes.status).toBe(201);
+      projectAId = projARes.body.id;
+
+      // Create Project A2 (sibling project) under User A
+      const projA2Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Alpha 2" });
+      expect(projA2Res.status).toBe(201);
+      projectA2Id = projA2Res.body.id;
+
+      // Create Endpoint A under Project A
+      const epARes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha" });
+      expect(epARes.status).toBe(201);
+      endpointAId = epARes.body.id;
+
+      // Create Endpoint A2 (sibling endpoint) under Project A
+      const epA2Res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha 2" });
+      expect(epA2Res.status).toBe(201);
+      endpointA2Id = epA2Res.body.id;
+
+      // Create Endpoint A3 under Project A2 (cross-project endpoint)
+      const epA3Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha 3" });
+      expect(epA3Res.status).toBe(201);
+      endpointA3Id = epA3Res.body.id;
+
+      // Create Route A under Endpoint A
+      const routeARes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/items" });
+      expect(routeARes.status).toBe(201);
+      routeAId = routeARes.body.route.id;
+
+      // Retrieve default scenario of Route A (seeded automatically on route creation)
+      const [defaultScA] = await connection.db
+        .select({ id: scenarios.id })
+        .from(scenarios)
+        .where(and(eq(scenarios.routeId, routeAId), eq(scenarios.isDefault, true)));
+      expect(defaultScA).toBeDefined();
+      defaultScenarioAId = defaultScA.id;
+
+      // Create Route A2 (sibling route under Endpoint A)
+      const routeA2Res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "POST", path: "/items" });
+      expect(routeA2Res.status).toBe(201);
+      routeA2Id = routeA2Res.body.route.id;
+
+      // Create Route A3 under Endpoint A2 (cross-endpoint route)
+      const routeA3Res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointA2Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/orders" });
+      expect(routeA3Res.status).toBe(201);
+      routeA3Id = routeA3Res.body.route.id;
+
+      // Create Route A4 under Endpoint A3 (cross-project route)
+      const routeA4Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints/${endpointA3Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/reports" });
+      expect(routeA4Res.status).toBe(201);
+      routeA4Id = routeA4Res.body.route.id;
+
+      // Create Conditional Scenario under Route A with multiple conditions
+      const condScRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "gold-tier",
+          priority: 50,
+          statusCode: 200,
+          responseBody: JSON.stringify({ tier: "gold" }),
+          responseHeaders: { "x-tier": "gold", "content-type": "application/json" },
+          delayMs: 25,
+          conditions: [
+            { source: "header", property: "x-token", operator: "equals", value: "gold-secret" },
+            { source: "query", property: "active", operator: "equals", value: true },
+          ],
+        });
+      expect(condScRes.status).toBe(201);
+      conditionalScenarioAId = condScRes.body.scenario.id;
+
+      // Create Scenario under Route A2 (for route mismatch testing)
+      const scA2Res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeA2Id}/scenarios`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "sibling-route-scenario",
+          priority: 10,
+          conditions: [{ source: "header", property: "x-sibling", operator: "exists" }],
+        });
+      expect(scA2Res.status).toBe(201);
+      scenarioA2Id = scA2Res.body.scenario.id;
+
+      // Create Scenario under Route A3 (for cross-endpoint testing)
+      const scA3Res = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointA2Id}/routes/${routeA3Id}/scenarios`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "cross-endpoint-scenario",
+          priority: 10,
+          conditions: [{ source: "header", property: "x-cross-ep", operator: "exists" }],
+        });
+      expect(scA3Res.status).toBe(201);
+      scenarioA3Id = scA3Res.body.scenario.id;
+
+      // Create Scenario under Route A4 (for cross-project testing)
+      const scA4Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints/${endpointA3Id}/routes/${routeA4Id}/scenarios`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "cross-project-scenario",
+          priority: 10,
+          conditions: [{ source: "header", property: "x-cross-proj", operator: "exists" }],
+        });
+      expect(scA4Res.status).toBe(201);
+      scenarioA4Id = scA4Res.body.scenario.id;
+
+      // Register User B
+      const userBEmail = `sc-retrieval-user-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userBRes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User B",
+        });
+      expect(userBRes.status).toBe(200);
+      userBCookie = extractCookies(userBRes);
+      userBId = userBRes.body.user.id;
+
+      // Create Project B under User B
+      const projBRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Project Beta" });
+      expect(projBRes.status).toBe(201);
+      projectBId = projBRes.body.id;
+
+      // Create Endpoint B under Project B
+      const epBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints`)
+        .set("Cookie", userBCookie)
+        .send({ name: "Endpoint Beta" });
+      expect(epBRes.status).toBe(201);
+      endpointBId = epBRes.body.id;
+
+      // Create Route B under Endpoint B
+      const routeBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes`)
+        .set("Cookie", userBCookie)
+        .send({ method: "GET", path: "/beta" });
+      expect(routeBRes.status).toBe(201);
+      routeBId = routeBRes.body.route.id;
+
+      const [defaultScB] = await connection.db
+        .select({ id: scenarios.id })
+        .from(scenarios)
+        .where(and(eq(scenarios.routeId, routeBId), eq(scenarios.isDefault, true)));
+      expect(defaultScB).toBeDefined();
+      defaultScenarioBId = defaultScB.id;
+
+      // Create Scenario under Route B (for foreign ownership isolation testing)
+      const scBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes/${routeBId}/scenarios`)
+        .set("Cookie", userBCookie)
+        .send({
+          name: "user-b-scenario",
+          priority: 10,
+          conditions: [{ source: "header", property: "x-user-b", operator: "exists" }],
+        });
+      expect(scBRes.status).toBe(201);
+      scenarioBId = scBRes.body.scenario.id;
+    });
+
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+        await connection.close();
+      }
+    });
+
+    describe("Authentication", () => {
+      it("rejects unauthenticated request with HTTP 401", async () => {
+        const res = await request(app).get(
+          `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`,
+        );
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+      });
+
+      it("rejects invalid session cookie with HTTP 401", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", "better-auth.session_token=invalid-session-token");
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+      });
+    });
+
+    describe("Path Parameter Validation", () => {
+      it("rejects invalid projectId format with HTTP 400", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/not-a-valid-uuid/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid project ID format");
+        expect(res.body.details).toEqual(expect.any(Array));
+      });
+
+      it("rejects invalid endpointId format with HTTP 400", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/not-a-valid-uuid/routes/${routeAId}/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid endpoint ID format");
+        expect(res.body.details).toEqual(expect.any(Array));
+      });
+
+      it("rejects invalid routeId format with HTTP 400", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/not-a-valid-uuid/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid route ID format");
+        expect(res.body.details).toEqual(expect.any(Array));
+      });
+
+      it("rejects invalid scenarioId format with HTTP 400", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/not-a-valid-uuid`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid scenario ID format");
+        expect(res.body.details).toEqual(expect.any(Array));
+      });
+    });
+
+    describe("Resource Hierarchy and Authorization (404 Masking)", () => {
+      it("returns generic 404 for nonexistent projectId", async () => {
+        const nonexistentProjectId = crypto.randomUUID();
+        const res = await request(app)
+          .get(
+            `/api/projects/${nonexistentProjectId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for foreign-owned project (User B's project accessed by User A)", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectBId}/endpoints/${endpointBId}/routes/${routeBId}/scenarios/${defaultScenarioBId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for nonexistent endpointId", async () => {
+        const nonexistentEndpointId = crypto.randomUUID();
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${nonexistentEndpointId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for endpoint belonging to another project", async () => {
+        // endpointA3Id belongs to projectA2Id, queried under projectAId
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointA3Id}/routes/${routeA4Id}/scenarios/${scenarioA4Id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for nonexistent routeId", async () => {
+        const nonexistentRouteId = crypto.randomUUID();
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${nonexistentRouteId}/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for route belonging to another endpoint", async () => {
+        // routeA3Id belongs to endpointA2Id, queried under endpointAId
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeA3Id}/scenarios/${scenarioA3Id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for nonexistent scenarioId", async () => {
+        const nonexistentScenarioId = crypto.randomUUID();
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${nonexistentScenarioId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for scenario belonging to another route", async () => {
+        // scenarioA2Id belongs to routeA2Id, queried under routeAId
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${scenarioA2Id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for scenario belonging to another endpoint or project", async () => {
+        // scenarioA3Id belongs to routeA3Id under endpointA2Id, queried under routeAId and endpointAId
+        const res1 = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${scenarioA3Id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res1.status).toBe(404);
+        expect(res1.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+
+        // scenarioA4Id belongs to projectA2Id, queried under projectAId
+        const res2 = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${scenarioA4Id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res2.status).toBe(404);
+        expect(res2.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for scenario owned by another user", async () => {
+        // scenarioBId is owned by User B, queried by User A under User A's project/endpoint/route
+        const res1 = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${scenarioBId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res1.status).toBe(404);
+        expect(res1.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+
+        // scenarioBId queried by User A under User B's project/endpoint/route
+        const res2 = await request(app)
+          .get(
+            `/api/projects/${projectBId}/endpoints/${endpointBId}/routes/${routeBId}/scenarios/${scenarioBId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res2.status).toBe(404);
+        expect(res2.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+    });
+
+    describe("Successful Retrieval and Projections", () => {
+      it("retrieves a default scenario with conditions: []", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          scenario: {
+            id: defaultScenarioAId,
+            routeId: routeAId,
+            name: "success",
+            isDefault: true,
+            priority: null,
+            statusCode: 200,
+            responseBody: null,
+            responseHeaders: null,
+            delayMs: 0,
+            failureType: null,
+            createdAt: expect.any(String),
+            updatedAt: expect.any(String),
+            conditions: [],
+          },
+        });
+      });
+
+      it("retrieves a conditional scenario with multiple conditions", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario).toMatchObject({
+          id: conditionalScenarioAId,
+          routeId: routeAId,
+          name: "gold-tier",
+          isDefault: false,
+          priority: 50,
+          statusCode: 200,
+          responseBody: JSON.stringify({ tier: "gold" }),
+          responseHeaders: { "x-tier": "gold", "content-type": "application/json" },
+          delayMs: 25,
+          failureType: null,
+          createdAt: expect.any(String),
+          updatedAt: expect.any(String),
+        });
+        expect(res.body.scenario.conditions).toHaveLength(2);
+        expect(res.body.scenario.conditions).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              scenarioId: conditionalScenarioAId,
+              source: "header",
+              property: "x-token",
+              operator: "equals",
+              value: "gold-secret",
+            }),
+            expect.objectContaining({
+              scenarioId: conditionalScenarioAId,
+              source: "query",
+              property: "active",
+              operator: "equals",
+              value: true,
+            }),
+          ]),
+        );
+      });
+
+      it("returns exact thirteen-field scenario response projection and validates field types", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+        expect(Object.keys(res.body)).toEqual(["scenario"]);
+
+        const s = res.body.scenario;
+        const scenarioKeys = Object.keys(s).sort();
+        expect(scenarioKeys).toEqual([
+          "conditions",
+          "createdAt",
+          "delayMs",
+          "failureType",
+          "id",
+          "isDefault",
+          "name",
+          "priority",
+          "responseBody",
+          "responseHeaders",
+          "routeId",
+          "statusCode",
+          "updatedAt",
+        ]);
+
+        expect(typeof s.id).toBe("string");
+        expect(typeof s.routeId).toBe("string");
+        expect(typeof s.name).toBe("string");
+        expect(typeof s.isDefault).toBe("boolean");
+        expect(typeof s.priority).toBe("number");
+        expect(typeof s.statusCode).toBe("number");
+        expect(typeof s.responseBody).toBe("string");
+        expect(typeof s.responseHeaders).toBe("object");
+        expect(typeof s.delayMs).toBe("number");
+        expect(s.failureType).toBeNull();
+        expect(typeof s.createdAt).toBe("string");
+        expect(typeof s.updatedAt).toBe("string");
+        expect(Array.isArray(s.conditions)).toBe(true);
+
+        expect(Number.isNaN(Date.parse(s.createdAt))).toBe(false);
+        expect(Number.isNaN(Date.parse(s.updatedAt))).toBe(false);
+
+        // Verify parent and internal database fields are strictly omitted
+        expect((s as any).projectId).toBeUndefined();
+        expect((s as any).endpointId).toBeUndefined();
+        expect((s as any).ownerId).toBeUndefined();
+      });
+
+      it("returns exact seven-field condition response projection and validates field types", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.conditions.length).toBeGreaterThan(0);
+
+        for (const cond of res.body.scenario.conditions) {
+          const condKeys = Object.keys(cond).sort();
+          expect(condKeys).toEqual([
+            "createdAt",
+            "id",
+            "operator",
+            "property",
+            "scenarioId",
+            "source",
+            "value",
+          ]);
+
+          expect(typeof cond.id).toBe("string");
+          expect(typeof cond.scenarioId).toBe("string");
+          expect(typeof cond.source).toBe("string");
+          expect(typeof cond.property).toBe("string");
+          expect(typeof cond.operator).toBe("string");
+          expect(typeof cond.createdAt).toBe("string");
+          expect(Number.isNaN(Date.parse(cond.createdAt))).toBe(false);
+
+          // Verify parent and internal database fields are strictly omitted
+          expect((cond as any).routeId).toBeUndefined();
+          expect((cond as any).endpointId).toBeUndefined();
+          expect((cond as any).projectId).toBeUndefined();
+        }
+      });
+    });
+
+    describe("Condition Ordering", () => {
+      it("orders conditions deterministically by createdAt ASC and id ASC tie-breaking", async () => {
+        // Dedicated route for ordering assertions
+        const routeRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+          .set("Cookie", userACookie)
+          .send({ method: "POST", path: "/ordering-test" });
+        expect(routeRes.status).toBe(201);
+        const orderRouteId = routeRes.body.route.id;
+
+        // Create scenario
+        const [orderSc] = await connection.db
+          .insert(scenarios)
+          .values({
+            routeId: orderRouteId,
+            name: "ordering-scenario",
+            isDefault: false,
+            priority: 100,
+            statusCode: 200,
+          })
+          .returning();
+
+        // Condition 1: Older createdAt
+        const [cOlder] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: orderSc.id,
+            source: "header",
+            property: "x-older",
+            operator: "exists",
+            value: null,
+            createdAt: new Date("2026-01-01T08:00:00.000Z"),
+          })
+          .returning();
+
+        // Condition 2: Newer createdAt
+        const [cNewer] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: orderSc.id,
+            source: "query",
+            property: "newer",
+            operator: "exists",
+            value: null,
+            createdAt: new Date("2026-01-01T09:00:00.000Z"),
+          })
+          .returning();
+
+        // Conditions 3 & 4: Identical createdAt timestamp to test id ASC tie-breaking
+        const tieTimestamp = new Date("2026-01-01T10:00:00.000Z");
+        const tieIdFirst = "00000000-0000-4000-8000-000000000001";
+        const tieIdSecond = "00000000-0000-4000-8000-000000000002";
+
+        // Insert tieIdSecond FIRST, followed by tieIdFirst, guaranteeing insertion order conflicts with id ASC
+        const [cTieSecond] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            id: tieIdSecond,
+            scenarioId: orderSc.id,
+            source: "header",
+            property: "tie-b",
+            operator: "exists",
+            value: null,
+            createdAt: tieTimestamp,
+          })
+          .returning();
+
+        const [cTieFirst] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            id: tieIdFirst,
+            scenarioId: orderSc.id,
+            source: "header",
+            property: "tie-a",
+            operator: "exists",
+            value: null,
+            createdAt: tieTimestamp,
+          })
+          .returning();
+
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${orderRouteId}/scenarios/${orderSc.id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+
+        const expectedTieOrder = [cTieSecond.id, cTieFirst.id].sort((a, b) =>
+          a < b ? -1 : a > b ? 1 : 0,
+        );
+
+        const returnedConditionIds = res.body.scenario.conditions.map(
+          (c: any) => c.id,
+        );
+
+        expect(returnedConditionIds).toEqual([
+          cOlder.id,
+          cNewer.id,
+          ...expectedTieOrder,
+        ]);
+      });
+    });
+
+    describe("JSON Values and Type Preservation", () => {
+      it("preserves strings, numbers, booleans, arrays, and nested objects in condition values", async () => {
+        const routeRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+          .set("Cookie", userACookie)
+          .send({ method: "POST", path: "/json-values-test" });
+        expect(routeRes.status).toBe(201);
+        const jsonRouteId = routeRes.body.route.id;
+
+        const [jsonSc] = await connection.db
+          .insert(scenarios)
+          .values({
+            routeId: jsonRouteId,
+            name: "json-rich-scenario",
+            isDefault: false,
+            priority: 200,
+            statusCode: 200,
+          })
+          .returning();
+
+        // 1. String value
+        const [cStr] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: jsonSc.id,
+            source: "header",
+            property: "x-string",
+            operator: "equals",
+            value: "test-value",
+          })
+          .returning();
+
+        // 2. Integer number
+        const [cInt] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: jsonSc.id,
+            source: "body",
+            property: "count",
+            operator: "equals",
+            value: 42,
+          })
+          .returning();
+
+        // 3. Float number
+        const [cFloat] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: jsonSc.id,
+            source: "body",
+            property: "score",
+            operator: "equals",
+            value: 99.5,
+          })
+          .returning();
+
+        // 4. Boolean true and false
+        const [cBoolTrue] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: jsonSc.id,
+            source: "query",
+            property: "is_active",
+            operator: "equals",
+            value: true,
+          })
+          .returning();
+
+        const [cBoolFalse] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: jsonSc.id,
+            source: "query",
+            property: "is_deleted",
+            operator: "equals",
+            value: false,
+          })
+          .returning();
+
+        // 5. Array value
+        const [cArr] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: jsonSc.id,
+            source: "body",
+            property: "tags",
+            operator: "equals",
+            value: ["alpha", 123, true, null],
+          })
+          .returning();
+
+        // 6. Nested object value
+        const nestedData = {
+          user: {
+            id: 101,
+            profile: {
+              role: "admin",
+              permissions: ["read", "write"],
+            },
+          },
+        };
+        const [cObj] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: jsonSc.id,
+            source: "body",
+            property: "profile",
+            operator: "equals",
+            value: nestedData,
+          })
+          .returning();
+
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${jsonRouteId}/scenarios/${jsonSc.id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+
+        const conditionsById = new Map<string, any>(
+          res.body.scenario.conditions.map((c: any) => [c.id, c]),
+        );
+
+        expect(conditionsById.get(cStr.id).value).toBe("test-value");
+        expect(conditionsById.get(cInt.id).value).toBe(42);
+        expect(conditionsById.get(cFloat.id).value).toBe(99.5);
+        expect(conditionsById.get(cBoolTrue.id).value).toBe(true);
+        expect(conditionsById.get(cBoolFalse.id).value).toBe(false);
+        expect(conditionsById.get(cArr.id).value).toEqual(["alpha", 123, true, null]);
+        expect(conditionsById.get(cObj.id).value).toEqual(nestedData);
+      });
+
+      it("handles JSON null vs SQL NULL correctly in both HTTP response and direct database representations", async () => {
+        const routeRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+          .set("Cookie", userACookie)
+          .send({ method: "POST", path: "/null-representations-test" });
+        expect(routeRes.status).toBe(201);
+        const nullRouteId = routeRes.body.route.id;
+
+        const [nullSc] = await connection.db
+          .insert(scenarios)
+          .values({
+            routeId: nullRouteId,
+            name: "null-scenario",
+            isDefault: false,
+            priority: 300,
+            statusCode: 200,
+          })
+          .returning();
+
+        // Condition 1: exists operator with SQL NULL value
+        const [cSqlNull] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: nullSc.id,
+            source: "header",
+            property: "x-token",
+            operator: "exists",
+            value: null,
+          })
+          .returning();
+
+        // Condition 2: equals operator with JSON null ('null'::jsonb) value
+        const [cJsonNull] = await connection.db
+          .insert(scenarioConditions)
+          .values({
+            scenarioId: nullSc.id,
+            source: "body",
+            property: "nullable_field",
+            operator: "equals",
+            value: sql`'null'::jsonb`,
+          })
+          .returning();
+
+        // 1. Direct database verification: verify actual database representation
+        const [sqlNullDbRow] = await connection.db
+          .select({
+            valIsNull: sql<boolean>`${scenarioConditions.value} IS NULL`,
+            jsonbType: sql<string | null>`jsonb_typeof(${scenarioConditions.value})`,
+          })
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.id, cSqlNull.id));
+
+        expect(sqlNullDbRow.valIsNull).toBe(true);
+        expect(sqlNullDbRow.jsonbType).toBeNull();
+
+        const [jsonNullDbRow] = await connection.db
+          .select({
+            valIsNull: sql<boolean>`${scenarioConditions.value} IS NULL`,
+            jsonbType: sql<string | null>`jsonb_typeof(${scenarioConditions.value})`,
+          })
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.id, cJsonNull.id));
+
+        expect(jsonNullDbRow.valIsNull).toBe(false);
+        expect(jsonNullDbRow.jsonbType).toBe("null");
+
+        // 2. HTTP response verification: HTTP JSON serialization represents both as null
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${nullRouteId}/scenarios/${nullSc.id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+
+        const conditionsById = new Map<string, any>(
+          res.body.scenario.conditions.map((c: any) => [c.id, c]),
+        );
+
+        expect(conditionsById.get(cSqlNull.id).value).toBeNull();
+        expect(conditionsById.get(cJsonNull.id).value).toBeNull();
+      });
+
+      it("preserves responseHeaders object and custom responseBody", async () => {
+        const routeRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+          .set("Cookie", userACookie)
+          .send({ method: "POST", path: "/headers-and-body-test" });
+        expect(routeRes.status).toBe(201);
+        const headersRouteId = routeRes.body.route.id;
+
+        const customHeaders = {
+          "x-api-version": "2026-11-01",
+          "content-type": "application/json; charset=utf-8",
+          "x-rate-limit-remaining": "99",
+        };
+        const customBody = JSON.stringify({ message: "Hello, ShadowAPI!" });
+
+        const [customSc] = await connection.db
+          .insert(scenarios)
+          .values({
+            routeId: headersRouteId,
+            name: "headers-and-body-scenario",
+            isDefault: false,
+            priority: 400,
+            statusCode: 201,
+            responseBody: customBody,
+            responseHeaders: customHeaders,
+            delayMs: 100,
+            failureType: null,
+          })
+          .returning();
+
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${headersRouteId}/scenarios/${customSc.id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.responseHeaders).toEqual(customHeaders);
+        expect(res.body.scenario.responseBody).toBe(customBody);
+        expect(res.body.scenario.statusCode).toBe(201);
+        expect(res.body.scenario.delayMs).toBe(100);
+      });
+    });
+
+    describe("Read-Only Guarantees", () => {
+      it("performs read-only retrieval without mutating scenario, condition, or route records", async () => {
+        // Dedicated route with scenario and conditions
+        const routeRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+          .set("Cookie", userACookie)
+          .send({ method: "GET", path: "/read-only-retrieval-check" });
+        expect(routeRes.status).toBe(201);
+        const roRouteId = routeRes.body.route.id;
+
+        const [roScenario] = await connection.db
+          .insert(scenarios)
+          .values({
+            routeId: roRouteId,
+            name: "read-only-scenario",
+            isDefault: false,
+            priority: 500,
+            statusCode: 200,
+            responseBody: JSON.stringify({ readOnly: true }),
+            responseHeaders: { "x-ro": "verified" },
+            delayMs: 50,
+            failureType: null,
+          })
+          .returning();
+
+        await connection.db.insert(scenarioConditions).values([
+          {
+            scenarioId: roScenario.id,
+            source: "header",
+            property: "x-ro-check-1",
+            operator: "exists",
+            value: null,
+          },
+          {
+            scenarioId: roScenario.id,
+            source: "query",
+            property: "x-ro-check-2",
+            operator: "equals",
+            value: "ro-val",
+          },
+        ]);
+
+        // 1. Snapshot database records before retrieval
+        const [scenarioBefore] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, roScenario.id));
+        expect(scenarioBefore).toBeDefined();
+
+        const conditionsBefore = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, roScenario.id))
+          .orderBy(asc(scenarioConditions.id));
+        expect(conditionsBefore).toHaveLength(2);
+
+        const [routeBefore] = await connection.db
+          .select()
+          .from(routes)
+          .where(eq(routes.id, roRouteId));
+        expect(routeBefore).toBeDefined();
+
+        // 2. Execute retrieval via HTTP GET
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${roRouteId}/scenarios/${roScenario.id}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(200);
+
+        // 3. Snapshot database records after retrieval
+        const [scenarioAfter] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, roScenario.id));
+        expect(scenarioAfter).toBeDefined();
+
+        const conditionsAfter = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, roScenario.id))
+          .orderBy(asc(scenarioConditions.id));
+
+        const [routeAfter] = await connection.db
+          .select()
+          .from(routes)
+          .where(eq(routes.id, roRouteId));
+        expect(routeAfter).toBeDefined();
+
+        // 4. Assert all database values and timestamps remain strictly unchanged
+        expect(scenarioAfter.id).toBe(scenarioBefore.id);
+        expect(scenarioAfter.routeId).toBe(scenarioBefore.routeId);
+        expect(scenarioAfter.name).toBe(scenarioBefore.name);
+        expect(scenarioAfter.isDefault).toBe(scenarioBefore.isDefault);
+        expect(scenarioAfter.priority).toBe(scenarioBefore.priority);
+        expect(scenarioAfter.statusCode).toBe(scenarioBefore.statusCode);
+        expect(scenarioAfter.responseBody).toBe(scenarioBefore.responseBody);
+        expect(scenarioAfter.responseHeaders).toEqual(scenarioBefore.responseHeaders);
+        expect(scenarioAfter.delayMs).toBe(scenarioBefore.delayMs);
+        expect(scenarioAfter.failureType).toBe(scenarioBefore.failureType);
+        expect(scenarioAfter.createdAt.getTime()).toBe(scenarioBefore.createdAt.getTime());
+        expect(scenarioAfter.updatedAt.getTime()).toBe(scenarioBefore.updatedAt.getTime());
+
+        expect(conditionsAfter).toEqual(conditionsBefore);
+
+        expect(routeAfter.id).toBe(routeBefore.id);
+        expect(routeAfter.createdAt.getTime()).toBe(routeBefore.createdAt.getTime());
+        expect(routeAfter.updatedAt.getTime()).toBe(routeBefore.updatedAt.getTime());
+      });
+    });
+  },
+);

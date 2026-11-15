@@ -15,6 +15,17 @@ export const scenarioParamsSchema = singleRouteParamsSchema;
 export type ScenarioParams = SingleRouteParams;
 
 /**
+ * Route parameter validation schema for single-scenario endpoints expecting
+ * `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId`.
+ *
+ * Reuses `scenarioParamsSchema` and validates `:scenarioId` as a UUID.
+ */
+export const singleScenarioParamsSchema = scenarioParamsSchema.extend({
+  scenarioId: z.string().uuid({ message: "Invalid scenario ID format" }),
+});
+export type SingleScenarioParams = z.infer<typeof singleScenarioParamsSchema>;
+
+/**
  * Recursive JSON value type and schema.
  * Prevents usage of TypeScript `any` for condition values while accepting
  * any valid JSON data (string, number, boolean, null, object, array).

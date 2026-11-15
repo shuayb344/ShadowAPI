@@ -14,6 +14,7 @@ import {
 import {
   createScenarioSchema,
   scenarioParamsSchema,
+  singleScenarioParamsSchema,
 } from "./scenarios.schema.js";
 
 export const SCENARIO_NAME_UNIQUE_CONSTRAINT = "scenarios_route_name_unique";
@@ -176,6 +177,111 @@ export function createScenariosRouter({
       }));
 
       res.status(200).json({ scenarios: responseScenarios });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:scenarioId", async (req, res, next) => {
+    try {
+      const paramsResult = singleScenarioParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId, routeId, scenarioId } = paramsResult.data;
+
+      const result = await db.transaction(
+        async (tx) => {
+          // Query 1: retrieve the scenario through the full ownership hierarchy
+          const [scenario] = await tx
+            .select({
+              id: scenarios.id,
+              routeId: scenarios.routeId,
+              name: scenarios.name,
+              isDefault: scenarios.isDefault,
+              priority: scenarios.priority,
+              statusCode: scenarios.statusCode,
+              responseBody: scenarios.responseBody,
+              responseHeaders: scenarios.responseHeaders,
+              delayMs: scenarios.delayMs,
+              failureType: scenarios.failureType,
+              createdAt: scenarios.createdAt,
+              updatedAt: scenarios.updatedAt,
+            })
+            .from(scenarios)
+            .innerJoin(routes, eq(scenarios.routeId, routes.id))
+            .innerJoin(endpoints, eq(routes.endpointId, endpoints.id))
+            .innerJoin(projects, eq(endpoints.projectId, projects.id))
+            .where(
+              and(
+                eq(scenarios.id, scenarioId),
+                eq(scenarios.routeId, routeId),
+                eq(routes.endpointId, endpointId),
+                eq(endpoints.projectId, projectId),
+                eq(projects.ownerId, userId),
+              ),
+            );
+
+          if (!scenario) {
+            return { kind: "not_found" as const };
+          }
+
+          // Query 2: retrieve all conditions for the scenario
+          const conditions = await tx
+            .select({
+              id: scenarioConditions.id,
+              scenarioId: scenarioConditions.scenarioId,
+              source: scenarioConditions.source,
+              property: scenarioConditions.property,
+              operator: scenarioConditions.operator,
+              value: scenarioConditions.value,
+              createdAt: scenarioConditions.createdAt,
+            })
+            .from(scenarioConditions)
+            .where(eq(scenarioConditions.scenarioId, scenarioId))
+            .orderBy(
+              asc(scenarioConditions.createdAt),
+              asc(scenarioConditions.id),
+            );
+
+          return {
+            kind: "found" as const,
+            scenario: {
+              ...scenario,
+              conditions,
+            },
+          };
+        },
+        {
+          isolationLevel: "repeatable read",
+          accessMode: "read only",
+        },
+      );
+
+      if (result.kind === "not_found") {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      res.status(200).json({ scenario: result.scenario });
     } catch (error) {
       next(error);
     }
