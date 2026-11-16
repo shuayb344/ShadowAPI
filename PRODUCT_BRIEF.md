@@ -216,7 +216,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     parent resources return the generic HTTP 404 response (`Project not found`), leaking no existence information. Successful creation returns
     HTTP 201 Created with `{ "scenario": { ... } }`, explicitly projecting 12 scenario fields and an array of 7-field condition objects.
   - Scenario retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) is implemented in the dedicated
-    scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 117 tests; pending commit, not deployed).
+    scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 117 tests).
     It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
     and executes inside a single read-only transaction with repeatable-read isolation (`isolationLevel: "repeatable read", accessMode: "read only"`).
     The transaction traverses the full 4-tier ownership hierarchy across `scenarios → routes → endpoints → projects` (`projects.ownerId = userId`)
@@ -225,7 +225,19 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     resource existence details. Condition ordering is deterministic (`createdAt ASC`, `id ASC`), and condition values preserve JSON scalar types,
     including distinctions between SQL `NULL` and JSON `null`. Successful retrieval returns HTTP 200 with `{ "scenario": { ... } }`, explicitly
     projecting 12 scenario fields and an array of 7-field condition objects.
-- **Pending:** Scenario updating, deletion, condition editing, and public mock serving remain to be implemented.
+  - Scenario updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) is implemented in the dedicated
+    scenarios module (`apps/api/src/scenarios/`) and verified with 32 integration tests and 32 schema unit tests (bringing the scenarios test suite to 181 tests; pending commit, not deployed).
+    It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
+    and strictly validates the partial update payload (`updateScenarioSchema`), rejecting empty bodies, unknown properties, server-managed fields (`id`, `routeId`, `isDefault`, `createdAt`, `updatedAt`),
+    and explicit `null` on non-nullable fields. It executes within a single database transaction that verifies the 4-tier hierarchy across `scenarios → routes → endpoints → projects` (`projects.ownerId = userId`)
+    and acquires an exclusive row lock on the target scenario (`FOR UPDATE OF scenarios`). Missing, foreign-owned, or mismatched resources return the generic HTTP 404 response (`Project not found`).
+    Post-lock effective-state validation prevents updating `priority` or `conditions` on default scenarios (HTTP 400), and validates that effective status codes 204, 205, and 304 have an effective null response body (HTTP 400).
+    Scalar updates preserve omitted fields and advance `updatedAt` monotonically using PostgreSQL-side `GREATEST(clock_timestamp(), scenarios.updated_at + interval '1 millisecond')`.
+    If `conditions` is provided, existing conditions are deleted and replaced atomically in the same transaction, adhering to 1–20 conditions, individual/aggregate size limits (up to 256 KiB serialized JSON),
+    proper SQL `NULL` (for `exists`/`not_exists`) versus JSONB `'null'::jsonb` (for `equals`/`not_equals` with `null`), and deterministic ordering (`createdAt ASC, id ASC`).
+    Renaming collisions on `(route_id, name)` are caught and returned as HTTP 409 Conflict. Successful updates return HTTP 200 with `{ "scenario": { ... } }`,
+    projecting a 13-key scenario object (12 scenario fields plus the conditions array).
+- **Pending:** Scenario deletion, condition editing, and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

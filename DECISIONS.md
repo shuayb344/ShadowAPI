@@ -689,7 +689,7 @@ deployment (Phase 6).
   and an 8 MiB route-scoped raw request JSON transport limit). Successful creation returns HTTP 201 Created with `{ "scenario": { ... } }`,
   projecting 12 scenario fields and an array of 7-field condition objects.
 - **Update (2026-11-16):** Scenario retrieval is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`)
-  in the dedicated module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 117 tests; pending commit, not deployed).
+  in the dedicated module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 117 tests).
   Path parameters `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` are validated as UUIDs (`singleScenarioParamsSchema`).
   Complete parent-child resource ownership is verified across `scenarios → routes → endpoints → projects` scoped by
   `scenarios.id = scenarioId AND scenarios.routeId = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`,
@@ -699,6 +699,22 @@ deployment (Phase 6).
   database snapshot without acquiring row locks. Successful retrieval returns HTTP 200 with `{ "scenario": { ... } }`, projecting exactly 12 scenario
   fields and a `conditions` array of 7-field condition objects. Conditions are deterministically ordered by `createdAt ASC` and `id ASC` (tie-breaking).
   Condition values preserve strict JSON scalar types and distinguish SQL `NULL` from JSON `null`.
+- **Update (2026-11-16):** Scenario updating is implemented (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`)
+  in the dedicated module (`apps/api/src/scenarios/`) and verified with 32 integration tests and 32 schema unit tests (bringing the scenarios test suite to 181 tests; pending commit, not deployed).
+  Path parameters `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` are validated as UUIDs (`singleScenarioParamsSchema`).
+  The partial update payload is validated by `updateScenarioSchema`, which strictly rejects empty payloads, unrecognized properties,
+  server-managed fields (`id`, `routeId`, `isDefault`, `createdAt`, `updatedAt`), and explicit `null` on non-nullable fields.
+  Execution occurs within a single database transaction verifying complete parent-child resource ownership across `scenarios → routes → endpoints → projects`
+  scoped by `scenarios.id = scenarioId AND scenarios.routeId = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`,
+  while acquiring an exclusive pessimistic row lock on the target scenario (`FOR UPDATE OF scenarios`).
+  Missing, foreign, or mismatched resources return the generic HTTP 404 response (`Project not found`), completely preventing resource existence leakage.
+  Post-lock effective-state validation enforces that default scenarios cannot have their `priority` or `conditions` updated (HTTP 400),
+  and verifies that effective status codes 204, 205, and 304 cannot have a non-null response body (HTTP 400).
+  Scalar field updates preserve omitted fields and advance `updatedAt` monotonically using `GREATEST(clock_timestamp(), scenarios.updated_at + interval '1 millisecond')`.
+  If `conditions` is provided, existing conditions are deleted and replacement conditions (1–20 conditions, individual/aggregate limits up to 256 KiB)
+  are inserted atomically within the transaction, storing SQL `NULL` for `exists`/`not_exists` and `'null'::jsonb` for `equals`/`not_equals` with `null`.
+  If `conditions` is omitted, existing conditions are preserved intact. Scenario renames that conflict with another scenario on the same route return HTTP 409 Conflict.
+  Successful updates return HTTP 200 with `{ "scenario": { ... } }`, projecting a 13-key scenario object (12 scenario fields plus the conditions array).
 
 ---
 
@@ -862,7 +878,7 @@ deployment (Phase 6).
 | 015 | Approved initial data-model decisions | Accepted (hierarchy: projects → endpoints → routes → scenarios → scenario_conditions; updated by ADR-018–021) |
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
-| 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario listing, creation, and retrieval implemented and verified; scenario updating/deletion pending) |
+| 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario listing, creation, retrieval, and updating implemented and verified; scenario deletion pending) |
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD (creation, listing, retrieval, updating, deletion), route path normalization, and route CRUD (creation, listing, retrieval, updating, deletion) implemented; mock routing pending |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
