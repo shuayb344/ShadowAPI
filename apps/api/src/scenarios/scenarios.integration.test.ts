@@ -23,6 +23,9 @@ import {
   createScenarioSchema,
   jsonValueSchema,
   inspectJsonValue,
+  responseHeadersSchema,
+  updateScenarioSchema,
+  type UpdateScenarioInput,
   MAX_CONDITION_VALUE_BYTES,
   MAX_AGGREGATE_CONDITION_BYTES,
   MAX_CONDITION_NESTING_DEPTH,
@@ -4680,3 +4683,1342 @@ describeWithDatabase(
     });
   },
 );
+
+describeWithDatabase(
+  "Scenario Updating Endpoint (PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId)",
+  () => {
+    let connection: DatabaseConnection;
+    let auth: ReturnType<typeof createAuth>;
+    let app: ReturnType<typeof createApp>;
+
+    // User A (Primary)
+    let userAId: string;
+    let userACookie: string;
+    let projectAId: string;
+    let projectA2Id: string;
+    let endpointAId: string;
+    let endpointA2Id: string;
+    let routeAId: string;
+    let routeA2Id: string;
+    let defaultScenarioAId: string;
+    let conditionalScenarioAId: string;
+    let siblingScenarioAId: string;
+
+    // User B (Foreign user for ownership isolation)
+    let userBId: string;
+    let userBCookie: string;
+    let projectBId: string;
+    let endpointBId: string;
+    let routeBId: string;
+    let defaultScenarioBId: string;
+    let scenarioBId: string;
+
+    beforeAll(async () => {
+      const url = getTestDatabaseUrl();
+      connection = createDatabaseConnection(url);
+
+      auth = createAuth(connection.db, {
+        baseUrl: "http://localhost:3000",
+        secret: "test-auth-secret-for-scenarios-update-integration-tests",
+        google: null,
+      });
+
+      app = createApp({ auth, db: connection.db });
+
+      // Register User A
+      const userAEmail = `sc-update-user-a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userARes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User A",
+        });
+      expect(userARes.status).toBe(200);
+      userACookie = extractCookies(userARes);
+      userAId = userARes.body.user.id;
+
+      // Create Project A under User A
+      const projARes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Alpha" });
+      expect(projARes.status).toBe(201);
+      projectAId = projARes.body.id;
+
+      // Create Project A2 under User A
+      const projA2Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Alpha 2" });
+      expect(projA2Res.status).toBe(201);
+      projectA2Id = projA2Res.body.id;
+
+      // Create Endpoint A under Project A
+      const epARes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha" });
+      expect(epARes.status).toBe(201);
+      endpointAId = epARes.body.id;
+
+      // Create Endpoint A2 under Project A2
+      const epA2Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha 2" });
+      expect(epA2Res.status).toBe(201);
+      endpointA2Id = epA2Res.body.id;
+
+      // Create Route A under Endpoint A
+      const routeARes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/items" });
+      expect(routeARes.status).toBe(201);
+      routeAId = routeARes.body.route.id;
+
+      const [defaultScA] = await connection.db
+        .select({ id: scenarios.id })
+        .from(scenarios)
+        .where(and(eq(scenarios.routeId, routeAId), eq(scenarios.isDefault, true)));
+      expect(defaultScA).toBeDefined();
+      defaultScenarioAId = defaultScA.id;
+
+      // Create Route A2 under Endpoint A2
+      const routeA2Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints/${endpointA2Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/other-items" });
+      expect(routeA2Res.status).toBe(201);
+      routeA2Id = routeA2Res.body.route.id;
+
+      // Create Conditional Scenario on Route A
+      const condScRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "vip-discount",
+          priority: 100,
+          statusCode: 200,
+          responseBody: JSON.stringify({ discount: 0.2 }),
+          responseHeaders: { "x-tier": "vip" },
+          delayMs: 50,
+          failureType: null,
+          conditions: [
+            { source: "header", property: "x-vip", operator: "equals", value: "true" },
+          ],
+        });
+      expect(condScRes.status).toBe(201);
+      conditionalScenarioAId = condScRes.body.scenario.id;
+
+      // Create Sibling Scenario on Route A
+      const sibScRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "standard-user",
+          priority: 50,
+          statusCode: 200,
+          conditions: [
+            { source: "header", property: "x-standard", operator: "exists" },
+          ],
+        });
+      expect(sibScRes.status).toBe(201);
+      siblingScenarioAId = sibScRes.body.scenario.id;
+
+      // Register User B
+      const userBEmail = `sc-update-user-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userBRes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User B",
+        });
+      expect(userBRes.status).toBe(200);
+      userBCookie = extractCookies(userBRes);
+      userBId = userBRes.body.user.id;
+
+      // Create Project B under User B
+      const projBRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Project Beta" });
+      expect(projBRes.status).toBe(201);
+      projectBId = projBRes.body.id;
+
+      // Create Endpoint B under Project B
+      const epBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints`)
+        .set("Cookie", userBCookie)
+        .send({ name: "Endpoint Beta" });
+      expect(epBRes.status).toBe(201);
+      endpointBId = epBRes.body.id;
+
+      // Create Route B under Endpoint B
+      const routeBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes`)
+        .set("Cookie", userBCookie)
+        .send({ method: "GET", path: "/beta" });
+      expect(routeBRes.status).toBe(201);
+      routeBId = routeBRes.body.route.id;
+
+      const [defaultScB] = await connection.db
+        .select({ id: scenarios.id })
+        .from(scenarios)
+        .where(and(eq(scenarios.routeId, routeBId), eq(scenarios.isDefault, true)));
+      expect(defaultScB).toBeDefined();
+      defaultScenarioBId = defaultScB.id;
+
+      // Create Scenario under Route B
+      const scBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes/${routeBId}/scenarios`)
+        .set("Cookie", userBCookie)
+        .send({
+          name: "user-b-scenario",
+          priority: 10,
+          conditions: [{ source: "header", property: "x-user-b", operator: "exists" }],
+        });
+      expect(scBRes.status).toBe(201);
+      scenarioBId = scBRes.body.scenario.id;
+    });
+
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+        await connection.close();
+      }
+    });
+
+    describe("Authentication", () => {
+      it("rejects unauthenticated request with HTTP 401", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+      });
+
+      it("rejects invalid session cookie with HTTP 401", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", "better-auth.session_token=invalid-token-12345")
+          .send({ name: "new-name" });
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+      });
+    });
+
+    describe("Path Parameter Validation", () => {
+      it("rejects invalid projectId format with HTTP 400", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/not-a-uuid/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid project ID format");
+      });
+
+      it("rejects invalid endpointId format with HTTP 400", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/not-a-uuid/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid endpoint ID format");
+      });
+
+      it("rejects invalid routeId format with HTTP 400", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/not-a-uuid/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid route ID format");
+      });
+
+      it("rejects invalid scenarioId format with HTTP 400", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/not-a-uuid`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid scenario ID format");
+      });
+    });
+
+    describe("Resource Hierarchy and Authorization (404 Masking)", () => {
+      const nonExistentUuid = "00000000-0000-4000-8000-000000000000";
+
+      it("returns generic 404 for nonexistent projectId", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${nonExistentUuid}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+      });
+
+      it("returns generic 404 for foreign-owned project (User B's project accessed by User A)", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes/${routeBId}/scenarios/${scenarioBId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "hacked-name" });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+      });
+
+      it("returns generic 404 for nonexistent endpointId", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${nonExistentUuid}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+      });
+
+      it("returns generic 404 for endpoint belonging to another project", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointA2Id}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+      });
+
+      it("returns generic 404 for nonexistent routeId", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${nonExistentUuid}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+      });
+
+      it("returns generic 404 for route belonging to another endpoint", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeA2Id}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+      });
+
+      it("returns generic 404 for nonexistent scenarioId", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${nonExistentUuid}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+      });
+
+      it("returns generic 404 for scenario belonging to another route", async () => {
+        // scenarioBId belongs to routeBId
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${scenarioBId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "new-name" });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+      });
+    });
+
+    describe("Default Scenario Updates & Restrictions", () => {
+      it("updates scalar fields on default scenario while keeping isDefault: true", async () => {
+        const updatePayload = {
+          name: "default-fallback-renamed",
+          statusCode: 200,
+          responseBody: JSON.stringify({ status: "default fallback response" }),
+          responseHeaders: { "x-default-header": "v1" },
+          delayMs: 120,
+          failureType: null,
+        };
+
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send(updatePayload);
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.id).toBe(defaultScenarioAId);
+        expect(res.body.scenario.name).toBe("default-fallback-renamed");
+        expect(res.body.scenario.isDefault).toBe(true);
+        expect(res.body.scenario.priority).toBeNull();
+        expect(res.body.scenario.statusCode).toBe(200);
+        expect(res.body.scenario.responseBody).toBe(JSON.stringify({ status: "default fallback response" }));
+        expect(res.body.scenario.responseHeaders).toEqual({ "x-default-header": "v1" });
+        expect(res.body.scenario.delayMs).toBe(120);
+        expect(res.body.scenario.failureType).toBeNull();
+        expect(res.body.scenario.conditions).toEqual([]);
+
+        // Verify in database
+        const [dbScenario] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, defaultScenarioAId));
+        expect(dbScenario.isDefault).toBe(true);
+        expect(dbScenario.name).toBe("default-fallback-renamed");
+        expect(dbScenario.priority).toBeNull();
+      });
+
+      it("rejects priority update on default scenario with HTTP 400", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ priority: 100 });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Default scenario cannot have a priority");
+      });
+
+      it("rejects conditions update on default scenario with HTTP 400", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({
+            conditions: [
+              { source: "query", property: "q", operator: "exists" },
+            ],
+          });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Default scenario cannot have conditions");
+      });
+    });
+
+    describe("Conditional Scenario Updates & Partial Updates", () => {
+      it("updates scalar fields on conditional scenario", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "vip-discount-updated",
+            priority: 250,
+            statusCode: 202,
+            delayMs: 300,
+            failureType: "http_error",
+          });
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.name).toBe("vip-discount-updated");
+        expect(res.body.scenario.priority).toBe(250);
+        expect(res.body.scenario.statusCode).toBe(202);
+        expect(res.body.scenario.delayMs).toBe(300);
+        expect(res.body.scenario.failureType).toBe("http_error");
+        expect(res.body.scenario.conditions).toHaveLength(1);
+      });
+
+      it("preserves omitted fields when updating only one field", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ delayMs: 450 });
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.delayMs).toBe(450);
+        // Preserved previous values
+        expect(res.body.scenario.name).toBe("vip-discount-updated");
+        expect(res.body.scenario.priority).toBe(250);
+        expect(res.body.scenario.statusCode).toBe(202);
+        expect(res.body.scenario.failureType).toBe("http_error");
+        expect(res.body.scenario.conditions).toHaveLength(1);
+      });
+
+      it("clears nullable fields when explicit null is passed", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({
+            responseBody: null,
+            responseHeaders: null,
+            failureType: null,
+          });
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.responseBody).toBeNull();
+        expect(res.body.scenario.responseHeaders).toBeNull();
+        expect(res.body.scenario.failureType).toBeNull();
+
+        // Verify in database
+        const [dbRow] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, conditionalScenarioAId));
+        expect(dbRow.responseBody).toBeNull();
+        expect(dbRow.responseHeaders).toBeNull();
+        expect(dbRow.failureType).toBeNull();
+      });
+    });
+
+    describe("Effective Body and Status Code Compatibility", () => {
+      let bodyRouteId: string;
+      let bodyScenarioId: string;
+
+      beforeAll(async () => {
+        const rRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+          .set("Cookie", userACookie)
+          .send({ method: "POST", path: "/body-status-checks" });
+        bodyRouteId = rRes.body.route.id;
+
+        const scRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${bodyRouteId}/scenarios`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "scenario-with-body",
+            priority: 100,
+            statusCode: 200,
+            responseBody: '{"message":"hello"}',
+            conditions: [{ source: "header", property: "x-t", operator: "exists" }],
+          });
+        bodyScenarioId = scRes.body.scenario.id;
+      });
+
+      it("rejects updating statusCode to 204 when existing scenario has a non-null responseBody", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${bodyRouteId}/scenarios/${bodyScenarioId}`)
+          .set("Cookie", userACookie)
+          .send({ statusCode: 204 });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Status code 204 cannot have a response body");
+      });
+
+      it("accepts updating statusCode to 204 when responseBody: null is explicitly provided", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${bodyRouteId}/scenarios/${bodyScenarioId}`)
+          .set("Cookie", userACookie)
+          .send({ statusCode: 204, responseBody: null });
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.statusCode).toBe(204);
+        expect(res.body.scenario.responseBody).toBeNull();
+      });
+
+      it("rejects updating responseBody to string when existing scenario has statusCode 204", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${bodyRouteId}/scenarios/${bodyScenarioId}`)
+          .set("Cookie", userACookie)
+          .send({ responseBody: "{\"msg\":\"forbidden\"}" });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Status code 204 cannot have a response body");
+      });
+
+      it("accepts updating responseBody to string when statusCode is simultaneously updated to 200", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${bodyRouteId}/scenarios/${bodyScenarioId}`)
+          .set("Cookie", userACookie)
+          .send({ statusCode: 200, responseBody: "{\"msg\":\"allowed\"}" });
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.statusCode).toBe(200);
+        expect(res.body.scenario.responseBody).toBe("{\"msg\":\"allowed\"}");
+      });
+    });
+
+    describe("Scenario Name Uniqueness & Conflict Handling", () => {
+      it("rejects renaming scenario to an existing scenario name on the same route with HTTP 409", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "standard-user" }); // name of siblingScenarioAId
+
+        expect(res.status).toBe(409);
+        expect(res.body).toEqual({
+          error: "Conflict",
+          message: "Scenario name already exists on this route",
+        });
+      });
+
+      it("allows updating scenario fields while keeping the scenario's own current name", async () => {
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${siblingScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ name: "standard-user", delayMs: 10 });
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.name).toBe("standard-user");
+        expect(res.body.scenario.delayMs).toBe(10);
+      });
+    });
+
+    describe("Conditions Replacement & Atomic Rollback", () => {
+      let condTestRouteId: string;
+      let condTestScenarioId: string;
+
+      beforeAll(async () => {
+        const rRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+          .set("Cookie", userACookie)
+          .send({ method: "GET", path: "/cond-replace-test" });
+        condTestRouteId = rRes.body.route.id;
+
+        const scRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${condTestRouteId}/scenarios`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "initial-scenario",
+            priority: 50,
+            conditions: [
+              { source: "query", property: "old1", operator: "exists" },
+              { source: "query", property: "old2", operator: "equals", value: "old-val" },
+            ],
+          });
+        condTestScenarioId = scRes.body.scenario.id;
+      });
+
+      it("replaces existing conditions with new conditions atomically and orders them deterministically", async () => {
+        const tieIdFirst = "00000000-0000-4000-8000-000000000001";
+        const tieIdSecond = "00000000-0000-4000-8000-000000000002";
+
+        const newConditions = [
+          { source: "header" as const, property: "x-new-1", operator: "exists" as const },
+          { source: "body" as const, property: "data.null", operator: "equals" as const, value: null },
+          { source: "query" as const, property: "search", operator: "equals" as const, value: "hello" },
+        ];
+
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${condTestRouteId}/scenarios/${condTestScenarioId}`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "conditions-replaced",
+            conditions: newConditions,
+          });
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.name).toBe("conditions-replaced");
+        expect(res.body.scenario.conditions).toHaveLength(3);
+
+        // Verify old conditions are gone
+        const allDbConditions = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, condTestScenarioId));
+        expect(allDbConditions).toHaveLength(3);
+        const properties = allDbConditions.map((c) => c.property);
+        expect(properties).not.toContain("old1");
+        expect(properties).not.toContain("old2");
+        expect(properties).toContain("x-new-1");
+        expect(properties).toContain("data.null");
+        expect(properties).toContain("search");
+
+        // Verify SQL NULL for exists and JSON null for equals in Drizzle deserialization
+        const existsCond = allDbConditions.find((c) => c.property === "x-new-1");
+        expect(existsCond?.value).toBeNull();
+
+        const jsonNullCond = allDbConditions.find((c) => c.property === "data.null");
+        expect(jsonNullCond?.value).toBeNull(); // serializes to null in JS driver
+
+        // Direct database verification using raw SQL to distinguish SQL NULL from JSONB 'null'::jsonb
+        const [sqlNullDb] = await connection.db
+          .select({
+            id: scenarioConditions.id,
+            isSqlNull: sql<boolean>`${scenarioConditions.value} IS NULL`,
+            jsonbType: sql<string | null>`jsonb_typeof(${scenarioConditions.value})`,
+          })
+          .from(scenarioConditions)
+          .where(
+            and(
+              eq(scenarioConditions.scenarioId, condTestScenarioId),
+              eq(scenarioConditions.property, "x-new-1"),
+            ),
+          );
+
+        expect(sqlNullDb.isSqlNull).toBe(true);
+        expect(sqlNullDb.jsonbType).toBeNull();
+
+        const [jsonNullDb] = await connection.db
+          .select({
+            id: scenarioConditions.id,
+            isSqlNull: sql<boolean>`${scenarioConditions.value} IS NULL`,
+            jsonbType: sql<string | null>`jsonb_typeof(${scenarioConditions.value})`,
+          })
+          .from(scenarioConditions)
+          .where(
+            and(
+              eq(scenarioConditions.scenarioId, condTestScenarioId),
+              eq(scenarioConditions.property, "data.null"),
+            ),
+          );
+
+        expect(jsonNullDb.isSqlNull).toBe(false);
+        expect(jsonNullDb.jsonbType).toBe("null");
+      });
+
+      it("rolls back transaction completely if condition insertion fails", async () => {
+        // Read current state before failure
+        const [scBefore] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, condTestScenarioId));
+        const condsBefore = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, condTestScenarioId));
+
+        // Create failing DB proxy that throws during condition insert
+        const spiedDb = new Proxy(connection.db, {
+          get(target, prop) {
+            if (prop === "transaction") {
+              return async (callback: any) => {
+                return target.transaction(async (realTx: any) => {
+                  const spiedTx = new Proxy(realTx, {
+                    get(t, p) {
+                      if (p === "insert") {
+                        return (table: any) => {
+                          if (table === scenarioConditions) {
+                            throw new Error("Simulated condition replacement failure");
+                          }
+                          return realTx.insert(table);
+                        };
+                      }
+                      return (t as any)[p];
+                    },
+                  });
+                  return callback(spiedTx);
+                });
+              };
+            }
+            return (target as any)[prop];
+          },
+        });
+
+        const failingApp = createApp({ auth, db: spiedDb });
+
+        const res = await request(failingApp)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${condTestRouteId}/scenarios/${condTestScenarioId}`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "should-not-persist-rollback",
+            conditions: [
+              { source: "query", property: "fail-prop", operator: "exists" },
+            ],
+          });
+
+        expect(res.status).toBe(500);
+
+        // Verify scenario row was NOT updated
+        const [scAfter] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, condTestScenarioId));
+        expect(scAfter.name).toBe(scBefore.name);
+        expect(scAfter.updatedAt.getTime()).toBe(scBefore.updatedAt.getTime());
+
+        // Verify original conditions were NOT deleted
+        const condsAfter = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, condTestScenarioId));
+        expect(condsAfter.length).toBe(condsBefore.length);
+      });
+    });
+
+    describe("Monotonic updatedAt Advancement & Unaffected Siblings", () => {
+      it("advances updatedAt strictly on update", async () => {
+        const [before] = await connection.db
+          .select({ updatedAt: scenarios.updatedAt })
+          .from(scenarios)
+          .where(eq(scenarios.id, siblingScenarioAId));
+
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${siblingScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ delayMs: 75 });
+
+        expect(res.status).toBe(200);
+        const updatedTime = new Date(res.body.scenario.updatedAt).getTime();
+        expect(updatedTime).toBeGreaterThan(before.updatedAt.getTime());
+      });
+
+      it("advances updatedAt on immediate consecutive update", async () => {
+        const res1 = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${siblingScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ delayMs: 80 });
+        expect(res1.status).toBe(200);
+        const time1 = new Date(res1.body.scenario.updatedAt).getTime();
+
+        const res2 = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${siblingScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ delayMs: 85 });
+        expect(res2.status).toBe(200);
+        const time2 = new Date(res2.body.scenario.updatedAt).getTime();
+
+        expect(time2).toBeGreaterThan(time1);
+      });
+
+      it("preserves sibling scenarios on the same route and sibling routes unmodified", async () => {
+        const [defScBefore] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, defaultScenarioAId));
+
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${siblingScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({ delayMs: 90 });
+        expect(res.status).toBe(200);
+
+        const [defScAfter] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, defaultScenarioAId));
+        expect(defScAfter.updatedAt.getTime()).toBe(defScBefore.updatedAt.getTime());
+        expect(defScAfter.name).toBe(defScBefore.name);
+      });
+    });
+
+    describe("Pessimistic Row Locking and Concurrency", () => {
+      it("synchronizes concurrent updates on the same scenario with FOR UPDATE OF scenarios", async () => {
+        const lockClient = await connection.pool.connect();
+        const observer = await connection.pool.connect();
+
+        let patchReqPromise: Promise<request.Response> | null = null;
+
+        try {
+          await lockClient.query("BEGIN");
+          // Lock target scenario row exclusively
+          await lockClient.query(
+            "SELECT id FROM scenarios WHERE id = $1 FOR UPDATE",
+            [siblingScenarioAId],
+          );
+
+          // Dispatch PATCH request in background; it must wait for lock
+          patchReqPromise = request(app)
+            .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${siblingScenarioAId}`)
+            .set("Cookie", userACookie)
+            .send({ delayMs: 999 })
+            .then((res) => res);
+
+          // Wait until the PATCH handler is blocked waiting for lock on scenarios
+          const waiters = await waitForLockWaiters({
+            observer,
+            blockingPid: getClientProcessId(lockClient),
+            expectedCount: 1,
+            expectedQueryPattern: /for update/i,
+            timeoutMs: 5000,
+          });
+          expect(waiters.length).toBeGreaterThanOrEqual(1);
+
+          // Release manual lock by committing
+          await lockClient.query("COMMIT");
+
+          // The blocked request should now complete successfully
+          const res = await patchReqPromise;
+          expect(res.status).toBe(200);
+          expect(res.body.scenario.delayMs).toBe(999);
+        } finally {
+          let rollbackError: Error | undefined;
+          try {
+            await lockClient.query("ROLLBACK");
+          } catch (err) {
+            rollbackError = err instanceof Error ? err : new Error(String(err));
+          }
+
+          try {
+            if (rollbackError) {
+              lockClient.release(rollbackError);
+            } else {
+              lockClient.release();
+            }
+          } catch {
+            // Avoid masking original test failure with cleanup errors
+          }
+
+          try {
+            observer.release();
+          } catch {
+            // Avoid masking original test failure with cleanup errors
+          }
+
+          if (patchReqPromise) {
+            await Promise.allSettled([patchReqPromise]);
+          }
+        }
+      }, 15000);
+    });
+  },
+);
+
+describe("Scenario Update Schema (updateScenarioSchema & responseHeadersSchema)", () => {
+  describe("Valid partial updates and supported fields", () => {
+    it("accepts updating only name", () => {
+      const res = updateScenarioSchema.safeParse({ name: "updated-name" });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.name).toBe("updated-name");
+        expect(res.data.priority).toBeUndefined();
+        expect(res.data.statusCode).toBeUndefined();
+        expect(res.data.responseBody).toBeUndefined();
+        expect(res.data.responseHeaders).toBeUndefined();
+        expect(res.data.delayMs).toBeUndefined();
+        expect(res.data.failureType).toBeUndefined();
+        expect(res.data.conditions).toBeUndefined();
+      }
+    });
+
+    it("accepts updating only priority", () => {
+      const res = updateScenarioSchema.safeParse({ priority: 500 });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.priority).toBe(500);
+      }
+    });
+
+    it("accepts updating only statusCode", () => {
+      const res = updateScenarioSchema.safeParse({ statusCode: 404 });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.statusCode).toBe(404);
+      }
+    });
+
+    it("accepts updating only responseBody (string)", () => {
+      const res = updateScenarioSchema.safeParse({
+        responseBody: '{"msg":"ok"}',
+      });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.responseBody).toBe('{"msg":"ok"}');
+      }
+    });
+
+    it("accepts updating only responseHeaders (object)", () => {
+      const res = updateScenarioSchema.safeParse({
+        responseHeaders: { "x-custom": "value" },
+      });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.responseHeaders).toEqual({ "x-custom": "value" });
+      }
+    });
+
+    it("accepts updating only delayMs", () => {
+      const res = updateScenarioSchema.safeParse({ delayMs: 1500 });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.delayMs).toBe(1500);
+      }
+    });
+
+    it("accepts updating only failureType", () => {
+      const res = updateScenarioSchema.safeParse({ failureType: "timeout" });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.failureType).toBe("timeout");
+      }
+    });
+
+    it("accepts updating only conditions", () => {
+      const res = updateScenarioSchema.safeParse({
+        conditions: [
+          {
+            source: "query",
+            property: "search",
+            operator: "equals",
+            value: "test",
+          },
+        ],
+      });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.conditions).toHaveLength(1);
+      }
+    });
+
+    it("accepts updating all supported fields simultaneously", () => {
+      const payload: UpdateScenarioInput = {
+        name: "all-fields",
+        priority: 100,
+        statusCode: 200,
+        responseBody: '{"all":true}',
+        responseHeaders: { "content-type": "application/json" },
+        delayMs: 250,
+        failureType: "http_error",
+        conditions: [
+          { source: "header", property: "x-token", operator: "exists" },
+        ],
+      };
+      const res = updateScenarioSchema.safeParse(payload);
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.name).toBe("all-fields");
+        expect(res.data.priority).toBe(100);
+        expect(res.data.statusCode).toBe(200);
+        expect(res.data.responseBody).toBe('{"all":true}');
+        expect(res.data.responseHeaders).toEqual({
+          "content-type": "application/json",
+        });
+        expect(res.data.delayMs).toBe(250);
+        expect(res.data.failureType).toBe("http_error");
+        expect(res.data.conditions).toHaveLength(1);
+      }
+    });
+  });
+
+  describe("Explicit null handling vs omission", () => {
+    it("distinguishes explicit null for responseBody", () => {
+      const res = updateScenarioSchema.safeParse({ responseBody: null });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.responseBody).toBeNull();
+      }
+    });
+
+    it("distinguishes explicit null for responseHeaders", () => {
+      const res = updateScenarioSchema.safeParse({ responseHeaders: null });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.responseHeaders).toBeNull();
+      }
+    });
+
+    it("distinguishes explicit null for failureType", () => {
+      const res = updateScenarioSchema.safeParse({ failureType: null });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.failureType).toBeNull();
+      }
+    });
+
+    it("preserves undefined for omitted nullable fields", () => {
+      const res = updateScenarioSchema.safeParse({ name: "no-nulls" });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.responseBody).toBeUndefined();
+        expect(res.data.responseHeaders).toBeUndefined();
+        expect(res.data.failureType).toBeUndefined();
+      }
+    });
+
+    it("rejects explicit null for non-nullable fields", () => {
+      expect(
+        updateScenarioSchema.safeParse({ name: null }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ priority: null }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ statusCode: null }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ delayMs: null }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ conditions: null }).success,
+      ).toBe(false);
+    });
+  });
+
+  describe("Validation of invalid values, empty objects, and unknown properties", () => {
+    it("rejects an empty object", () => {
+      const res = updateScenarioSchema.safeParse({});
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.message).toBe(
+          "At least one field must be provided for update",
+        );
+      }
+    });
+
+    it("rejects unknown properties (strict object)", () => {
+      expect(
+        updateScenarioSchema.safeParse({ unknownField: "val" }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ id: "123", name: "test" }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ routeId: "123", name: "test" })
+          .success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ isDefault: true, name: "test" })
+          .success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({
+          createdAt: new Date().toISOString(),
+          name: "test",
+        }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({
+          updatedAt: new Date().toISOString(),
+          name: "test",
+        }).success,
+      ).toBe(false);
+    });
+
+    it("rejects invalid name formats (empty, whitespace-only, > 100 chars)", () => {
+      expect(updateScenarioSchema.safeParse({ name: "" }).success).toBe(
+        false,
+      );
+      expect(updateScenarioSchema.safeParse({ name: "   " }).success).toBe(
+        false,
+      );
+      expect(
+        updateScenarioSchema.safeParse({ name: "a".repeat(101) }).success,
+      ).toBe(false);
+    });
+
+    it("rejects invalid priority (< 1, > 1000, non-integer)", () => {
+      expect(updateScenarioSchema.safeParse({ priority: 0 }).success).toBe(
+        false,
+      );
+      expect(
+        updateScenarioSchema.safeParse({ priority: 1001 }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ priority: 10.5 }).success,
+      ).toBe(false);
+    });
+
+    it("rejects invalid statusCode (< 200, > 599, non-integer)", () => {
+      expect(
+        updateScenarioSchema.safeParse({ statusCode: 199 }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ statusCode: 600 }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ statusCode: 200.5 }).success,
+      ).toBe(false);
+    });
+
+    it("rejects invalid delayMs (< 0, > 30000, non-integer)", () => {
+      expect(updateScenarioSchema.safeParse({ delayMs: -1 }).success).toBe(
+        false,
+      );
+      expect(
+        updateScenarioSchema.safeParse({ delayMs: 30001 }).success,
+      ).toBe(false);
+      expect(
+        updateScenarioSchema.safeParse({ delayMs: 10.5 }).success,
+      ).toBe(false);
+    });
+
+    it("rejects invalid failureType", () => {
+      expect(
+        updateScenarioSchema.safeParse({ failureType: "invalid_type" })
+          .success,
+      ).toBe(false);
+    });
+
+    it("rejects responseBody exceeding 1 MiB", () => {
+      const oversizedBody = "a".repeat(1024 * 1024 + 1);
+      const res = updateScenarioSchema.safeParse({ responseBody: oversizedBody });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.message).toBe(
+          "Response body cannot exceed 1 MiB",
+        );
+      }
+    });
+
+    it("rejects explicit statusCode (204/205/304) with non-null responseBody", () => {
+      expect(
+        updateScenarioSchema.safeParse({
+          statusCode: 204,
+          responseBody: "should not be here",
+        }).success,
+      ).toBe(false);
+
+      expect(
+        updateScenarioSchema.safeParse({
+          statusCode: 205,
+          responseBody: "should not be here",
+        }).success,
+      ).toBe(false);
+
+      expect(
+        updateScenarioSchema.safeParse({
+          statusCode: 304,
+          responseBody: "should not be here",
+        }).success,
+      ).toBe(false);
+
+      // Status 204 with explicit responseBody: null is allowed
+      expect(
+        updateScenarioSchema.safeParse({
+          statusCode: 204,
+          responseBody: null,
+        }).success,
+      ).toBe(true);
+    });
+  });
+
+  describe("Conditions validation and aggregate limits in updateScenarioSchema", () => {
+    it("rejects empty conditions array (minimum 1 condition)", () => {
+      const res = updateScenarioSchema.safeParse({ conditions: [] });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.message).toBe(
+          "At least one condition is required",
+        );
+      }
+    });
+
+    it("rejects conditions array exceeding 20 conditions", () => {
+      const conditions = Array.from({ length: 21 }, (_, i) => ({
+        source: "query" as const,
+        property: `p${i}`,
+        operator: "exists" as const,
+      }));
+      const res = updateScenarioSchema.safeParse({ conditions });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.message).toBe(
+          "Maximum of 20 conditions per scenario",
+        );
+      }
+    });
+
+    it("accepts exactly 20 valid conditions", () => {
+      const conditions = Array.from({ length: 20 }, (_, i) => ({
+        source: "query" as const,
+        property: `p${i}`,
+        operator: "exists" as const,
+      }));
+      const res = updateScenarioSchema.safeParse({ conditions });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.conditions).toHaveLength(20);
+      }
+    });
+
+    it("enforces aggregate condition serialized bytes limit of 256 KiB", () => {
+      const exact64KiB = "x".repeat(65534);
+      const conditions = [
+        {
+          source: "body" as const,
+          property: "c1",
+          operator: "equals" as const,
+          value: exact64KiB,
+        },
+        {
+          source: "body" as const,
+          property: "c2",
+          operator: "equals" as const,
+          value: exact64KiB,
+        },
+        {
+          source: "body" as const,
+          property: "c3",
+          operator: "equals" as const,
+          value: exact64KiB,
+        },
+        {
+          source: "body" as const,
+          property: "c4",
+          operator: "equals" as const,
+          value: exact64KiB,
+        },
+        {
+          source: "body" as const,
+          property: "c5",
+          operator: "equals" as const,
+          value: "x",
+        },
+      ];
+      const res = updateScenarioSchema.safeParse({ conditions });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(
+          res.error.issues.some((issue) =>
+            issue.message.includes(
+              "Aggregate condition values cannot exceed 256 KiB",
+            ),
+          ),
+        ).toBe(true);
+      }
+    });
+  });
+
+  describe("Response headers validation schema and creation defaults preservation", () => {
+    it("responseHeadersSchema accepts null", () => {
+      expect(responseHeadersSchema.safeParse(null).success).toBe(true);
+    });
+
+    it("responseHeadersSchema accepts valid header records", () => {
+      const res = responseHeadersSchema.safeParse({
+        "content-type": "application/json",
+        "x-api-version": "2.0",
+      });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data).toEqual({
+          "content-type": "application/json",
+          "x-api-version": "2.0",
+        });
+      }
+    });
+
+    it("responseHeadersSchema rejects invalid header names or values", () => {
+      expect(
+        responseHeadersSchema.safeParse({ "bad header": "val" }).success,
+      ).toBe(false);
+      expect(
+        responseHeadersSchema.safeParse({ "header:bad": "val" }).success,
+      ).toBe(false);
+      expect(
+        responseHeadersSchema.safeParse({ "valid-name": 123 }).success,
+      ).toBe(false);
+      expect(
+        responseHeadersSchema.safeParse({ "valid-name": "bad\x01ctrl" })
+          .success,
+      ).toBe(false);
+    });
+
+    it("responseHeadersSchema rejects duplicate header names case-insensitively", () => {
+      expect(
+        responseHeadersSchema.safeParse({
+          "X-Custom": "val1",
+          "x-custom": "val2",
+        }).success,
+      ).toBe(false);
+    });
+
+    it("verifies createScenarioSchema preserves approved defaults when optional fields are omitted", () => {
+      const res = createScenarioSchema.safeParse({
+        name: "test-scenario",
+        priority: 10,
+        conditions: [
+          { source: "header", property: "auth", operator: "exists" },
+        ],
+      });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.statusCode).toBe(200);
+        expect(res.data.responseBody).toBeNull();
+        expect(res.data.responseHeaders).toBeNull();
+        expect(res.data.delayMs).toBe(0);
+        expect(res.data.failureType).toBeNull();
+      }
+    });
+  });
+});

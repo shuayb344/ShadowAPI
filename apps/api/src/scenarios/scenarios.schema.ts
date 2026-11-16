@@ -283,6 +283,101 @@ export const SCENARIO_FAILURE_TYPES = [
 export type ScenarioFailureType = (typeof SCENARIO_FAILURE_TYPES)[number];
 
 /**
+ * Validation schema for response headers.
+ *
+ * Rules:
+ * - Accepts a record of string header values or null.
+ * - Maximum 50 headers.
+ * - Header names are limited to 256 bytes and must conform to RFC 7230 token syntax.
+ * - Duplicate header names (compared case-insensitively) are rejected.
+ * - Header values are limited to 8 KiB each and must match Node.js HTTP character spec.
+ * - Aggregate size of all header names and values combined is limited to 256 KiB.
+ */
+export const responseHeadersSchema = z
+  .record(z.string(), z.string({ error: "Header value must be a string" }))
+  .nullable()
+  .superRefine((headers, ctx) => {
+    if (!headers) return;
+
+    let headerCount = 0;
+    for (const name in headers) {
+      if (Object.prototype.hasOwnProperty.call(headers, name)) {
+        headerCount++;
+        if (headerCount > MAX_RESPONSE_HEADERS_COUNT) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Response headers cannot exceed ${MAX_RESPONSE_HEADERS_COUNT} entries`,
+          });
+          return;
+        }
+      }
+    }
+
+    const seenNames = new Set<string>();
+    let totalHeaderBytes = 0;
+
+    for (const name in headers) {
+      if (!Object.prototype.hasOwnProperty.call(headers, name)) continue;
+
+      const value = headers[name];
+      const lowerName = name.toLowerCase();
+
+      if (seenNames.has(lowerName)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate HTTP header name (case-insensitive): "${name}"`,
+          path: [name],
+        });
+      } else {
+        seenNames.add(lowerName);
+      }
+
+      if (!HTTP_HEADER_NAME_REGEX.test(name)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Invalid HTTP header name: "${name}"`,
+          path: [name],
+        });
+      }
+
+      const nameBytes = Buffer.byteLength(name, "utf8");
+      if (nameBytes > MAX_HEADER_NAME_BYTES) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HTTP header name "${name}" exceeds maximum size of 256 bytes`,
+          path: [name],
+        });
+      }
+
+      if (!HTTP_HEADER_VALUE_REGEX.test(value)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Invalid character in HTTP header "${name}" value`,
+          path: [name],
+        });
+      }
+
+      const valueBytes = Buffer.byteLength(value, "utf8");
+      if (valueBytes > MAX_HEADER_VALUE_BYTES) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HTTP header "${name}" value exceeds maximum size of 8 KiB`,
+          path: [name],
+        });
+      }
+
+      totalHeaderBytes += nameBytes + valueBytes;
+    }
+
+    if (totalHeaderBytes > MAX_AGGREGATE_HEADER_BYTES) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Aggregate response headers cannot exceed 256 KiB",
+      });
+    }
+  });
+
+/**
  * Request body schema for conditional scenario creation via:
  * POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios.
  *
@@ -329,90 +424,7 @@ export const createScenarioSchema = z
           Buffer.byteLength(val, "utf8") <= MAX_RESPONSE_BODY_BYTES,
         "Response body cannot exceed 1 MiB",
       ),
-    responseHeaders: z
-      .record(z.string(), z.string())
-      .nullable()
-      .default(null)
-      .superRefine((headers, ctx) => {
-        if (!headers) return;
-
-        let headerCount = 0;
-        for (const name in headers) {
-          if (Object.prototype.hasOwnProperty.call(headers, name)) {
-            headerCount++;
-            if (headerCount > MAX_RESPONSE_HEADERS_COUNT) {
-              ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                message: `Response headers cannot exceed ${MAX_RESPONSE_HEADERS_COUNT} entries`,
-              });
-              return;
-            }
-          }
-        }
-
-        const seenNames = new Set<string>();
-        let totalHeaderBytes = 0;
-
-        for (const name in headers) {
-          if (!Object.prototype.hasOwnProperty.call(headers, name)) continue;
-
-          const value = headers[name];
-          const lowerName = name.toLowerCase();
-
-          if (seenNames.has(lowerName)) {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: `Duplicate HTTP header name (case-insensitive): "${name}"`,
-              path: [name],
-            });
-          } else {
-            seenNames.add(lowerName);
-          }
-
-          if (!HTTP_HEADER_NAME_REGEX.test(name)) {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: `Invalid HTTP header name: "${name}"`,
-              path: [name],
-            });
-          }
-
-          const nameBytes = Buffer.byteLength(name, "utf8");
-          if (nameBytes > MAX_HEADER_NAME_BYTES) {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: `HTTP header name "${name}" exceeds maximum size of 256 bytes`,
-              path: [name],
-            });
-          }
-
-          if (!HTTP_HEADER_VALUE_REGEX.test(value)) {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: `Invalid character in HTTP header "${name}" value`,
-              path: [name],
-            });
-          }
-
-          const valueBytes = Buffer.byteLength(value, "utf8");
-          if (valueBytes > MAX_HEADER_VALUE_BYTES) {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: `HTTP header "${name}" value exceeds maximum size of 8 KiB`,
-              path: [name],
-            });
-          }
-
-          totalHeaderBytes += nameBytes + valueBytes;
-        }
-
-        if (totalHeaderBytes > MAX_AGGREGATE_HEADER_BYTES) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: "Aggregate response headers cannot exceed 256 KiB",
-          });
-        }
-      }),
+    responseHeaders: responseHeadersSchema.default(null),
     delayMs: z
       .number()
       .int("Delay must be an integer")
@@ -467,3 +479,125 @@ export const createScenarioSchema = z
   });
 
 export type CreateScenarioInput = z.infer<typeof createScenarioSchema>;
+
+/**
+ * Request body schema for scenario updating via:
+ * PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId.
+ *
+ * Rules:
+ * - `name`: optional trimmed string, 1 to 100 characters.
+ * - `priority`: optional integer, 1 to 1000.
+ * - `statusCode`: optional integer, 200 to 599.
+ * - `responseBody`: optional string or null; max 1 MiB UTF-8 byte length.
+ * - `responseHeaders`: optional record of string values or null (reuses `responseHeadersSchema`).
+ * - `delayMs`: optional integer, 0 to 30000 ms.
+ * - `failureType`: optional 'http_error' | 'timeout' | 'connection_reset' | null.
+ * - `conditions`: optional array of 1 to 20 conditions, aggregate values <= 256 KiB serialized JSON.
+ * - At least one field must be provided (rejects empty object `{}`).
+ * - Strictly rejects unknown or server-managed properties (e.g. `id`, `routeId`, `isDefault`, timestamps).
+ * - Distinguishes omitted properties (undefined) from explicit null values.
+ */
+export const updateScenarioSchema = z
+  .strictObject({
+    name: z
+      .string({ error: "Scenario name must be a string" })
+      .trim()
+      .min(1, "Scenario name must be at least 1 character")
+      .max(100, "Scenario name must be at most 100 characters")
+      .optional(),
+    priority: z
+      .number({ error: "Priority must be a number" })
+      .int("Priority must be an integer")
+      .min(1, "Priority must be between 1 and 1000")
+      .max(1000, "Priority must be between 1 and 1000")
+      .optional(),
+    statusCode: z
+      .number({ error: "Status code must be a number" })
+      .int("Status code must be an integer")
+      .min(200, "Status code must be between 200 and 599")
+      .max(599, "Status code must be between 200 and 599")
+      .optional(),
+    responseBody: z
+      .string({ error: "Response body must be a string or null" })
+      .nullable()
+      .refine(
+        (val) =>
+          val === null ||
+          Buffer.byteLength(val, "utf8") <= MAX_RESPONSE_BODY_BYTES,
+        "Response body cannot exceed 1 MiB",
+      )
+      .optional(),
+    responseHeaders: responseHeadersSchema.optional(),
+    delayMs: z
+      .number({ error: "Delay must be a number" })
+      .int("Delay must be an integer")
+      .min(0, "Delay must be between 0 and 30000")
+      .max(30000, "Delay must be between 0 and 30000")
+      .optional(),
+    failureType: z
+      .enum(SCENARIO_FAILURE_TYPES, {
+        error: `Failure type must be one of: ${SCENARIO_FAILURE_TYPES.join(", ")}, or null`,
+      })
+      .nullable()
+      .optional(),
+    conditions: z
+      .array(createConditionSchema)
+      .min(1, "At least one condition is required")
+      .max(20, "Maximum of 20 conditions per scenario")
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.priority !== undefined ||
+      data.statusCode !== undefined ||
+      data.responseBody !== undefined ||
+      data.responseHeaders !== undefined ||
+      data.delayMs !== undefined ||
+      data.failureType !== undefined ||
+      data.conditions !== undefined,
+    {
+      message: "At least one field must be provided for update",
+    },
+  )
+  .superRefine((data, ctx) => {
+    if (
+      data.statusCode !== undefined &&
+      [204, 205, 304].includes(data.statusCode) &&
+      data.responseBody !== undefined &&
+      data.responseBody !== null
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Status code ${data.statusCode} cannot have a response body`,
+        path: ["responseBody"],
+      });
+    }
+
+    if (Array.isArray(data.conditions)) {
+      let aggregateConditionBytes = 0;
+      let allValid = true;
+
+      for (const cond of data.conditions) {
+        if (cond.operator === "equals" || cond.operator === "not_equals") {
+          const bytes = conditionByteLengthMap.get(cond);
+          if (bytes === undefined) {
+            allValid = false;
+            break;
+          }
+          aggregateConditionBytes += bytes;
+        }
+      }
+
+      if (allValid && aggregateConditionBytes > MAX_AGGREGATE_CONDITION_BYTES) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "Aggregate condition values cannot exceed 256 KiB serialized JSON",
+          path: ["conditions"],
+        });
+      }
+    }
+  });
+
+export type UpdateScenarioInput = z.infer<typeof updateScenarioSchema>;

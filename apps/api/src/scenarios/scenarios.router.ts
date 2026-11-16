@@ -15,6 +15,7 @@ import {
   createScenarioSchema,
   scenarioParamsSchema,
   singleScenarioParamsSchema,
+  updateScenarioSchema,
 } from "./scenarios.schema.js";
 
 export const SCENARIO_NAME_UNIQUE_CONSTRAINT = "scenarios_route_name_unique";
@@ -437,6 +438,268 @@ export function createScenariosRouter({
         }
 
         res.status(201).json({ scenario: result.scenario });
+      } catch (txError) {
+        if (isScenarioNameUniqueViolation(txError)) {
+          res.status(409).json({
+            error: "Conflict",
+            message: "Scenario name already exists on this route",
+          });
+          return;
+        }
+        next(txError);
+      }
+    } catch (outerError) {
+      next(outerError);
+    }
+  });
+
+  router.patch("/:scenarioId", async (req, res, next) => {
+    try {
+      const paramsResult = singleScenarioParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const bodyResult = updateScenarioSchema.safeParse(req.body);
+      if (!bodyResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: bodyResult.error.issues[0]?.message ?? "Validation failed",
+          details: bodyResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId, routeId, scenarioId } = paramsResult.data;
+
+      try {
+        const result = await db.transaction(async (tx) => {
+          // Step 1: Find the target scenario through the complete hierarchy and lock it
+          const [scenario] = await tx
+            .select({
+              id: scenarios.id,
+              routeId: scenarios.routeId,
+              name: scenarios.name,
+              isDefault: scenarios.isDefault,
+              priority: scenarios.priority,
+              statusCode: scenarios.statusCode,
+              responseBody: scenarios.responseBody,
+              responseHeaders: scenarios.responseHeaders,
+              delayMs: scenarios.delayMs,
+              failureType: scenarios.failureType,
+              createdAt: scenarios.createdAt,
+              updatedAt: scenarios.updatedAt,
+            })
+            .from(scenarios)
+            .innerJoin(routes, eq(scenarios.routeId, routes.id))
+            .innerJoin(endpoints, eq(routes.endpointId, endpoints.id))
+            .innerJoin(projects, eq(endpoints.projectId, projects.id))
+            .where(
+              and(
+                eq(scenarios.id, scenarioId),
+                eq(scenarios.routeId, routeId),
+                eq(routes.endpointId, endpointId),
+                eq(endpoints.projectId, projectId),
+                eq(projects.ownerId, userId),
+              ),
+            )
+            .for("update", { of: scenarios });
+
+          if (!scenario) {
+            return { kind: "not_found" as const };
+          }
+
+          // Step 2: Effective-state validation
+          // 1. Default scenarios cannot receive priority or conditions updates
+          if (scenario.isDefault) {
+            if (bodyResult.data.priority !== undefined) {
+              return {
+                kind: "bad_request" as const,
+                message: "Default scenario cannot have a priority",
+              };
+            }
+            if (bodyResult.data.conditions !== undefined) {
+              return {
+                kind: "bad_request" as const,
+                message: "Default scenario cannot have conditions",
+              };
+            }
+          }
+
+          // 2. Effective status codes 204, 205, and 304 require an effective null response body
+          const effectiveStatusCode =
+            bodyResult.data.statusCode !== undefined
+              ? bodyResult.data.statusCode
+              : scenario.statusCode;
+          const effectiveResponseBody =
+            bodyResult.data.responseBody !== undefined
+              ? bodyResult.data.responseBody
+              : scenario.responseBody;
+
+          if (
+            [204, 205, 304].includes(effectiveStatusCode) &&
+            effectiveResponseBody !== null
+          ) {
+            return {
+              kind: "bad_request" as const,
+              message: `Status code ${effectiveStatusCode} cannot have a response body`,
+            };
+          }
+
+          // Step 3: Update scalar fields and advance updatedAt monotonically
+          const [updatedScenario] = await tx
+            .update(scenarios)
+            .set({
+              ...(bodyResult.data.name !== undefined
+                ? { name: bodyResult.data.name }
+                : {}),
+              ...(bodyResult.data.priority !== undefined
+                ? { priority: bodyResult.data.priority }
+                : {}),
+              ...(bodyResult.data.statusCode !== undefined
+                ? { statusCode: bodyResult.data.statusCode }
+                : {}),
+              ...(bodyResult.data.responseBody !== undefined
+                ? { responseBody: bodyResult.data.responseBody }
+                : {}),
+              ...(bodyResult.data.responseHeaders !== undefined
+                ? { responseHeaders: bodyResult.data.responseHeaders }
+                : {}),
+              ...(bodyResult.data.delayMs !== undefined
+                ? { delayMs: bodyResult.data.delayMs }
+                : {}),
+              ...(bodyResult.data.failureType !== undefined
+                ? { failureType: bodyResult.data.failureType }
+                : {}),
+              updatedAt: sql`GREATEST(clock_timestamp(), ${scenarios.updatedAt} + interval '1 millisecond')`,
+            })
+            .where(eq(scenarios.id, scenarioId))
+            .returning({
+              id: scenarios.id,
+              routeId: scenarios.routeId,
+              name: scenarios.name,
+              isDefault: scenarios.isDefault,
+              priority: scenarios.priority,
+              statusCode: scenarios.statusCode,
+              responseBody: scenarios.responseBody,
+              responseHeaders: scenarios.responseHeaders,
+              delayMs: scenarios.delayMs,
+              failureType: scenarios.failureType,
+              createdAt: scenarios.createdAt,
+              updatedAt: scenarios.updatedAt,
+            });
+
+          // Step 4: Handle conditions
+          let conditionsResult: Array<{
+            id: string;
+            scenarioId: string;
+            source: string;
+            property: string;
+            operator: string;
+            value: unknown;
+            createdAt: Date;
+          }>;
+
+          if (bodyResult.data.conditions !== undefined) {
+            // Delete existing conditions
+            await tx
+              .delete(scenarioConditions)
+              .where(eq(scenarioConditions.scenarioId, scenarioId));
+
+            // Insert replacement conditions
+            const conditionRowsToInsert = bodyResult.data.conditions.map(
+              (cond) => ({
+                scenarioId,
+                source: cond.source,
+                property: cond.property,
+                operator: cond.operator,
+                value:
+                  cond.operator === "exists" || cond.operator === "not_exists"
+                    ? null
+                    : cond.value === null
+                      ? sql`'null'::jsonb`
+                      : cond.value,
+              }),
+            );
+
+            conditionsResult = await tx
+              .insert(scenarioConditions)
+              .values(conditionRowsToInsert)
+              .returning({
+                id: scenarioConditions.id,
+                scenarioId: scenarioConditions.scenarioId,
+                source: scenarioConditions.source,
+                property: scenarioConditions.property,
+                operator: scenarioConditions.operator,
+                value: scenarioConditions.value,
+                createdAt: scenarioConditions.createdAt,
+              });
+
+            conditionsResult.sort((a, b) => {
+              const timeDiff = a.createdAt.getTime() - b.createdAt.getTime();
+              if (timeDiff !== 0) return timeDiff;
+              return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+            });
+          } else {
+            // Fetch existing conditions ordered deterministically
+            conditionsResult = await tx
+              .select({
+                id: scenarioConditions.id,
+                scenarioId: scenarioConditions.scenarioId,
+                source: scenarioConditions.source,
+                property: scenarioConditions.property,
+                operator: scenarioConditions.operator,
+                value: scenarioConditions.value,
+                createdAt: scenarioConditions.createdAt,
+              })
+              .from(scenarioConditions)
+              .where(eq(scenarioConditions.scenarioId, scenarioId))
+              .orderBy(
+                asc(scenarioConditions.createdAt),
+                asc(scenarioConditions.id),
+              );
+          }
+
+          return {
+            kind: "updated" as const,
+            scenario: {
+              ...updatedScenario,
+              conditions: conditionsResult,
+            },
+          };
+        });
+
+        if (result.kind === "not_found") {
+          res.status(404).json({
+            error: "Not Found",
+            message: "Project not found",
+          });
+          return;
+        }
+
+        if (result.kind === "bad_request") {
+          res.status(400).json({
+            error: "Bad Request",
+            message: result.message,
+          });
+          return;
+        }
+
+        res.status(200).json({ scenario: result.scenario });
       } catch (txError) {
         if (isScenarioNameUniqueViolation(txError)) {
           res.status(409).json({
