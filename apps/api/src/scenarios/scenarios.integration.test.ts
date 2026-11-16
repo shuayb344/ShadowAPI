@@ -5368,6 +5368,127 @@ describeWithDatabase(
         expect(jsonNullDb.jsonbType).toBe("null");
       });
 
+      it("replaces conditions when updating only conditions and preserves scalar fields", async () => {
+        // 1. Create a dedicated route and conditional scenario with known scalar values and conditions
+        const rRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+          .set("Cookie", userACookie)
+          .send({ method: "POST", path: "/cond-only-update" });
+        const routeId = rRes.body.route.id;
+
+        const scRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeId}/scenarios`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "scalar-preserve-test",
+            priority: 450,
+            statusCode: 201,
+            responseBody: JSON.stringify({ preserved: true }),
+            responseHeaders: { "x-preserved-header": "test-val" },
+            delayMs: 120,
+            failureType: "http_error",
+            conditions: [
+              { source: "query", property: "old_a", operator: "exists" },
+              { source: "body", property: "old_b", operator: "equals", value: 123 },
+            ],
+          });
+        expect(scRes.status).toBe(201);
+        const scenarioId = scRes.body.scenario.id;
+
+        // 2. Query PostgreSQL directly to capture existing state
+        const [scBefore] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, scenarioId));
+
+        const condsBefore = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, scenarioId));
+
+        expect(condsBefore).toHaveLength(2);
+        const oldConditionIds = condsBefore.map((c) => c.id);
+
+        // 3. Send HTTP PATCH containing only the replacement conditions
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeId}/scenarios/${scenarioId}`)
+          .set("Cookie", userACookie)
+          .send({
+            conditions: [
+              {
+                source: "header",
+                property: "x-only-condition",
+                operator: "exists",
+              },
+            ],
+          });
+
+        // 4. Assert HTTP response
+        expect(res.status).toBe(200);
+        expect(res.body.scenario).toBeDefined();
+        expect(res.body.scenario.id).toBe(scenarioId);
+        expect(res.body.scenario.conditions).toHaveLength(1);
+        expect(res.body.scenario.conditions[0]).toMatchObject({
+          scenarioId,
+          source: "header",
+          property: "x-only-condition",
+          operator: "exists",
+          value: null,
+        });
+
+        // Assert all scalar fields remain unchanged in HTTP response
+        expect(res.body.scenario.name).toBe("scalar-preserve-test");
+        expect(res.body.scenario.priority).toBe(450);
+        expect(res.body.scenario.statusCode).toBe(201);
+        expect(res.body.scenario.responseBody).toBe(JSON.stringify({ preserved: true }));
+        expect(res.body.scenario.responseHeaders).toEqual({ "x-preserved-header": "test-val" });
+        expect(res.body.scenario.delayMs).toBe(120);
+        expect(res.body.scenario.failureType).toBe("http_error");
+        expect(res.body.scenario.isDefault).toBe(false);
+
+        // Assert updatedAt is strictly greater than its previous value
+        const updatedTime = new Date(res.body.scenario.updatedAt).getTime();
+        expect(updatedTime).toBeGreaterThan(scBefore.updatedAt.getTime());
+
+        // 5. Query PostgreSQL directly to verify state
+        const [scAfter] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, scenarioId));
+
+        expect(scAfter.name).toBe(scBefore.name);
+        expect(scAfter.priority).toBe(scBefore.priority);
+        expect(scAfter.statusCode).toBe(scBefore.statusCode);
+        expect(scAfter.responseBody).toBe(scBefore.responseBody);
+        expect(scAfter.responseHeaders).toEqual(scBefore.responseHeaders);
+        expect(scAfter.delayMs).toBe(scBefore.delayMs);
+        expect(scAfter.failureType).toBe(scBefore.failureType);
+        expect(scAfter.isDefault).toBe(scBefore.isDefault);
+        expect(scAfter.createdAt.getTime()).toBe(scBefore.createdAt.getTime());
+        expect(scAfter.updatedAt.getTime()).toBe(updatedTime);
+        expect(scAfter.updatedAt.getTime()).toBeGreaterThan(scBefore.updatedAt.getTime());
+
+        const condsAfter = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, scenarioId));
+
+        // PostgreSQL contains exactly the replacement condition collection
+        expect(condsAfter).toHaveLength(1);
+        expect(condsAfter[0].property).toBe("x-only-condition");
+        expect(condsAfter[0].source).toBe("header");
+        expect(condsAfter[0].operator).toBe("exists");
+        expect(condsAfter[0].value).toBeNull();
+
+        // The old condition IDs are absent and replacement condition has a newly generated ID
+        const newConditionId = condsAfter[0].id;
+        for (const oldId of oldConditionIds) {
+          expect(newConditionId).not.toBe(oldId);
+        }
+        expect(oldConditionIds).not.toContain(newConditionId);
+        expect(res.body.scenario.conditions[0].id).toBe(newConditionId);
+      });
+
       it("rolls back transaction completely if condition insertion fails", async () => {
         // Read current state before failure
         const [scBefore] = await connection.db
