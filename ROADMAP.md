@@ -162,9 +162,16 @@ configured mock responses over stable URLs.
 > unaffected. Route management (creation, listing, retrieval, updating, deletion) is complete (118 total route integration tests).
 > Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests],
 > scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests],
-> scenario retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests], and
-> scenario updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [32 integration tests and 32 schema unit tests, 181 scenario tests total]
-> are implemented in a dedicated module (`apps/api/src/scenarios/`) and verified against PostgreSQL (Scenario Update is pending commit, not deployed). Scenario updating enforces UUID path parameters,
+> scenario retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests],
+> scenario updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [32 integration tests and 32 schema unit tests, 181 scenario tests total], and
+> scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 206 scenario tests total: 174 integration + 32 schema unit; Scenario Deletion is pending commit, not deployed]
+> are implemented in a dedicated module (`apps/api/src/scenarios/`) and verified against PostgreSQL. Scenario deletion enforces UUID path parameters,
+> 4-tier ownership verification across `routes → endpoints → projects` (`projects.ownerId = userId`), generic 404 masking (`Project not found`),
+> transactional execution following ADR-015's locking sequence (`FOR UPDATE OF routes` followed by `FOR UPDATE OF scenarios`), serializing concurrent route-level
+> creations and scenario-level mutations, protection of default scenarios against deletion (HTTP 400 Bad Request with "Default scenario cannot be deleted"),
+> atomic deletion of conditional scenarios returning HTTP 204 No Content with an empty response body, automatic cascading deletion of scenario conditions
+> via PostgreSQL foreign key (`ON DELETE CASCADE`), audit preservation of `request_history` via `ON DELETE SET NULL` on `scenario_id` (verified as SQL `NULL` with intact metadata),
+> and preservation of sibling scenarios and routes. Scenario updating enforces UUID path parameters,
 > strict partial update payload validation (`updateScenarioSchema`), 4-tier ownership verification across `scenarios → routes → endpoints → projects`,
 > generic 404 masking (`Project not found`), transactional execution with exclusive row locking on the target scenario (`FOR UPDATE OF scenarios`),
 > post-lock business rules (default scenarios reject priority and conditions updates; effective status codes 204/205/304 reject non-null response bodies),
@@ -176,8 +183,8 @@ configured mock responses over stable URLs.
 > Scenario creation enforces UUID path parameters, 4-tier resource ownership, atomic scenario and condition insertion, route-level `FOR UPDATE OF routes` locking to protect the 20-scenario limit
 > against concurrent creation, unique scenario name enforcement per route (HTTP 409 Conflict), and comprehensive resource limits (64 KiB individual
 > condition value, 256 KiB aggregate condition values, max depth 32, max 4,096 nodes, 50 headers, 256 B header name, 8 KiB header value,
-> 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit). Scenario
-> deletion, condition editing, HTTP method matching, and mock serving remain outstanding. Phase 3 is not complete.
+> 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit).
+> Condition editing, HTTP method matching, and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
@@ -199,9 +206,10 @@ Tasks:
 - Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional). Scenario listing
   (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests], scenario creation
   (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests], scenario retrieval
-  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests], and scenario updating
-  (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [32 integration tests and 32 schema unit tests, 181 scenario tests total]
-  are implemented and verified; scenario deletion and condition editing remain pending.
+  (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests], scenario updating
+  (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [32 integration tests and 32 schema unit tests], and scenario deletion
+  (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 206 scenario tests total: 174 integration + 32 schema unit]
+  are implemented and verified; condition editing remains pending.
 - Implement scenario evaluation engine: AND condition matching, priority numbers (1–1000), default fallback,
   condition sources (query, body, headers, decoded path params), and operators (`equals`, `not_equals`, `exists`, `not_exists`).
 - Implement response configuration and limits (1 MiB incoming request stream limit [413], 1 MiB configured

@@ -226,7 +226,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     including distinctions between SQL `NULL` and JSON `null`. Successful retrieval returns HTTP 200 with `{ "scenario": { ... } }`, explicitly
     projecting 12 scenario fields and an array of 7-field condition objects.
   - Scenario updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) is implemented in the dedicated
-    scenarios module (`apps/api/src/scenarios/`) and verified with 32 integration tests and 32 schema unit tests (bringing the scenarios test suite to 181 tests; pending commit, not deployed).
+    scenarios module (`apps/api/src/scenarios/`) and verified with 32 integration tests and 32 schema unit tests (bringing the scenarios test suite to 181 tests).
     It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
     and strictly validates the partial update payload (`updateScenarioSchema`), rejecting empty bodies, unknown properties, server-managed fields (`id`, `routeId`, `isDefault`, `createdAt`, `updatedAt`),
     and explicit `null` on non-nullable fields. It executes within a single database transaction that verifies the 4-tier hierarchy across `scenarios → routes → endpoints → projects` (`projects.ownerId = userId`)
@@ -237,7 +237,18 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     proper SQL `NULL` (for `exists`/`not_exists`) versus JSONB `'null'::jsonb` (for `equals`/`not_equals` with `null`), and deterministic ordering (`createdAt ASC, id ASC`).
     Renaming collisions on `(route_id, name)` are caught and returned as HTTP 409 Conflict. Successful updates return HTTP 200 with `{ "scenario": { ... } }`,
     projecting a 13-key scenario object (12 scenario fields plus the conditions array).
-- **Pending:** Scenario deletion, condition editing, and public mock serving remain to be implemented.
+  - Scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) is implemented in the dedicated
+    scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 206 tests: 174 PostgreSQL integration tests + 32 schema unit tests; pending commit, not deployed).
+    It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
+    and executes within a single database transaction adhering to ADR-015's parent-first locking sequence: first verifying 4-tier ownership across
+    `routes → endpoints → projects` (`projects.ownerId = userId`) and locking the parent route via `FOR UPDATE OF routes`, then verifying scenario membership
+    and acquiring an exclusive row lock on the target scenario via `FOR UPDATE OF scenarios`. Missing, foreign-owned, or mismatched resources return the generic
+    HTTP 404 response (`Project not found`), leaking no resource existence details. Default scenarios are protected from deletion; attempting to delete the default
+    scenario aborts the transaction and returns HTTP 400 Bad Request with message `"Default scenario cannot be deleted"`. Deletion of conditional scenarios executes
+    atomically, cascades automatically to delete associated conditions via PostgreSQL `ON DELETE CASCADE`, preserves request-history records by setting `scenario_id`
+    to SQL `NULL` (`ON DELETE SET NULL`) while preserving `scenario_name` and all audit metadata, leaves sibling scenarios and routes unaffected, and returns HTTP 204
+    No Content with an empty response body. Subsequent deletion attempts return the generic HTTP 404 response.
+- **Pending:** Condition editing and public mock serving remain to be implemented.
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
