@@ -248,7 +248,18 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     atomically, cascades automatically to delete associated conditions via PostgreSQL `ON DELETE CASCADE`, preserves request-history records by setting `scenario_id`
     to SQL `NULL` (`ON DELETE SET NULL`) while preserving `scenario_name` and all audit metadata, leaves sibling scenarios and routes unaffected, and returns HTTP 204
     No Content with an empty response body. Subsequent deletion attempts return the generic HTTP 404 response.
-- **Pending:** Public mock serving remains to be implemented. (Condition editing is supported through atomic condition collection replacement on scenario updating).
+- Public mock serving (route resolution, HTTP method matching, and default scenario response dispatch) is implemented in `apps/api/src/mock/` and verified with 37 PostgreSQL integration tests (bringing the API test suite to 800 tests across 15 files, and the monorepo suite to 859 tests across 21 files).
+  - Public mock requests are served at `/mock/:publicId/:path` (and `/mock/:publicId` for the root path `/`).
+  - Public mock requests bypass management session authentication.
+  - Endpoints and routes must have `isEnabled = true` to be resolved; disabled endpoints or routes return generic HTTP 404 (`Endpoint not found` or `Route not found`), preventing information leakage.
+  - Path normalization validates and safely decodes paths segment by segment; malformed percent-encoding and control characters return HTTP 400 Bad Request.
+  - Route matching uses exact normalized path strings (parameterized and wildcard matching are out of scope).
+  - Supported HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. Unsupported methods on known paths return HTTP 405 Method Not Allowed with a deterministic `Allow` header listing configured methods (and automatically including `HEAD` when `GET` is enabled).
+  - HEAD handling prefers an explicit enabled HEAD route when configured; otherwise, it falls back to an enabled GET route. In both cases, response bodies are suppressed while setting `Content-Length` to match the configured body length if not already specified.
+  - Matched routes retrieve and dispatch their associated default scenario in a single SQL query (`LEFT JOIN scenarios ON scenarios.route_id = routes.id AND scenarios.is_default = true`), returning the configured status code (200–599), configured response headers, and configured response body (preserving SQL NULL vs empty string `""`).
+  - Bodyless status codes (204, 205, 304) and HEAD requests strictly suppress response bodies.
+  - If an invariant violation occurs and a resolved route is missing its required default scenario, the server safely returns generic HTTP 500 (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`), leaking no internal identifiers or database details.
+- **Pending:** Multi-scenario conditional evaluation (AND logic, priority ordering, request source extraction), artificial delay simulation (`delay_ms`), failure simulation (`failure_type`), request history recording, quota admission/accounting, and dedicated CORS preflight middleware remain to be implemented in subsequent phases. (Condition editing is supported through atomic condition collection replacement on scenario updating).
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

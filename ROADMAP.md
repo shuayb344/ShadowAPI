@@ -121,7 +121,7 @@ Tasks:
 
 - [x] Unauthenticated management requests are rejected.
 - [x] A user cannot read or modify another user's projects (test observed).
-- [ ] Public mock requests do not require ShadowAPI authentication.
+- [x] Public mock requests do not require ShadowAPI authentication (mock router mounted at `/mock` before `requireAuth` middleware; verified with PostgreSQL integration tests).
 - [ ] Email/password and Google sign-in flows are verified end to end.
 - [ ] Better Auth is verified behind the same-origin proxy (session cookie and Google callback).
 - [x] Project deletion behavior for related records is implemented and tested.
@@ -184,7 +184,16 @@ configured mock responses over stable URLs.
 > against concurrent creation, unique scenario name enforcement per route (HTTP 409 Conflict), and comprehensive resource limits (64 KiB individual
 > condition value, 256 KiB aggregate condition values, max depth 32, max 4,096 nodes, 50 headers, 256 B header name, 8 KiB header value,
 > 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit).
-> Scenario management (listing, creation, retrieval, updating with atomic condition collection replacement, and deletion) is complete. HTTP method matching and mock serving remain outstanding. Phase 3 is not complete.
+> Scenario management (listing, creation, retrieval, updating with atomic condition collection replacement, and deletion) is complete (207 scenario tests).
+> Mock route resolution, HTTP method matching, and default scenario response dispatch are implemented in a dedicated module (`apps/api/src/mock/`)
+> and verified with 37 PostgreSQL integration tests (bringing the API test suite to 800 tests across 15 files, and the monorepo suite to 859 tests across 21 files).
+> The mock engine handles URL parsing under `/mock/:publicId/:path` (and `/mock/:publicId` for root `/`), segment-by-segment path normalization with 400 Bad Request
+> on malformed encoding or control characters, exact normalized path matching, enabled endpoint and route resolution (returning generic 404 for disabled or nonexistent
+> resources), deterministic HTTP 405 Method Not Allowed with `Allow` header (automatically including `HEAD` when `GET` is enabled), HEAD preference for explicit HEAD
+> route and fallback to GET with body suppression, single-query default scenario retrieval (`LEFT JOIN scenarios ON scenarios.route_id = routes.id AND scenarios.is_default = true`),
+> dispatch of configured status (200–599), headers, and body (preserving SQL NULL vs empty string `""`), bodyless status code handling (204, 205, 304), and generic HTTP 500
+> (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) handling for missing default scenarios without leaking database internals. Multi-scenario conditional evaluation, artificial delay and failure simulation, request history,
+> and quota accounting remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
@@ -201,15 +210,18 @@ Tasks:
   (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [28 integration tests], and route deletion
   (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) [18 integration tests] implemented and verified
   (118 total route integration tests); route management complete.
-- Implement HTTP method matching (404 for unknown path, 405 with `Allow` header for method mismatch,
-  explicit HEAD / GET fallback with no response body, OPTIONS handling).
+- Implement HTTP method matching and default scenario response dispatch (implemented in `apps/api/src/mock/`
+  and verified with 37 PostgreSQL integration tests; covers 404 for unknown path/disabled endpoint/disabled route,
+  405 with deterministic `Allow` header for method mismatch, explicit HEAD / GET fallback with response body suppression,
+  default scenario dispatch for status 200–599, headers, and body, bodyless 204/205/304 status handling, and missing
+  default scenario 500 error returning `{ error: "Internal Server Error", message: "An unexpected error occurred" }`).
 - Implement scenario management: maximum 20 scenarios per route (exactly 1 default + up to 19 conditional). Scenario listing
   (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests], scenario creation
   (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests], scenario retrieval
   (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests], scenario updating
   (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [33 integration tests and 32 schema unit tests, including atomic condition collection replacement], and scenario deletion
   (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 207 scenario tests total: 175 integration + 32 schema unit]
-  are implemented and verified; condition editing is accomplished via scenario updating. HTTP method matching and mock serving remain pending.
+  are implemented and verified; condition editing is accomplished via scenario updating. HTTP method matching and default scenario mock serving are complete; conditional scenario evaluation engine remains pending.
 - Implement scenario evaluation engine: AND condition matching, priority numbers (1–1000), default fallback,
   condition sources (query, body, headers, decoded path params), and operators (`equals`, `not_equals`, `exists`, `not_exists`).
 - Implement response configuration and limits (1 MiB incoming request stream limit [413], 1 MiB configured
@@ -221,14 +233,14 @@ Tasks:
 - [x] Endpoint public ID is generated, unpredictable, and stable across edits (unpredictable creation
       with `ep_` prefix, unique collision retry, stability across updates, and clean deletion tested).
 - [x] Path normalization correctly handles slashes, safe segment decoding, and malformed encoding (implemented in `apps/api/src/routes/routes.utils.ts` and verified with 45 unit tests).
-- [ ] Method mismatch returns HTTP 405 with `Allow` header; HEAD never returns a body (test observed).
+- [x] Method mismatch returns HTTP 405 with `Allow` header; HEAD never returns a body (test observed: verified across supported methods, deterministic Allow header generation, explicit HEAD route preference, and GET fallback in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] New routes receive a valid default scenario atomically (implemented in `POST /api/projects/:projectId/endpoints/:endpointId/routes` and verified with 41 PostgreSQL integration tests).
 - [ ] Scenario selection evaluates conditions with AND logic and selects highest-priority match,
       falling back to default scenario (tests observed).
 - [x] Scenario limit per route (20 max: 1 default + 19 conditional) and condition limit (20 max) are enforced and tested (verified in scenario creation with PostgreSQL row locking and boundary integration tests).
 - [ ] Request body limit (1 MiB streaming cap) and response body limit (1 MiB) are enforced and tested.
 - [ ] Artificial delay (0–30,000 ms) is applied as configured.
-- [ ] Disabled endpoints do not serve configured responses.
+- [x] Disabled endpoints do not serve configured responses (test observed: disabled endpoints and disabled routes return generic HTTP 404 Not Found in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Invalid JSON and unsafe headers are rejected (tests observed: RFC 7230 header name tokens, Node.js HTTP character set, 50-header count cap, 256 B name / 8 KiB value / 256 KiB aggregate limits, and 64 KiB / 256 KiB condition value limits).
 
 ## Phase 4 — Request history, failure simulation, and quotas

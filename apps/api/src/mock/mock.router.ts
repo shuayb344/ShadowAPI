@@ -1,0 +1,359 @@
+import { Router, type Request, type Response, type NextFunction } from "express";
+import { and, eq } from "drizzle-orm";
+
+import { endpoints, routes, scenarios } from "../db/app-schema.js";
+import type { Database } from "../db/client.js";
+import { normalizeRoutePath, RoutePathError } from "../routes/routes.utils.js";
+import type {
+  MockDefaultScenarioContext,
+  MockDispatchHandler,
+  MockMatchType,
+  MockResolutionContext,
+  MockResolvedRequest,
+} from "./mock.types.js";
+
+export interface MockRouterOptions {
+  db: Database;
+  dispatchHandler?: MockDispatchHandler;
+}
+
+const ALLOWED_METHODS_ORDER = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+] as const;
+
+const BODYLESS_STATUS_CODES = new Set([204, 205, 304]);
+
+const CONTROL_CHARACTERS_REGEX = /[\x00-\x1f\x7f]/;
+const MALFORMED_PERCENT_REGEX = /%(?![0-9a-fA-F]{2})/;
+
+interface ParsedMockUrl {
+  publicId: string;
+  rawRemainingPath: string;
+}
+
+/**
+ * Extracts the endpoint public ID and the raw remaining path from an incoming mock request.
+ *
+ * Requirements:
+ * - Operates on mount-relative URL (req.url inside the '/mock' router mount).
+ * - Excludes the query string from route identity.
+ * - Does not treat encoded slashes (%2F) as path delimiters.
+ * - Detects and rejects malformed percent-encoding and control characters.
+ * - Does not silently resolve dot segments before validation.
+ */
+function parseMockRequestUrl(mountRelativeUrl: string): ParsedMockUrl {
+  // 1. Strip query string
+  const queryIndex = mountRelativeUrl.indexOf("?");
+  const pathWithoutQuery =
+    queryIndex !== -1 ? mountRelativeUrl.slice(0, queryIndex) : mountRelativeUrl;
+
+  // 2. Reject raw literal control characters (ASCII 0x00–0x1F, 0x7F)
+  if (CONTROL_CHARACTERS_REGEX.test(pathWithoutQuery)) {
+    throw new RoutePathError("Route path contains control characters");
+  }
+
+  // 3. Mount-relative URL must begin with '/'
+  if (!pathWithoutQuery.startsWith("/")) {
+    throw new RoutePathError("Route path must begin with '/'");
+  }
+
+  // Strip leading '/' to access '<publicId>/<remainingPath>'
+  const stripped = pathWithoutQuery.slice(1);
+  if (stripped.length === 0) {
+    return { publicId: "", rawRemainingPath: "/" };
+  }
+
+  // 4. Extract publicId before the first literal '/'
+  const slashIndex = stripped.indexOf("/");
+  let rawPublicId: string;
+  let rawRemainingPath: string;
+
+  if (slashIndex === -1) {
+    rawPublicId = stripped;
+    rawRemainingPath = "/";
+  } else {
+    rawPublicId = stripped.slice(0, slashIndex);
+    rawRemainingPath = stripped.slice(slashIndex);
+  }
+
+  // 5. Validate publicId format for percent-encoding safety
+  if (MALFORMED_PERCENT_REGEX.test(rawPublicId)) {
+    throw new RoutePathError("Malformed percent-encoding in route path");
+  }
+
+  let decodedPublicId: string;
+  try {
+    decodedPublicId = decodeURIComponent(rawPublicId);
+  } catch {
+    throw new RoutePathError("Malformed percent-encoding in route path");
+  }
+
+  if (CONTROL_CHARACTERS_REGEX.test(decodedPublicId)) {
+    throw new RoutePathError("Route path contains control characters");
+  }
+
+  return { publicId: decodedPublicId, rawRemainingPath };
+}
+
+/**
+ * Default dispatch handler for Task 2:
+ * Dispatches the resolved route's configured default scenario response.
+ *
+ * Requirements:
+ * 1. Sets the configured statusCode.
+ * 2. Applies configured responseHeaders when present.
+ * 3. Returns configured responseBody without altering contents.
+ * 4. Preserves distinction between SQL NULL and empty string.
+ * 5. Suppresses body on all HEAD requests (explicit or GET fallback).
+ * 6. Respects bodyless status codes 204, 205, and 304.
+ * 7. Returns generic HTTP 500 when default scenario is missing (invariant violation).
+ * 8. Never leaks internal database IDs or stack traces.
+ */
+export function defaultMockDispatchHandler(
+  req: MockResolvedRequest,
+  res: Response,
+): void {
+  const { defaultScenario } = req.mockContext;
+
+  // Invariant check: Every active route must have exactly one default scenario
+  if (!defaultScenario) {
+    res.status(500).json({
+      error: "Internal Server Error",
+      message: "An unexpected error occurred",
+    });
+    return;
+  }
+
+  res.status(defaultScenario.statusCode);
+
+  // Apply configured response headers
+  if (
+    defaultScenario.responseHeaders &&
+    typeof defaultScenario.responseHeaders === "object"
+  ) {
+    for (const [key, value] of Object.entries(defaultScenario.responseHeaders)) {
+      res.setHeader(key, value);
+    }
+  }
+
+  const isHead = req.method.toUpperCase() === "HEAD";
+  const isBodyless = BODYLESS_STATUS_CODES.has(defaultScenario.statusCode);
+
+  // Suppress body for HEAD requests while matching content-length if body was present
+  if (isHead) {
+    if (
+      defaultScenario.responseBody !== null &&
+      !isBodyless &&
+      !res.getHeader("content-length")
+    ) {
+      res.setHeader(
+        "content-length",
+        Buffer.byteLength(defaultScenario.responseBody, "utf8"),
+      );
+    }
+    res.end();
+    return;
+  }
+
+  // Bodyless status codes and SQL NULL bodies produce an empty response body
+  if (isBodyless || defaultScenario.responseBody === null) {
+    res.end();
+    return;
+  }
+
+  // Return configured response body as-is (including empty strings)
+  res.send(defaultScenario.responseBody);
+}
+
+/**
+ * Creates the dedicated mock-serving router for ShadowAPI.
+ *
+ * Implements Task 1 (Mock Route Resolution) and Task 2 (Default Scenario Dispatch).
+ */
+export function createMockRouter(options: MockRouterOptions): Router {
+  const router = Router();
+  const dispatch = options.dispatchHandler ?? defaultMockDispatchHandler;
+
+  // Use unparameterized middleware so Express does not prematurely decode
+  // percent-encoded slashes (%2F) or reject malformed characters via path-to-regexp.
+  router.use(async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      // 1. Extract endpoint publicId and raw remaining pathname from mount-relative req.url
+      let parsed: ParsedMockUrl;
+      try {
+        parsed = parseMockRequestUrl(req.url);
+      } catch (err) {
+        if (err instanceof RoutePathError) {
+          res.status(400).json({
+            error: "Bad Request",
+            message: err.message,
+          });
+          return;
+        }
+        throw err;
+      }
+
+      if (!parsed.publicId) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Endpoint not found",
+        });
+        return;
+      }
+
+      // 2. Normalize remaining route path using ADR-019 rules
+      let normalizedPath: string;
+      try {
+        normalizedPath = normalizeRoutePath(parsed.rawRemainingPath);
+      } catch (err) {
+        if (err instanceof RoutePathError) {
+          res.status(400).json({
+            error: "Bad Request",
+            message: err.message,
+          });
+          return;
+        }
+        throw err;
+      }
+
+      // 3. Resolve endpoint by public ID
+      const [endpoint] = await options.db
+        .select({
+          id: endpoints.id,
+          projectId: endpoints.projectId,
+          name: endpoints.name,
+          publicId: endpoints.publicId,
+          isEnabled: endpoints.isEnabled,
+        })
+        .from(endpoints)
+        .where(eq(endpoints.publicId, parsed.publicId));
+
+      // Nonexistent or disabled endpoints are completely invisible and return 404
+      if (!endpoint || !endpoint.isEnabled) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Endpoint not found",
+        });
+        return;
+      }
+
+      // 4. Query enabled routes for this endpoint and normalized path, joined with their default scenario
+      const matchedRoutes = await options.db
+        .select({
+          id: routes.id,
+          endpointId: routes.endpointId,
+          method: routes.method,
+          path: routes.path,
+          isEnabled: routes.isEnabled,
+          createdAt: routes.createdAt,
+          updatedAt: routes.updatedAt,
+          defaultScenarioId: scenarios.id,
+          statusCode: scenarios.statusCode,
+          responseHeaders: scenarios.responseHeaders,
+          responseBody: scenarios.responseBody,
+        })
+        .from(routes)
+        .leftJoin(
+          scenarios,
+          and(
+            eq(scenarios.routeId, routes.id),
+            eq(scenarios.isDefault, true),
+          ),
+        )
+        .where(
+          and(
+            eq(routes.endpointId, endpoint.id),
+            eq(routes.path, normalizedPath),
+            eq(routes.isEnabled, true),
+          ),
+        );
+
+      // If no enabled routes exist at this path (or all are disabled), return 404
+      if (matchedRoutes.length === 0) {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Route not found",
+        });
+        return;
+      }
+
+      // 5. HTTP Method Matching
+      const reqMethod = req.method.toUpperCase();
+      let selectedRoute = matchedRoutes.find((r) => r.method === reqMethod);
+      let matchType: MockMatchType = "exact";
+
+      // Explicit HEAD takes precedence over GET fallback; fallback only if no explicit HEAD
+      if (!selectedRoute && reqMethod === "HEAD") {
+        const getFallback = matchedRoutes.find((r) => r.method === "GET");
+        if (getFallback) {
+          selectedRoute = getFallback;
+          matchType = "head_fallback";
+        }
+      }
+
+      // 6. Handle unsupported methods (405 Method Not Allowed)
+      if (!selectedRoute) {
+        const enabledMethods = new Set(matchedRoutes.map((r) => r.method));
+        // Include HEAD in Allow header whenever GET is enabled
+        if (enabledMethods.has("GET")) {
+          enabledMethods.add("HEAD");
+        }
+
+        const allowMethods = ALLOWED_METHODS_ORDER.filter((m) =>
+          enabledMethods.has(m),
+        );
+        const allowHeader = allowMethods.join(", ");
+
+        res.setHeader("Allow", allowHeader);
+        res.status(405).json({
+          error: "Method Not Allowed",
+          message: `Method ${reqMethod} not allowed for path '${normalizedPath}'. Allowed methods: ${allowHeader}`,
+        });
+        return;
+      }
+
+      // 7. Extract default scenario context if present
+      const defaultScenario: MockDefaultScenarioContext | null =
+        selectedRoute.defaultScenarioId && selectedRoute.statusCode !== null
+          ? {
+              id: selectedRoute.defaultScenarioId,
+              statusCode: selectedRoute.statusCode,
+              responseHeaders:
+                selectedRoute.responseHeaders as Record<string, string> | null,
+              responseBody: selectedRoute.responseBody,
+            }
+          : null;
+
+      // 8. Store execution context on request
+      const context: MockResolutionContext = {
+        endpoint,
+        route: {
+          id: selectedRoute.id,
+          endpointId: selectedRoute.endpointId,
+          method: selectedRoute.method,
+          path: selectedRoute.path,
+          isEnabled: selectedRoute.isEnabled,
+          createdAt: selectedRoute.createdAt,
+          updatedAt: selectedRoute.updatedAt,
+        },
+        matchType,
+        normalizedPath,
+        defaultScenario,
+      };
+      req.mockContext = context;
+
+      // 9. Hand control to downstream scenario dispatch handler
+      await dispatch(req as MockResolvedRequest, res, next);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

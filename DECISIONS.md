@@ -818,6 +818,22 @@ deployment (Phase 6).
   PostgreSQL database cascades cleanly delete attached child scenarios and scenario conditions (`ON DELETE CASCADE`), while
   preserving historical `request_history` records by setting `route_id` and `scenario_id` to `NULL` (`ON DELETE SET NULL`), leaving sibling
   routes, sibling endpoints, and project-level usage records completely intact.
+- **Update (2026-11-16):** Public mock route resolution, HTTP method matching, and default scenario response dispatch are implemented in `apps/api/src/mock/mock.router.ts` and verified with 37 PostgreSQL integration tests (`apps/api/src/mock/mock.integration.test.ts`), bringing the API test suite to 800 tests across 15 files and the monorepo suite to 859 tests across 21 files.
+  - **URL Structure & Routing:** The public mock serving router is mounted at `/mock` ahead of management middleware and session authentication (`apps/api/src/app.ts`). Express strips the `/mock` prefix, so `req.url` is handled as mount-relative. Requests are parsed into `:publicId` (1–255 characters) and an optional mount-relative `:path` (defaulting to `/` when omitted or root).
+  - **Path Normalization & Safe Decoding:** The pathname is validated and decoded segment by segment using `normalizeRoutePath()`. Collapses repeated slashes, normalizes trailing slashes, protects `%2F` boundaries, and rejects malformed percent-encoding or decoded control characters with HTTP 400 Bad Request (`RoutePathError`), preventing path traversal and route ambiguity.
+  - **Endpoint Resolution:** Queries `endpoints` where `endpoints.public_id = publicId AND endpoints.is_enabled = true`. Nonexistent endpoints and disabled endpoints return identical generic HTTP 404 responses (`{ error: "Not Found", message: "Endpoint not found" }`), leaking no existence information.
+  - **Route Matching:** Queries enabled routes for the endpoint matching the exact normalized path (`routes.endpoint_id = endpoint.id AND routes.is_enabled = true AND routes.path = normalizedPath`). Nonexistent paths and disabled routes return identical generic HTTP 404 responses (`{ error: "Not Found", message: "Route not found" }`). Parameterized paths and wildcards are out of scope.
+  - **HTTP Method Matching & Allow Header:** Supported mock methods are `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. If no enabled route matches the incoming HTTP method:
+    - If the method is `HEAD` and an enabled `GET` route exists, the request matches via GET fallback (`matchType: "head_fallback"`).
+    - Otherwise, returns HTTP 405 Method Not Allowed with a deterministic `Allow` header listing configured methods (and automatically including `HEAD` if `GET` is enabled) and response body `{ error: "Method Not Allowed", message: "Method <METHOD> not allowed for this route" }`.
+  - **HEAD Handling:** When an enabled route for `HEAD` is explicitly configured, it is selected directly (`matchType: "exact"`). When no explicit `HEAD` route exists but an enabled `GET` route is present, it falls back to the GET route (`matchType: "head_fallback"`). In both cases, response bodies are strictly suppressed (`res.end()`), while `Content-Length` is calculated and set to match the configured response body byte length if not already set.
+  - **Default Scenario Response Dispatch:** In a single database query, the selected route is resolved alongside its associated default scenario via `LEFT JOIN scenarios ON scenarios.route_id = routes.id AND scenarios.is_default = true`.
+    - Returns the scenario's configured `statusCode` (200–599).
+    - Applies configured `responseHeaders` when present.
+    - Returns the scenario's configured `responseBody`, preserving SQL `NULL` (empty body) versus empty string `""`.
+    - Bodyless status codes (204, 205, 304) strictly suppress response bodies.
+    - If an enabled route is missing its required default scenario (an internal database invariant violation), returns generic HTTP 500 (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) without leaking database internals or UUIDs.
+  - **Deferred Capabilities:** Scenario condition evaluation (AND logic, priority ranking), artificial delay simulation (`delay_ms`), failure simulation (`failure_type`), quota admission/accounting, request execution history, and dedicated CORS preflight middleware remain to be implemented in subsequent phases.
 
 ---
 

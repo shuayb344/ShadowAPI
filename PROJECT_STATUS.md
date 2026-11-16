@@ -71,7 +71,17 @@
   (HTTP 409 Conflict on `scenarios_route_name_unique`), and strict input validation for condition values (64 KiB individual, 256 KiB aggregate,
   max depth 32, max 4,096 nodes), response headers (50 max, 256 B name, 8 KiB value, 256 KiB aggregate), response bodies (1 MiB UTF-8),
   and a route-scoped 8 MiB raw request JSON parser transport limit.
-  Scenario management (listing, creation, retrieval, updating with atomic condition collection replacement, and deletion) is complete; HTTP method matching and mock serving remain outstanding.
+  Scenario management (listing, creation, retrieval, updating with atomic condition collection replacement, and deletion) is complete (207 scenario tests).
+  Mock route resolution, HTTP method matching, and default scenario response dispatch are implemented in a dedicated module (`apps/api/src/mock/`)
+  and locally verified with 37 integration tests against PostgreSQL (bringing the API test suite to 800 tests across 15 files, and the monorepo suite to 859 tests across 21 files).
+  The mock engine mounts at `/mock` ahead of management middleware, safely parses mount-relative URLs (`/mock/:publicId/:path` and `/mock/:publicId` for root `/`),
+  decodes and normalizes paths segment by segment (returning 400 Bad Request on malformed encoding or control characters), resolves enabled endpoints (returning 404
+  for disabled or missing endpoints), performs exact normalized path matching on enabled routes (returning 404 for disabled or missing routes), enforces supported
+  HTTP methods (returning 405 Method Not Allowed with a deterministic `Allow` header including `HEAD` when `GET` is present), resolves HEAD requests by preferring
+  explicit HEAD routes or falling back to GET with body suppression, resolves default scenarios in a single `LEFT JOIN` query, and dispatches configured status
+  codes (200–599), response headers, and response bodies (preserving SQL NULL vs empty string `""`), strictly suppressing bodies for bodyless status codes (204, 205, 304)
+  and HEAD requests, and handling missing default scenarios with generic HTTP 500 (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) without leaking database internals. Multi-scenario conditional evaluation,
+  artificial delay and failure simulation, request history, and quota accounting remain outstanding.
 
 ## Verified accomplishments
 
@@ -538,7 +548,37 @@
     - Sibling preservation: dedicated scenario deletion leaves sibling scenarios on the same route, sibling routes under the same endpoint, and sibling endpoints completely unaffected.
     - Concurrency and row-level locking: verifies transactional locking sequence where parent route lock (`FOR UPDATE OF routes`) serializes concurrent creation and scenario lock (`FOR UPDATE OF scenarios`) serializes concurrent update/delete operations, with safe rollback and connection cleanup.
 
-### 9. Relevant commit history
+### 9. Public mock route resolution and default scenario response dispatch (Express + Drizzle + PostgreSQL)
+- **Mounting & URL extraction:** Mounted at `/mock` ahead of management middleware and Better Auth (`apps/api/src/app.ts`), ensuring public mock requests bypass management authentication. Express strips the mount prefix, so `req.url` is treated as mount-relative. Paths are parsed into `:publicId` (1–255 characters) and `:path` (defaulting to `/` when omitted or root).
+- **Safe path normalization:** Route paths are normalized using `normalizeRoutePath` (`apps/api/src/routes/routes.utils.ts`). Safely decodes characters segment by segment, collapses repeated slashes, normalizes trailing slashes, protects `%2F` segment boundaries, and rejects malformed percent-encoding or control characters with HTTP 400 Bad Request (`RoutePathError`).
+- **Endpoint resolution:** Queries `endpoints` where `endpoints.publicId = publicId AND endpoints.isEnabled = true`. Nonexistent endpoints and disabled endpoints (`isEnabled = false`) return identical generic HTTP 404 responses (`{ error: "Not Found", message: "Endpoint not found" }`), preventing information leakage.
+- **Route resolution:** Queries enabled routes for the resolved endpoint matching the normalized path (`routes.endpointId = endpoint.id AND routes.isEnabled = true AND routes.path = normalizedPath`) joined to `scenarios` on `scenarios.routeId = routes.id AND scenarios.isDefault = true`. Nonexistent paths and disabled routes (`isEnabled = false`) return identical generic HTTP 404 responses (`{ error: "Not Found", message: "Route not found" }`). Route matching is exact (parameterized paths and wildcards are out of scope).
+- **Supported HTTP methods:** Supports `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS`.
+- **Method matching & 405 Method Not Allowed:** If no route matches the requested HTTP method:
+  - If the method is `HEAD` and an enabled `GET` route exists, the request matches via GET fallback (`matchType: "head_fallback"`).
+  - Otherwise, returns HTTP 405 Method Not Allowed with a deterministic `Allow` header listing configured methods (and automatically including `HEAD` if `GET` is enabled) and response body `{ error: "Method Not Allowed", message: "Method <METHOD> not allowed for this route" }`.
+- **HEAD handling:** Explicit enabled HEAD route takes precedence (`matchType: "exact"`). When no explicit HEAD route exists, falls back to GET (`matchType: "head_fallback"`). Response bodies are strictly suppressed for all HEAD requests, and `Content-Length` is calculated based on the configured response body length if not already set.
+- **Default scenario dispatch:** Dispatches the default scenario associated with the matched route within `defaultMockDispatchHandler`:
+  - Returns the configured `statusCode` (200–599).
+  - Applies configured `responseHeaders` when present.
+  - Returns the configured `responseBody`, preserving SQL `NULL` (empty body) versus empty string `""`.
+  - Bodyless status codes (204, 205, 304) and all HEAD requests strictly suppress response bodies.
+  - Database invariant violation handling: if an enabled route lacks an associated default scenario, returns generic HTTP 500 (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) without leaking database internals or UUIDs.
+- **Extensible dispatch architecture:** Attaches `req.mockContext = { endpoint, route, matchType, normalizedPath, defaultScenario }` to `MockResolvedRequest` and delegates response handling to an injectable `MockDispatchHandler`.
+- **PostgreSQL integration tests:** `apps/api/src/mock/mock.integration.test.ts` executes 37 integration tests against the local PostgreSQL test database, verifying:
+  - URL routing and normalization: `/mock/:publicId` and `/mock/:publicId/` routing to `/`, nested paths, publicId collisions with `mock` or `mock_endpoint`, path decoding, rejection of malformed percent-encoding and control characters with HTTP 400.
+  - Endpoint isolation: 404 for nonexistent publicId, 404 for disabled endpoint (`isEnabled: false`), isolation across different endpoints.
+  - Route matching: exact path matching, 404 for unknown paths, 404 for disabled routes (`isEnabled: false`), case sensitivity.
+  - Method matching & Allow header: matching supported methods, 405 on unsupported methods with deterministic `Allow` header, inclusion of `HEAD` in `Allow` when `GET` is enabled, 405 when all routes for a path are disabled.
+  - HEAD handling: explicit HEAD route precedence, HEAD fallback to GET, complete suppression of response bodies for HEAD while calculating `Content-Length`.
+  - Default scenario dispatch: returning configured status (200, 201, 400, etc.), applying configured headers, returning configured bodies (preserving null vs `""`), suppressing bodies for 204, 205, 304, and returning generic 500 (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) on missing default scenario.
+  - Security: no internal UUIDs (`endpoints.id`, `routes.id`, `scenarios.id`) leaked in responses or diagnostic headers.
+
+### 10. Relevant commit history
+- `24fd844` `docs: document scenario condition editing`
+- `8bd482e` `test(api): verify condition-only scenario updates`
+- `071c2fb` `docs: document scenario deletion`
+- `0c6cdec` `feat(api): add scenario deletion`
 - `4405571` `docs: document scenario updating`
 - `6ccc467` `feat(api): add scenario updating`
 - `655d9b4` `docs: document scenario retrieval`
@@ -582,13 +622,14 @@
 - `34cd4ab` `feat: add local PostgreSQL development setup`
 - `d04dfd3` `feat: establish initial application foundation`
 
-### 10. Verification and test execution results
+### 11. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test --workspace=@shadowapi/api` (full API test suite):
-  - **API:** 14 test files, 763 passed in full API verification run (0 failures):
+  - **API:** 15 test files, 800 passed in full API verification run (0 failures):
     - `src/endpoints/endpoints.integration.test.ts` (77 tests: 22 creation + 9 listing + 10 retrieval + 23 update + 13 deletion)
     - `src/routes/routes.integration.test.ts` (118 tests: 41 creation + 15 listing + 16 retrieval + 28 update + 18 deletion)
     - `src/scenarios/scenarios.integration.test.ts` (207 tests: 24 listing + 68 creation + 25 retrieval + 33 update + 25 deletion + 32 schema unit tests)
+    - `src/mock/mock.integration.test.ts` (37 tests)
     - `src/routes/routes.utils.test.ts` (45 tests)
     - `src/projects/projects.integration.test.ts` (39 tests)
     - `src/validation/mock-endpoint-config.test.ts` (192 tests)
@@ -600,11 +641,11 @@ Executed and observed during the latest inspection:
     - `src/shutdown.test.ts` (5 tests)
     - `src/app.test.ts` (3 tests)
     - `src/db/client.test.ts` (1 test)
-  - **Note on worker execution:** Executed under Node 22 LTS with `ulimit -n 4096` to avoid container child-process SIGSEGV and worker file-descriptor contention, passing all 763 tests across 14 test files with 0 worker errors.
+  - **Note on worker execution:** Executed under Node 22 LTS with `ulimit -n 4096` to avoid container child-process SIGSEGV and worker file-descriptor contention, passing all 800 tests across 15 test files with 0 worker errors.
 - **Command:** `npm test --workspace=@shadowapi/web` (full Web test suite):
   - **Web:** 6 test files, 59 passed in full Web verification run (0 failures).
 - **Monorepo test baseline:**
-  - The monorepo previously passed 821 tests total across 20 test files (762 API tests across 14 test files + 59 Web tests across 6 test files). The API suite was rerun and verified at 763 tests; the complete monorepo suite has not yet been rerun following the addition of the condition-only scenario update integration test.
+  - The monorepo passed 859 tests total across 21 test files (800 API tests across 15 test files + 59 Web tests across 6 test files) with 0 failures.
 - **Command:** `npm run typecheck` (complete TypeScript typecheck across workspaces):
   - `@shadowapi/api`: passed (`tsc -p tsconfig.json` with 0 errors).
   - `@shadowapi/web`: passed (`tsc -p tsconfig.json` with 0 errors).
@@ -625,6 +666,7 @@ Executed and observed during the latest inspection:
    - Route path normalization utility (`apps/api/src/routes/routes.utils.ts`).
    - Backend route router (`apps/api/src/routes/routes.router.ts`) implementing route creation (`POST`), route listing (`GET`), route retrieval (`GET /:routeId`), route updating (`PATCH /:routeId`), and route deletion (`DELETE /:routeId`), with parameter and body validation schemas (`apps/api/src/routes/routes.schema.ts`), mounted at `/api/projects/:projectId/endpoints/:endpointId/routes` in `apps/api/src/app.ts`.
    - Backend scenario router (`apps/api/src/scenarios/scenarios.router.ts`) implementing scenario listing (`GET`), scenario creation (`POST`), scenario retrieval (`GET /:scenarioId`), scenario updating (`PATCH /:scenarioId`), and scenario deletion (`DELETE /:scenarioId`) with parameter and body validation schemas (`apps/api/src/scenarios/scenarios.schema.ts`), mounted at `/api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios` in `apps/api/src/app.ts`.
+   - Backend public mock router (`apps/api/src/mock/mock.router.ts`) and types (`apps/api/src/mock/mock.types.ts`) implementing mock route resolution, HTTP method matching, HEAD fallback, and default scenario response dispatch, mounted at `/mock` in `apps/api/src/app.ts`.
    - Drizzle application schema definitions (`apps/api/src/db/app-schema.ts`) and root re-export (`apps/api/src/db/schema.ts`).
    - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
    - Next.js `/api/auth/*` proxy route.
@@ -637,40 +679,43 @@ Executed and observed during the latest inspection:
    - Route path normalization unit tests (45 tests in `apps/api/src/routes/routes.utils.test.ts`).
    - Route management integration tests (118 tests in `apps/api/src/routes/routes.integration.test.ts` verifying route creation [41 tests], route listing [15 tests], route retrieval [16 tests], route updating [28 tests], and route deletion [18 tests]).
    - Backend scenario management tests (207 tests in `apps/api/src/scenarios/scenarios.integration.test.ts`: 175 PostgreSQL integration tests verifying scenario listing [24 tests], scenario creation [68 tests], scenario retrieval [25 tests], scenario updating [33 tests], and scenario deletion [25 tests], plus 32 schema unit tests).
+   - Backend public mock serving integration tests (37 tests in `apps/api/src/mock/mock.integration.test.ts` verifying public ID parsing, exact normalized path matching, enabled endpoint/route filtering, supported HTTP method matching, 405 with deterministic Allow headers, explicit HEAD and GET fallback with body suppression, default scenario dispatch, bodyless status codes 204/205/304, and generic 500 error (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) on missing default scenarios).
    - Backend unit tests for configuration, shutdown, and validation.
    - Frontend proxy unit and route tests.
    - Frontend component tests (sign-up, sign-in, dashboard).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
-   - `npm test --workspace=@shadowapi/api`: 14 test files, 763 passing API tests in full API verification run.
-   - `npm test --workspace=@shadowapi/web`: 6 test files, 59 passing Web tests (from prior full run).
-   - Prior verified monorepo total: 821 passing tests across 20 test files (complete monorepo suite has not yet been rerun since adding the condition-only test).
+   - `npm test --workspace=@shadowapi/api`: 15 test files, 800 passing API tests in full API verification run.
+   - `npm test --workspace=@shadowapi/web`: 6 test files, 59 passing Web tests in full Web verification run.
+   - Full monorepo total: 859 passing tests across 21 test files (0 failures).
    - `npm run typecheck`: passed across all workspaces (`apps/api` and `apps/web` with 0 errors).
    - `apps/api build`: passed (`tsc -p tsconfig.build.json` with 0 errors).
    - `apps/web build`: passed (`next build` with 0 errors).
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Repository HEAD is commit `4405571` (`docs: document scenario updating`). Scenario updating implementation (`6ccc467`) and its documentation reconciliation (`4405571`) are committed locally. Prior committed operations include `655d9b4` (`docs: document scenario retrieval`), `17bdd8e` (`feat(api): add scenario retrieval`), `1af231f` (`feat(api): add conditional scenario creation`), `e960839` (`docs: document scenario listing`), `885051e` (`feat(api): add scenario listing`), `faf81a5` (`feat(api): add route deletion`), `df8cc88` (`docs: reconcile route updating status`), `90f23c1` (`feat(api): add route updating`), `531b283` (`docs: reconcile route retrieval status`), `66d533c` (`feat(api): add route retrieval`), `cdee81d` (`docs: reconcile route listing status`), `3cc3c75` (`feat(api): add route listing`), `6867bc0` (`docs: reconcile route creation status`), `e107333` (`feat(api): add route creation`), `4247f6e` (`feat(api): add route path normalization`), `c423b5a` (`feat(api): add endpoint deletion`), `faadc5a` (`feat(api): add endpoint updating`), `09b65e1` (`feat(api): add endpoint retrieval`), `972a65d` (`feat(api): add endpoint listing`), `b0c29d5` (`feat(api): add endpoint creation`), and project CRUD operations.
-   - The working tree contains uncommitted changes for Scenario Deletion:
+   - Repository HEAD is commit `24fd844` (`docs: document scenario condition editing`). Prior committed operations include `8bd482e` (`test(api): verify condition-only scenario updates`), `071c2fb` (`docs: document scenario deletion`), `0c6cdec` (`feat(api): add scenario deletion`), `4405571` (`docs: document scenario updating`), `6ccc467` (`feat(api): add scenario updating`), `655d9b4` (`docs: document scenario retrieval`), `17bdd8e` (`feat(api): add scenario retrieval`), `1af231f` (`feat(api): add conditional scenario creation`), `e960839` (`docs: document scenario listing`), `885051e` (`feat(api): add scenario listing`), `faf81a5` (`feat(api): add route deletion`), `df8cc88` (`docs: reconcile route updating status`), `90f23c1` (`feat(api): add route updating`), `531b283` (`docs: reconcile route retrieval status`), `66d533c` (`feat(api): add route retrieval`), `cdee81d` (`docs: reconcile route listing status`), `3cc3c75` (`feat(api): add route listing`), `6867bc0` (`docs: reconcile route creation status`), `e107333` (`feat(api): add route creation`), `4247f6e` (`feat(api): add route path normalization`), `c423b5a` (`feat(api): add endpoint deletion`), `faadc5a` (`feat(api): add endpoint updating`), `09b65e1` (`feat(api): add endpoint retrieval`), `972a65d` (`feat(api): add endpoint listing`), `b0c29d5` (`feat(api): add endpoint creation`), and project CRUD operations.
+   - The working tree contains uncommitted changes for Mock Route Resolution and Default Scenario Response Dispatch:
      - Implementation in:
-       - `apps/api/src/scenarios/scenarios.router.ts`
-       - `apps/api/src/scenarios/scenarios.integration.test.ts`
+       - `apps/api/src/mock/mock.router.ts`
+       - `apps/api/src/mock/mock.types.ts`
+       - `apps/api/src/app.ts`
+       - `apps/api/src/mock/mock.integration.test.ts`
      - Documentation updates in all five authoritative project documents:
        - `PRODUCT_BRIEF.md`
        - `ROADMAP.md`
        - `PROJECT_STATUS.md`
        - `DECISIONS.md`
        - `README.md`
-   - These changes are currently uncommitted in the local working tree; no commit has occurred for Scenario Deletion.
+   - These changes are currently uncommitted in the local working tree; no commit has occurred for Mock Route Resolution and Default Scenario Response Dispatch.
 5. **Pushed:**
-   - Local `main` is up to date with `origin/main` at commit `4405571` (`docs: document scenario updating`). All previous features, including Scenario Updating (`6ccc467`) and its documentation (`4405571`), are pushed to `origin/main`.
-   - The Scenario Deletion implementation and documentation updates are uncommitted and unpushed; no commit or push has occurred.
+   - Local `main` is up to date with `origin/main` at commit `24fd844` (`docs: document scenario condition editing`). All previous features, including Scenario Deletion (`0c6cdec`, `071c2fb`) and Scenario Condition Editing (`8bd482e`, `24fd844`), are pushed to `origin/main`.
+   - The Mock Route Resolution and Default Scenario Response Dispatch implementation and documentation updates are uncommitted and unpushed; no commit or push has occurred.
 6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Scenario deletion, updating, retrieval, creation, and listing, like all previous features, are not deployed).
+   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, scenario deletion, updating, retrieval, creation, and listing, like all previous features, are not deployed).
 
 ## Not yet done (and not claimed)
 
-- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), and scenario deletion are implemented; mock serving engine and quota accounting middleware remain pending.
+- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, and default scenario response dispatch are implemented. Conditional scenario evaluation engine (AND logic, priority ordering, conditions across query/headers/body/path), artificial delay simulation (`delay_ms`), failure simulation (`failure_type`), request history recording, quota admission/accounting, and dedicated CORS preflight middleware remain pending.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No management API proxy route in Next.js.
@@ -693,8 +738,8 @@ Architecture / technical:
 
 ## Accepted architecture not yet implemented
 
-- Scenario evaluation engine with AND logic, priority 1–1000, and default fallback (ADR-018).
-- Route path normalization is implemented (`apps/api/src/routes/routes.utils.ts`), route creation is implemented (`POST /api/projects/:projectId/endpoints/:endpointId/routes`), route listing is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes`), route retrieval is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), route updating is implemented (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), route deletion is implemented (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`), scenario listing is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`), scenario creation is implemented (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`), scenario retrieval is implemented (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`), scenario updating is implemented (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`), and scenario deletion is implemented (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`). Remaining: segment decoding during mock serving, HTTP 405 with `Allow` header, and mock serving engine (ADR-018, ADR-019).
+- Multi-scenario conditional evaluation engine with AND logic, priority 1–1000, and default fallback (ADR-018).
+- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), and public mock route resolution and default scenario response dispatch (`apps/api/src/mock/mock.router.ts`) are implemented. Remaining: multi-scenario conditional evaluation, artificial delays (`delay_ms`), failure simulations (`failure_type`), atomic monthly quota accounting logic, request history recording, and public mock CORS preflight middleware (ADR-018, ADR-019, ADR-020, ADR-021).
 - Atomic monthly quota accounting logic (first-request creation and subsequent increments), failure simulations (`http_error`, `timeout`, `connection_reset`), and independent artificial delay (ADR-020).
 - Public mock CORS policy and API key authentication runtime middleware (ADR-021).
 - 1 MiB stream-enforced request/response body caps and 30,000 ms delay limits (ADR-013).
@@ -725,7 +770,7 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. Milestone **Phase 3 — Endpoints and scenarios**: backend endpoint management (creation, listing, retrieval, updating, deletion), route path normalization, route management (creation, listing, retrieval, updating, deletion), and scenario management (listing, creation, retrieval, updating, deletion, including condition collection editing) are complete; proceed to HTTP method matching and mock serving.
+1. Milestone **Phase 3 — Endpoints and scenarios**: backend endpoint management (creation, listing, retrieval, updating, deletion), route path normalization, route management (creation, listing, retrieval, updating, deletion), scenario management (listing, creation, retrieval, updating, deletion, including condition collection editing), and public mock serving (route resolution, HTTP method matching, and default scenario response dispatch) are complete; proceed to the conditional scenario evaluation engine or Phase 4 tasks (request admission, quota accounting, and failure simulation).
 2. Implement the frontend **management API proxy** or project dashboard views.
 3. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
 

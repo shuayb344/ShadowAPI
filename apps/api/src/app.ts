@@ -4,6 +4,8 @@ import { toNodeHandler } from "better-auth/node";
 import type { Auth } from "./auth/auth.js";
 import type { Database } from "./db/client.js";
 import { createEndpointsRouter } from "./endpoints/endpoints.router.js";
+import { createMockRouter } from "./mock/mock.router.js";
+import type { MockDispatchHandler } from "./mock/mock.types.js";
 import { createProjectsRouter } from "./projects/projects.router.js";
 import { createRoutesRouter } from "./routes/routes.router.js";
 import { createScenariosRouter } from "./scenarios/scenarios.router.js";
@@ -12,6 +14,7 @@ export interface AppOptions {
   auth: Auth;
   db?: Database;
   generateEndpointPublicId?: () => string;
+  mockDispatchHandler?: MockDispatchHandler;
 }
 
 /**
@@ -44,6 +47,13 @@ export function createApp(options: AppOptions): Express {
       "/api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios",
       express.json({ limit: "8mb" }),
       createScenariosRouter({ db: options.db, auth: options.auth }),
+    );
+    app.use(
+      "/mock",
+      createMockRouter({
+        db: options.db,
+        dispatchHandler: options.mockDispatchHandler,
+      }),
     );
   }
 
