@@ -13,6 +13,7 @@ import { getTestDatabaseUrl } from "../db/config.js";
 import {
   endpoints,
   projects,
+  requestHistory,
   routes,
   scenarioConditions,
   scenarios,
@@ -5553,6 +5554,821 @@ describeWithDatabase(
             observer.release();
           } catch {
             // Avoid masking original test failure with cleanup errors
+          }
+
+          if (patchReqPromise) {
+            await Promise.allSettled([patchReqPromise]);
+          }
+        }
+      }, 15000);
+    });
+  },
+);
+
+describeWithDatabase(
+  "Scenario Deletion Endpoint (DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId)",
+  () => {
+    let connection: DatabaseConnection;
+    let auth: ReturnType<typeof createAuth>;
+    let app: ReturnType<typeof createApp>;
+
+    // User A (Primary)
+    let userAId: string;
+    let userACookie: string;
+    let projectAId: string;
+    let projectA2Id: string;
+    let endpointAId: string;
+    let endpointA2Id: string;
+    let routeAId: string;
+    let routeA2Id: string;
+    let defaultScenarioAId: string;
+    let conditionalScenarioAId: string;
+    let siblingScenarioAId: string;
+
+    // User B (Foreign user for ownership isolation)
+    let userBId: string;
+    let userBCookie: string;
+    let projectBId: string;
+    let endpointBId: string;
+    let routeBId: string;
+    let defaultScenarioBId: string;
+    let scenarioBId: string;
+
+    beforeAll(async () => {
+      const url = getTestDatabaseUrl();
+      connection = createDatabaseConnection(url);
+
+      auth = createAuth(connection.db, {
+        baseUrl: "http://localhost:3000",
+        secret: "test-auth-secret-for-scenarios-delete-integration-tests",
+        google: null,
+      });
+
+      app = createApp({ auth, db: connection.db });
+
+      // Register User A
+      const userAEmail = `sc-del-user-a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userARes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User A",
+        });
+      expect(userARes.status).toBe(200);
+      userACookie = extractCookies(userARes);
+      userAId = userARes.body.user.id;
+
+      // Create Project A under User A
+      const projARes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Alpha" });
+      expect(projARes.status).toBe(201);
+      projectAId = projARes.body.id;
+
+      // Create Project A2 under User A
+      const projA2Res = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Project Alpha 2" });
+      expect(projA2Res.status).toBe(201);
+      projectA2Id = projA2Res.body.id;
+
+      // Create Endpoint A under Project A
+      const epARes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha" });
+      expect(epARes.status).toBe(201);
+      endpointAId = epARes.body.id;
+
+      // Create Endpoint A2 under Project A2
+      const epA2Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints`)
+        .set("Cookie", userACookie)
+        .send({ name: "Endpoint Alpha 2" });
+      expect(epA2Res.status).toBe(201);
+      endpointA2Id = epA2Res.body.id;
+
+      // Create Route A under Endpoint A
+      const routeARes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/items" });
+      expect(routeARes.status).toBe(201);
+      routeAId = routeARes.body.route.id;
+
+      const [defaultScA] = await connection.db
+        .select({ id: scenarios.id })
+        .from(scenarios)
+        .where(and(eq(scenarios.routeId, routeAId), eq(scenarios.isDefault, true)));
+      expect(defaultScA).toBeDefined();
+      defaultScenarioAId = defaultScA.id;
+
+      // Create Route A2 under Endpoint A2
+      const routeA2Res = await request(app)
+        .post(`/api/projects/${projectA2Id}/endpoints/${endpointA2Id}/routes`)
+        .set("Cookie", userACookie)
+        .send({ method: "GET", path: "/other-items" });
+      expect(routeA2Res.status).toBe(201);
+      routeA2Id = routeA2Res.body.route.id;
+
+      // Create Conditional Scenario on Route A
+      const condScRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "vip-discount",
+          priority: 100,
+          statusCode: 200,
+          responseBody: JSON.stringify({ discount: 0.2 }),
+          responseHeaders: { "x-tier": "vip" },
+          delayMs: 50,
+          failureType: null,
+          conditions: [
+            { source: "header", property: "x-vip", operator: "equals", value: "true" },
+          ],
+        });
+      expect(condScRes.status).toBe(201);
+      conditionalScenarioAId = condScRes.body.scenario.id;
+
+      // Create Sibling Scenario on Route A
+      const sibScRes = await request(app)
+        .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+        .set("Cookie", userACookie)
+        .send({
+          name: "standard-user",
+          priority: 50,
+          statusCode: 200,
+          conditions: [
+            { source: "header", property: "x-standard", operator: "exists" },
+          ],
+        });
+      expect(sibScRes.status).toBe(201);
+      siblingScenarioAId = sibScRes.body.scenario.id;
+
+      // Register User B
+      const userBEmail = `sc-del-user-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+      const userBRes = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User B",
+        });
+      expect(userBRes.status).toBe(200);
+      userBCookie = extractCookies(userBRes);
+      userBId = userBRes.body.user.id;
+
+      // Create Project B under User B
+      const projBRes = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Project Beta" });
+      expect(projBRes.status).toBe(201);
+      projectBId = projBRes.body.id;
+
+      // Create Endpoint B under Project B
+      const epBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints`)
+        .set("Cookie", userBCookie)
+        .send({ name: "Endpoint Beta" });
+      expect(epBRes.status).toBe(201);
+      endpointBId = epBRes.body.id;
+
+      // Create Route B under Endpoint B
+      const routeBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes`)
+        .set("Cookie", userBCookie)
+        .send({ method: "GET", path: "/beta" });
+      expect(routeBRes.status).toBe(201);
+      routeBId = routeBRes.body.route.id;
+
+      const [defaultScB] = await connection.db
+        .select({ id: scenarios.id })
+        .from(scenarios)
+        .where(and(eq(scenarios.routeId, routeBId), eq(scenarios.isDefault, true)));
+      expect(defaultScB).toBeDefined();
+      defaultScenarioBId = defaultScB.id;
+
+      // Create Scenario under Route B
+      const scBRes = await request(app)
+        .post(`/api/projects/${projectBId}/endpoints/${endpointBId}/routes/${routeBId}/scenarios`)
+        .set("Cookie", userBCookie)
+        .send({
+          name: "user-b-scenario",
+          priority: 10,
+          conditions: [{ source: "header", property: "x-user-b", operator: "exists" }],
+        });
+      expect(scBRes.status).toBe(201);
+      scenarioBId = scBRes.body.scenario.id;
+    });
+
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+        await connection.close();
+      }
+    });
+
+    describe("Authentication and validation", () => {
+      it("rejects unauthenticated request with HTTP 401", async () => {
+        const res = await request(app).delete(
+          `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+        );
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+      });
+
+      it("rejects invalid session cookie with HTTP 401", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", "better-auth.session_token=invalid-token");
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+      });
+
+      it("rejects invalid projectId format with HTTP 400", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/not-a-uuid/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid project ID format");
+      });
+
+      it("rejects invalid endpointId format with HTTP 400", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/not-a-uuid/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid endpoint ID format");
+      });
+
+      it("rejects invalid routeId format with HTTP 400", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/not-a-uuid/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid route ID format");
+      });
+
+      it("rejects invalid scenarioId format with HTTP 400", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/not-a-uuid`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toBe("Invalid scenario ID format");
+      });
+    });
+
+    describe("Ownership and resource isolation (Generic 404 Masking)", () => {
+      it("returns generic 404 for nonexistent projectId", async () => {
+        const nonExistentProjId = crypto.randomUUID();
+        const res = await request(app)
+          .delete(
+            `/api/projects/${nonExistentProjId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for foreign-owned project (User B's project accessed by User A)", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectBId}/endpoints/${endpointBId}/routes/${routeBId}/scenarios/${scenarioBId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for nonexistent endpointId", async () => {
+        const nonExistentEndpointId = crypto.randomUUID();
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${nonExistentEndpointId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for endpoint belonging to another project", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointA2Id}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for nonexistent routeId", async () => {
+        const nonExistentRouteId = crypto.randomUUID();
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${nonExistentRouteId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for route belonging to another endpoint", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeA2Id}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for nonexistent scenarioId", async () => {
+        const nonExistentScenarioId = crypto.randomUUID();
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${nonExistentScenarioId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("returns generic 404 for scenario belonging to another route", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${scenarioBId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+    });
+
+    describe("Default scenario protection", () => {
+      it("rejects deletion of default scenario with HTTP 400", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${defaultScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: "Bad Request",
+          message: "Default scenario cannot be deleted",
+        });
+      });
+
+      it("verifies default scenario and route remain completely intact in PostgreSQL", async () => {
+        const [defaultSc] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, defaultScenarioAId));
+        expect(defaultSc).toBeDefined();
+        expect(defaultSc.isDefault).toBe(true);
+        expect(defaultSc.name).toBe("success");
+        expect(defaultSc.routeId).toBe(routeAId);
+      });
+    });
+
+    describe("Successful deletion and access restrictions", () => {
+      let targetScenarioId: string;
+
+      beforeAll(async () => {
+        const createRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "scenario-to-delete",
+            priority: 200,
+            statusCode: 200,
+            conditions: [
+              { source: "query", property: "del", operator: "exists" },
+            ],
+          });
+        expect(createRes.status).toBe(201);
+        targetScenarioId = createRes.body.scenario.id;
+      });
+
+      it("allows owner to delete conditional scenario, returning HTTP 204 with empty body", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${targetScenarioId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(204);
+        expect(res.body).toEqual({});
+        expect(res.text).toBe("");
+      });
+
+      it("verifies deleted scenario row no longer exists in PostgreSQL", async () => {
+        const rows = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, targetScenarioId));
+        expect(rows.length).toBe(0);
+      });
+
+      it("returns generic 404 on repeated deletion of the same scenario", async () => {
+        const res = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${targetScenarioId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("verifies deleted scenario cannot be retrieved via GET", async () => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${targetScenarioId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+
+      it("verifies deleted scenario cannot be updated via PATCH", async () => {
+        const res = await request(app)
+          .patch(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${targetScenarioId}`,
+          )
+          .set("Cookie", userACookie)
+          .send({ delayMs: 100 });
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({
+          error: "Not Found",
+          message: "Project not found",
+        });
+      });
+    });
+
+    describe("Database integrity (Cascades, Request History, Sibling Isolation)", () => {
+      let cascadeScenarioId: string;
+      let historyRecordId: string;
+
+      beforeAll(async () => {
+        const createRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "cascade-history-scenario",
+            priority: 300,
+            statusCode: 202,
+            conditions: [
+              { source: "header", property: "x-cascade-1", operator: "exists" },
+              { source: "query", property: "q", operator: "equals", value: "test" },
+            ],
+          });
+        expect(createRes.status).toBe(201);
+        cascadeScenarioId = createRes.body.scenario.id;
+
+        // Verify conditions exist in DB
+        const condRows = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, cascadeScenarioId));
+        expect(condRows.length).toBe(2);
+
+        // Insert request history record referencing this scenario
+        const [histRecord] = await connection.db
+          .insert(requestHistory)
+          .values({
+            projectId: projectAId,
+            endpointId: endpointAId,
+            routeId: routeAId,
+            scenarioId: cascadeScenarioId,
+            scenarioName: "cascade-history-scenario",
+            httpMethod: "POST",
+            path: "/items",
+            statusCode: 202,
+            durationMs: 42,
+            delayMs: 0,
+            matched: true,
+          })
+          .returning();
+        expect(histRecord).toBeDefined();
+        historyRecordId = histRecord.id;
+      });
+
+      it("cascades deletion across scenario conditions in PostgreSQL and sets scenario_id to NULL in request_history", async () => {
+        const delRes = await request(app)
+          .delete(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${cascadeScenarioId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(delRes.status).toBe(204);
+
+        // Verify scenario row is deleted
+        const scRows = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, cascadeScenarioId));
+        expect(scRows.length).toBe(0);
+
+        // Verify conditions were automatically deleted via ON DELETE CASCADE
+        const condRows = await connection.db
+          .select()
+          .from(scenarioConditions)
+          .where(eq(scenarioConditions.scenarioId, cascadeScenarioId));
+        expect(condRows.length).toBe(0);
+
+        // Verify request_history record remains, scenario_id is SQL NULL, and metadata is preserved
+        const sqlResult = await connection.db.execute(
+          sql`SELECT
+            id,
+            scenario_id,
+            (scenario_id IS NULL) AS "scenarioIdIsNull",
+            scenario_name,
+            project_id,
+            endpoint_id,
+            route_id,
+            http_method,
+            path,
+            status_code,
+            duration_ms,
+            delay_ms,
+            matched
+          FROM request_history
+          WHERE id = ${historyRecordId}`,
+        );
+
+        expect(sqlResult.rows.length).toBe(1);
+        const row = sqlResult.rows[0];
+        expect(row.scenarioIdIsNull).toBe(true);
+        expect(row.scenario_id).toBeNull();
+        expect(row.scenario_name).toBe("cascade-history-scenario");
+        expect(row.project_id).toBe(projectAId);
+        expect(row.endpoint_id).toBe(endpointAId);
+        expect(row.route_id).toBe(routeAId);
+        expect(row.http_method).toBe("POST");
+        expect(row.path).toBe("/items");
+        expect(row.status_code).toBe(202);
+        expect(row.duration_ms).toBe(42);
+        expect(row.delay_ms).toBe(0);
+        expect(row.matched).toBe(true);
+      });
+
+      it("preserves sibling scenarios on the same route and sibling routes unmodified", async () => {
+        // Default scenario remains intact
+        const [defaultSc] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, defaultScenarioAId));
+        expect(defaultSc).toBeDefined();
+        expect(defaultSc.isDefault).toBe(true);
+
+        // Sibling scenario remains intact
+        const [siblingSc] = await connection.db
+          .select()
+          .from(scenarios)
+          .where(eq(scenarios.id, siblingScenarioAId));
+        expect(siblingSc).toBeDefined();
+        expect(siblingSc.name).toBe("standard-user");
+
+        // Sibling route remains intact
+        const [siblingRoute] = await connection.db
+          .select()
+          .from(routes)
+          .where(eq(routes.id, routeA2Id));
+        expect(siblingRoute).toBeDefined();
+      });
+    });
+
+    describe("Concurrency and serialization", () => {
+      it("serializes concurrent PATCH and DELETE when PATCH holds lock first (DELETE waits and subsequently succeeds)", async () => {
+        // Create a conditional scenario for concurrency test 1
+        const createRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "concurrency-sc-1",
+            priority: 400,
+            conditions: [{ source: "header", property: "x-c1", operator: "exists" }],
+          });
+        expect(createRes.status).toBe(201);
+        const targetScId = createRes.body.scenario.id;
+
+        const lockClient = await connection.pool.connect();
+        const observer = await connection.pool.connect();
+        let delReqPromise: Promise<request.Response> | null = null;
+
+        try {
+          await lockClient.query("BEGIN");
+          // Hold exclusive lock on the scenario simulating a concurrent PATCH holding the lock
+          await lockClient.query(
+            "SELECT id FROM scenarios WHERE id = $1 FOR UPDATE",
+            [targetScId],
+          );
+
+          // Dispatch DELETE request in background; it must wait for lock on scenarios
+          delReqPromise = request(app)
+            .delete(
+              `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${targetScId}`,
+            )
+            .set("Cookie", userACookie)
+            .then((res) => res);
+
+          // Wait until the DELETE handler is blocked waiting for lock
+          const waiters = await waitForLockWaiters({
+            observer,
+            blockingPid: getClientProcessId(lockClient),
+            expectedCount: 1,
+            expectedQueryPattern: /for update/i,
+            timeoutMs: 5000,
+          });
+          expect(waiters.length).toBeGreaterThanOrEqual(1);
+
+          // Simulate PATCH committing an update
+          await lockClient.query(
+            "UPDATE scenarios SET delay_ms = 123 WHERE id = $1",
+            [targetScId],
+          );
+          await lockClient.query("COMMIT");
+
+          // The blocked DELETE request unblocks, re-reads updated row, deletes it, and returns 204
+          const res = await delReqPromise;
+          expect(res.status).toBe(204);
+
+          // Verify row is deleted in DB
+          const rows = await connection.db
+            .select()
+            .from(scenarios)
+            .where(eq(scenarios.id, targetScId));
+          expect(rows.length).toBe(0);
+        } finally {
+          let rollbackError: Error | undefined;
+          try {
+            await lockClient.query("ROLLBACK");
+          } catch (err) {
+            rollbackError = err instanceof Error ? err : new Error(String(err));
+          }
+
+          try {
+            if (rollbackError) {
+              lockClient.release(rollbackError);
+            } else {
+              lockClient.release();
+            }
+          } catch {
+            // Avoid masking original test failure
+          }
+
+          try {
+            observer.release();
+          } catch {
+            // Avoid masking original test failure
+          }
+
+          if (delReqPromise) {
+            await Promise.allSettled([delReqPromise]);
+          }
+        }
+      }, 15000);
+
+      it("serializes concurrent PATCH and DELETE when DELETE holds lock first (PATCH waits and subsequently returns 404)", async () => {
+        // Create a conditional scenario for concurrency test 2
+        const createRes = await request(app)
+          .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`)
+          .set("Cookie", userACookie)
+          .send({
+            name: "concurrency-sc-2",
+            priority: 450,
+            conditions: [{ source: "header", property: "x-c2", operator: "exists" }],
+          });
+        expect(createRes.status).toBe(201);
+        const targetScId = createRes.body.scenario.id;
+
+        const lockClient = await connection.pool.connect();
+        const observer = await connection.pool.connect();
+        let patchReqPromise: Promise<request.Response> | null = null;
+
+        try {
+          await lockClient.query("BEGIN");
+          // Hold exclusive lock on the scenario simulating a concurrent DELETE holding the lock
+          await lockClient.query(
+            "SELECT id FROM scenarios WHERE id = $1 FOR UPDATE",
+            [targetScId],
+          );
+
+          // Dispatch PATCH request in background; it must wait for lock on scenarios
+          patchReqPromise = request(app)
+            .patch(
+              `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${targetScId}`,
+            )
+            .set("Cookie", userACookie)
+            .send({ delayMs: 888 })
+            .then((res) => res);
+
+          // Wait until the PATCH handler is blocked waiting for lock
+          const waiters = await waitForLockWaiters({
+            observer,
+            blockingPid: getClientProcessId(lockClient),
+            expectedCount: 1,
+            expectedQueryPattern: /for update/i,
+            timeoutMs: 5000,
+          });
+          expect(waiters.length).toBeGreaterThanOrEqual(1);
+
+          // Simulate DELETE deleting the row and committing
+          await lockClient.query("DELETE FROM scenarios WHERE id = $1", [targetScId]);
+          await lockClient.query("COMMIT");
+
+          // The blocked PATCH request unblocks, discovers row was deleted, and returns generic 404
+          const res = await patchReqPromise;
+          expect(res.status).toBe(404);
+          expect(res.body).toEqual({
+            error: "Not Found",
+            message: "Project not found",
+          });
+
+          // Verify row is deleted in DB
+          const rows = await connection.db
+            .select()
+            .from(scenarios)
+            .where(eq(scenarios.id, targetScId));
+          expect(rows.length).toBe(0);
+        } finally {
+          let rollbackError: Error | undefined;
+          try {
+            await lockClient.query("ROLLBACK");
+          } catch (err) {
+            rollbackError = err instanceof Error ? err : new Error(String(err));
+          }
+
+          try {
+            if (rollbackError) {
+              lockClient.release(rollbackError);
+            } else {
+              lockClient.release();
+            }
+          } catch {
+            // Avoid masking original test failure
+          }
+
+          try {
+            observer.release();
+          } catch {
+            // Avoid masking original test failure
           }
 
           if (patchReqPromise) {

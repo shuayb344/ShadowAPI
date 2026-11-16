@@ -715,5 +715,104 @@ export function createScenariosRouter({
     }
   });
 
+  router.delete("/:scenarioId", async (req, res, next) => {
+    try {
+      const paramsResult = singleScenarioParamsSchema.safeParse(req.params);
+      if (!paramsResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: paramsResult.error.issues[0]?.message ?? "Validation failed",
+          details: paramsResult.error.issues,
+        });
+        return;
+      }
+
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      const { projectId, endpointId, routeId, scenarioId } = paramsResult.data;
+
+      const result = await db.transaction(async (tx) => {
+        // Step 1: Lock and verify the parent route per ADR-015
+        const [parentRoute] = await tx
+          .select({ id: routes.id })
+          .from(routes)
+          .innerJoin(endpoints, eq(routes.endpointId, endpoints.id))
+          .innerJoin(projects, eq(endpoints.projectId, projects.id))
+          .where(
+            and(
+              eq(routes.id, routeId),
+              eq(routes.endpointId, endpointId),
+              eq(endpoints.projectId, projectId),
+              eq(projects.ownerId, userId),
+            ),
+          )
+          .for("update", { of: routes });
+
+        if (!parentRoute) {
+          return { kind: "not_found" as const };
+        }
+
+        // Step 2: Lock and inspect the target scenario
+        const [scenario] = await tx
+          .select({
+            id: scenarios.id,
+            isDefault: scenarios.isDefault,
+          })
+          .from(scenarios)
+          .where(
+            and(
+              eq(scenarios.id, scenarioId),
+              eq(scenarios.routeId, routeId),
+            ),
+          )
+          .for("update", { of: scenarios });
+
+        if (!scenario) {
+          return { kind: "not_found" as const };
+        }
+
+        // Step 3: Protect the default scenario
+        if (scenario.isDefault) {
+          return {
+            kind: "bad_request" as const,
+            message: "Default scenario cannot be deleted",
+          };
+        }
+
+        // Step 4: Delete the conditional scenario (DB cascades to scenario_conditions and sets NULL on request_history)
+        await tx.delete(scenarios).where(eq(scenarios.id, scenarioId));
+
+        return { kind: "deleted" as const };
+      });
+
+      if (result.kind === "not_found") {
+        res.status(404).json({
+          error: "Not Found",
+          message: "Project not found",
+        });
+        return;
+      }
+
+      if (result.kind === "bad_request") {
+        res.status(400).json({
+          error: "Bad Request",
+          message: result.message,
+        });
+        return;
+      }
+
+      res.status(204).end();
+    } catch (outerError) {
+      next(outerError);
+    }
+  });
+
   return router;
 }
