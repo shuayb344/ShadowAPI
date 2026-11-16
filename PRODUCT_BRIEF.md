@@ -238,7 +238,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     Renaming collisions on `(route_id, name)` are caught and returned as HTTP 409 Conflict. Successful updates return HTTP 200 with `{ "scenario": { ... } }`,
     projecting a 13-key scenario object (12 scenario fields plus the conditions array).
   - Scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) is implemented in the dedicated
-    scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 206 tests: 174 PostgreSQL integration tests + 32 schema unit tests; pending commit, not deployed).
+    scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 207 tests: 175 PostgreSQL integration tests + 32 schema unit tests; Scenario Deletion is committed and pushed, but not deployed).
     It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
     and executes within a single database transaction adhering to ADR-015's parent-first locking sequence: first verifying 4-tier ownership across
     `routes → endpoints → projects` (`projects.ownerId = userId`) and locking the parent route via `FOR UPDATE OF routes`, then verifying scenario membership
@@ -248,7 +248,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     atomically, cascades automatically to delete associated conditions via PostgreSQL `ON DELETE CASCADE`, preserves request-history records by setting `scenario_id`
     to SQL `NULL` (`ON DELETE SET NULL`) while preserving `scenario_name` and all audit metadata, leaves sibling scenarios and routes unaffected, and returns HTTP 204
     No Content with an empty response body. Subsequent deletion attempts return the generic HTTP 404 response.
-- **Pending:** Condition editing and public mock serving remain to be implemented.
+- **Pending:** Public mock serving remains to be implemented. (Condition editing is supported through atomic condition collection replacement on scenario updating).
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

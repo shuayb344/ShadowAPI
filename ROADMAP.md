@@ -163,8 +163,8 @@ configured mock responses over stable URLs.
 > Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests],
 > scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests],
 > scenario retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests],
-> scenario updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [32 integration tests and 32 schema unit tests, 181 scenario tests total], and
-> scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 206 scenario tests total: 174 integration + 32 schema unit; Scenario Deletion is pending commit, not deployed]
+> scenario updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [33 integration tests and 32 schema unit tests, including atomic condition collection replacement], and
+> scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 207 scenario tests total: 175 integration + 32 schema unit; Scenario Deletion is committed and pushed, but not deployed]
 > are implemented in a dedicated module (`apps/api/src/scenarios/`) and verified against PostgreSQL. Scenario deletion enforces UUID path parameters,
 > 4-tier ownership verification across `routes → endpoints → projects` (`projects.ownerId = userId`), generic 404 masking (`Project not found`),
 > transactional execution following ADR-015's locking sequence (`FOR UPDATE OF routes` followed by `FOR UPDATE OF scenarios`), serializing concurrent route-level
@@ -184,7 +184,7 @@ configured mock responses over stable URLs.
 > against concurrent creation, unique scenario name enforcement per route (HTTP 409 Conflict), and comprehensive resource limits (64 KiB individual
 > condition value, 256 KiB aggregate condition values, max depth 32, max 4,096 nodes, 50 headers, 256 B header name, 8 KiB header value,
 > 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit).
-> Condition editing, HTTP method matching, and mock serving remain outstanding. Phase 3 is not complete.
+> Scenario management (listing, creation, retrieval, updating with atomic condition collection replacement, and deletion) is complete. HTTP method matching and mock serving remain outstanding. Phase 3 is not complete.
 
 Tasks:
 
@@ -207,9 +207,9 @@ Tasks:
   (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [24 integration tests], scenario creation
   (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests], scenario retrieval
   (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests], scenario updating
-  (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [32 integration tests and 32 schema unit tests], and scenario deletion
-  (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 206 scenario tests total: 174 integration + 32 schema unit]
-  are implemented and verified; condition editing remains pending.
+  (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [33 integration tests and 32 schema unit tests, including atomic condition collection replacement], and scenario deletion
+  (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 207 scenario tests total: 175 integration + 32 schema unit]
+  are implemented and verified; condition editing is accomplished via scenario updating. HTTP method matching and mock serving remain pending.
 - Implement scenario evaluation engine: AND condition matching, priority numbers (1–1000), default fallback,
   condition sources (query, body, headers, decoded path params), and operators (`equals`, `not_equals`, `exists`, `not_exists`).
 - Implement response configuration and limits (1 MiB incoming request stream limit [413], 1 MiB configured
