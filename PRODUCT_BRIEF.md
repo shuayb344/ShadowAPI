@@ -274,7 +274,19 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     - A null `failureType` preserves normal response behaviour.
     - Routing errors (404/405) and missing-scenario invariant violations (500) remain immediate.
     - No database migration or schema changes required (persisted `failure_type` column and check constraints reused).
-- **Pending:** Request history recording, quota admission/accounting, and dedicated CORS preflight middleware remain to be implemented in subsequent phases. (Condition editing is supported through atomic condition collection replacement on scenario updating).
+  - Quota admission and enforcement are integrated into public mock request serving:
+    - Atomic monthly quota admission (`admitProjectRequest` in `apps/api/src/quota/quota.service.ts`) executes immediately after successful HTTP method matching and before scenario evaluation.
+    - Admitted requests proceed to scenario evaluation, delay, and dispatch. Admitted failure simulations (`http_error`, `timeout`, `connection_reset`) consume exactly one quota unit.
+    - Exhausted monthly quotas return HTTP 429 Too Many Requests (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`). HEAD requests return HTTP 429 with response body suppression.
+    - Requests rejected by quota exhaustion bypass scenario evaluation, delays, and dispatch, and do not increment usage.
+    - Database errors during quota admission fail closed through standard Express error handling (HTTP 500).
+  - Best-effort asynchronous metadata-only request history recording (`apps/api/src/history/history.service.ts`) is integrated into public mock request serving:
+    - Monotonic high-resolution timer (`process.hrtime.bigint()`) and response completion listeners (`res.once("finish")`, `res.once("close")`) are registered immediately after quota admission, guarded against duplicate recording with a single-invocation boolean flag.
+    - Records metadata only (`projectId`, `endpointId`, `routeId`, `scenarioId`, `scenarioName`, `method`, `path` stripped of query strings, `statusCode`, `durationMs`, `delayMs`, `matched`, `failureType`, `createdAt`). Never records request or response bodies, query strings, headers, cookies, or API keys.
+    - Asynchronous persistence is fire-and-forget: database write failures are caught and logged to `console.error` without delaying, modifying, or failing the HTTP response, and without producing unhandled promise rejections.
+    - Captures `statusCode: null` for connection resets and premature client disconnects occurring before headers are sent.
+    - Admitted requests that encounter scenario invariant resolution errors record a history entry with `statusCode: 500` and `matched: false`.
+- **Pending:** Request history retrieval views/endpoints, 7-day retention cleanup job, and dedicated CORS preflight middleware remain to be implemented in subsequent tasks. (Condition editing is supported through atomic condition collection replacement on scenario updating).
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
@@ -481,13 +493,22 @@ Request metadata only:
 Security-related events may be monitored separately without exposing sensitive data.
 
 #### Retention and persistence
-- **Retention:** **7 days** (approved). Automatic batched cleanup is recommended.
-- **Paging:** **50 by default, 100 maximum** [PROPOSED].
+- **Retention:** **7 days** (approved). Automatic batched cleanup is recommended. (Enforcement cleanup job remains future work).
+- **Paging:** **50 by default, 100 maximum** [APPROVED and implemented in `GET /api/projects/:projectId/endpoints/:endpointId/history`]. (Frontend dashboard views remain future work).
 - **Persistence:** Asynchronously recorded in the existing application process using PostgreSQL.
-  No message broker or worker service in the initial release.
+  No message broker or worker service in the initial release. (Implemented and verified in `apps/api/src/history/` and integrated into `/mock`).
 - **Best-effort limitation:** Entries may be lost on crash or database failure. History failure
   must not prevent response delivery, resend responses, or produce unhandled promise rejections,
-  and must be observable through server logs.
+  and must be observable through server logs. (Verified: database write failures are caught and logged to `console.error` without altering HTTP responses).
+
+#### History retrieval endpoint — [APPROVED]
+- **Route:** `GET /api/projects/:projectId/endpoints/:endpointId/history`
+- **Authentication & authorization:** Enforces Better Auth session authentication (`requireAuth`). Verifies endpoint ownership and parent project membership in a single join query (`endpoints` INNER JOIN `projects` where `endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`).
+- **Generic 404 masking:** Nonexistent projects, nonexistent endpoints, foreign-owned projects, and mismatched endpoints return the identical generic HTTP 404 response (`{ error: "Not Found", message: "Project not found" }`), leaking no existence information.
+- **Strict query validation:** Validates `limit` (integer 1–100, default 50) and `offset` (integer >= 0, default 0). Supports optional filters: `routeId` (UUID), `scenarioId` (UUID), `statusCode` (integer 100–599), `httpMethod` (supported route methods), and `failureType` (supported scenario failure types). Unrecognized query parameters, invalid types, and out-of-range values return HTTP 400 Bad Request.
+- **Privacy & metadata projection:** Explicitly projects all 14 metadata fields (`id`, `projectId`, `endpointId`, `routeId`, `scenarioId`, `scenarioName`, `httpMethod`, `path`, `statusCode`, `durationMs`, `delayMs`, `matched`, `failureType`, `createdAt`). Never stores or exposes request bodies, response bodies, query strings, headers, cookies, credentials, or API keys.
+- **Pagination & ordering:** Orders records deterministically by `createdAt DESC, id DESC`. Applies identical filter conditions to both the count query and paginated records query. Returns `{ history: [...], pagination: { limit, offset, total, hasMore } }`.
+- **Zero migrations:** Operates on the existing `request_history` table and compound index `(endpoint_id, created_at DESC)`. Verified with 37 PostgreSQL integration tests in `apps/api/src/history/history.router.integration.test.ts`. 7-day retention cleanup job and frontend dashboard views remain future work.
 
 ### 4.9 Deletion semantics — [APPROVED]
 
@@ -551,6 +572,7 @@ checks before normal mock execution.
   - A request is admitted only if the atomic operation successfully increments usage below the quota limit.
   - A request rejected by the quota does not increment usage.
   - Quota reductions below current usage are permitted (an administrator or billing system may lower a quota below already consumed requests; existing usage remains and subsequent requests are rejected).
+  - *Implementation status:* Implemented in `apps/api/src/quota/quota.service.ts` using atomic PostgreSQL upsert and integrated into `/mock` in `apps/api/src/mock/mock.router.ts`; verified with 21 quota unit and integration tests and 6 mock router integration tests.
 - PostgreSQL is authoritative for usage accounting.
 - Client IP resolution behind the Next.js proxy and Render edge requires a trusted strategy
   before client IP rate limiting can be relied upon **[NEEDS VALIDATION]**.

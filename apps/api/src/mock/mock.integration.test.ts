@@ -15,11 +15,15 @@ import { getTestDatabaseUrl } from "../db/config.js";
 import {
   endpoints,
   projects,
+  requestHistory,
   routes,
   scenarios,
   scenarioConditions,
+  usageRecords,
   user,
 } from "../db/schema.js";
+import { waitForHistoryRecord } from "../history/history.service.js";
+import { calculateMonthlyQuotaPeriod } from "../quota/quota.service.js";
 import type { MockResolvedRequest } from "./mock.types.js";
 import { createMockRouter, defaultMockDispatchHandler } from "./mock.router.js";
 
@@ -2695,6 +2699,741 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         error: "Internal Server Error",
         message: "An unexpected error occurred",
       });
+    });
+  });
+
+  describe("11. Monthly Quota Admission and Enforcement", () => {
+    async function createIsolatedProjectWithEndpoint(prefix = "quota-iso") {
+      const [project] = await connection.db
+        .insert(projects)
+        .values({
+          ownerId: testUserId,
+          name: `${prefix}-project-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        })
+        .returning();
+
+      const publicId = `ep_iso_${crypto.randomBytes(12).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: project.id,
+          name: `${prefix}-endpoint`,
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+
+      return { project, endpoint, publicId };
+    }
+
+    it("returns HTTP 429 when project monthly quota is exhausted", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("exhausted");
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      // Pre-insert an exhausted usage record (limit: 3, count: 3)
+      await connection.db.insert(usageRecords).values({
+        id: crypto.randomUUID(),
+        projectId: project.id,
+        periodStart,
+        periodEnd,
+        requestCount: 3,
+        quotaLimit: 3,
+      });
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/exhausted-test",
+        scenario: { statusCode: 200, responseBody: "ok" },
+      });
+
+      const res = await request(defaultApp).get(`/mock/${publicId}/exhausted-test`);
+
+      expect(res.status).toBe(429);
+      expect(res.body).toEqual({
+        error: "Too Many Requests",
+        message: "Monthly request quota exhausted",
+      });
+
+      // Verify request count did not increment
+      const [record] = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(eq(usageRecords.projectId, project.id));
+      expect(record.requestCount).toBe(3);
+    });
+
+    it("suppresses response body on HTTP 429 for HEAD requests when quota is exhausted", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("head-exhausted");
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      await connection.db.insert(usageRecords).values({
+        id: crypto.randomUUID(),
+        projectId: project.id,
+        periodStart,
+        periodEnd,
+        requestCount: 2,
+        quotaLimit: 2,
+      });
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/head-exhausted-test",
+        scenario: { statusCode: 200, responseBody: "should-not-be-sent" },
+      });
+
+      const res = await request(defaultApp).head(`/mock/${publicId}/head-exhausted-test`);
+
+      expect(res.status).toBe(429);
+      expect(res.text).toBeFalsy();
+      expect(res.body).toEqual({});
+    });
+
+    it("guarantees exhausted requests never invoke the dispatch handler or execute scenario delay", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("no-dispatch");
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      await connection.db.insert(usageRecords).values({
+        id: crypto.randomUUID(),
+        projectId: project.id,
+        periodStart,
+        periodEnd,
+        requestCount: 1,
+        quotaLimit: 1,
+      });
+
+      // Configure a route with artificial delay
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/delayed-exhausted",
+        scenario: { statusCode: 200, delayMs: 1000, responseBody: "delayed-payload" },
+      });
+
+      let dispatchCalled = false;
+      const testApp = createApp({
+        auth,
+        db: connection.db,
+        mockDispatchHandler: (req, res) => {
+          dispatchCalled = true;
+          return defaultMockDispatchHandler(req, res);
+        },
+      });
+
+      const res = await request(testApp).get(`/mock/${publicId}/delayed-exhausted`);
+
+      expect(res.status).toBe(429);
+      expect(dispatchCalled).toBe(false);
+    });
+
+    it("does not consume quota for pre-admission rejections (malformed JSON, invalid paths, unknown endpoints/routes, unsupported methods, oversized bodies)", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("no-consume");
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/active-route",
+        scenario: { statusCode: 200, responseBody: "active" },
+      });
+
+      // 1. Malformed JSON body (400)
+      const resBadJson = await request(defaultApp)
+        .post(`/mock/${publicId}/active-route`)
+        .set("Content-Type", "application/json")
+        .send("{ malformed json");
+      expect(resBadJson.status).toBe(400);
+
+      // 2. Malformed path with bad percent-encoding (400)
+      const resBadPath = await request(defaultApp).get(`/mock/${publicId}/%ZZmalformed`);
+      expect(resBadPath.status).toBe(400);
+
+      // 3. Unknown endpoint (404)
+      const resUnknownEp = await request(defaultApp).get("/mock/ep_nonexistent_99999/active-route");
+      expect(resUnknownEp.status).toBe(404);
+
+      // 4. Unknown route on valid endpoint (404)
+      const resUnknownRoute = await request(defaultApp).get(`/mock/${publicId}/unknown-path`);
+      expect(resUnknownRoute.status).toBe(404);
+
+      // 5. Unsupported HTTP method (405)
+      const res405 = await request(defaultApp).put(`/mock/${publicId}/active-route`);
+      expect(res405.status).toBe(405);
+
+      // 6. Oversized body > 1 MiB (413)
+      const oversizedPayload = "x".repeat(1024 * 1024 + 100);
+      const res413 = await request(defaultApp)
+        .post(`/mock/${publicId}/active-route`)
+        .set("Content-Type", "application/json")
+        .send(JSON.stringify({ data: oversizedPayload }));
+      expect(res413.status).toBe(413);
+
+      // Assert that NO usage record was created for this project
+      const records = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(eq(usageRecords.projectId, project.id));
+      expect(records).toHaveLength(0);
+    });
+
+    it("consumes quota for admitted failure simulations (http_error, timeout, connection_reset)", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("failures-consume");
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      // Seed usage record with limit 10, count 0
+      await connection.db.insert(usageRecords).values({
+        id: crypto.randomUUID(),
+        projectId: project.id,
+        periodStart,
+        periodEnd,
+        requestCount: 0,
+        quotaLimit: 10,
+      });
+
+      // 1. http_error scenario
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/fail-http-error",
+        scenario: { statusCode: 503, responseBody: "service-error", failureType: "http_error" },
+      });
+
+      const resHttpError = await request(defaultApp).get(`/mock/${publicId}/fail-http-error`);
+      expect(resHttpError.status).toBe(503);
+
+      const [afterHttpError] = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(eq(usageRecords.projectId, project.id));
+      expect(afterHttpError.requestCount).toBe(1);
+
+      // 2. timeout scenario (using fast 20ms simulatedTimeout)
+      const timeoutApp = express();
+      timeoutApp.use(express.json({ limit: "1mb", strict: false }));
+      timeoutApp.use(
+        "/mock",
+        createMockRouter({ db: connection.db, simulatedTimeoutMs: 20 }),
+      );
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/fail-timeout",
+        scenario: { statusCode: 200, failureType: "timeout" },
+      });
+
+      const resTimeout = await request(timeoutApp).get(`/mock/${publicId}/fail-timeout`);
+      expect(resTimeout.status).toBe(504);
+
+      const [afterTimeout] = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(eq(usageRecords.projectId, project.id));
+      expect(afterTimeout.requestCount).toBe(2);
+
+      // 3. connection_reset scenario
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/fail-reset",
+        scenario: { statusCode: 200, failureType: "connection_reset" },
+      });
+
+      const server = http.createServer(defaultApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const req = http.get(
+            `http://127.0.0.1:${port}/mock/${publicId}/fail-reset`,
+            (res) => {
+              reject(new Error(`Expected connection reset but got: ${res.statusCode}`));
+            },
+          );
+          req.on("error", (err: any) => {
+            try {
+              expect(
+                err.code === "ECONNRESET" ||
+                  err.message.includes("socket hang up") ||
+                  err.code === "EPIPE",
+              ).toBe(true);
+              resolve();
+            } catch (e) {
+              reject(e);
+            }
+          });
+        });
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+
+      const [afterReset] = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(eq(usageRecords.projectId, project.id));
+      expect(afterReset.requestCount).toBe(3);
+    });
+
+    it("fails closed with HTTP 500 without mock execution if database throws during quota admission", async () => {
+      const { endpoint, publicId } = await createIsolatedProjectWithEndpoint("fail-closed");
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/fail-closed-test",
+        scenario: { statusCode: 200, responseBody: "should-never-be-reached" },
+      });
+
+      let dispatchCalled = false;
+      // Mock db that throws on db.execute (which admitProjectRequest uses)
+      const faultyDb = {
+        ...connection.db,
+        execute: async () => {
+          throw new Error("Simulated database connection failure");
+        },
+      } as any;
+
+      const testApp = express();
+      testApp.use(express.json({ limit: "1mb", strict: false }));
+      testApp.use(
+        "/mock",
+        createMockRouter({
+          db: faultyDb,
+          dispatchHandler: () => {
+            dispatchCalled = true;
+          },
+        }),
+      );
+      testApp.use((_err: any, _req: any, res: any, _next: any) => {
+        res.status(500).json({ error: "Internal Server Error", message: "An unexpected error occurred" });
+      });
+
+      const res = await request(testApp).get(`/mock/${publicId}/fail-closed-test`);
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({
+        error: "Internal Server Error",
+        message: "An unexpected error occurred",
+      });
+      expect(dispatchCalled).toBe(false);
+    });
+  });
+
+  describe("12. Request Execution History Recording", () => {
+    async function createIsolatedProjectWithEndpoint(prefix = "hist-iso") {
+      const [project] = await connection.db
+        .insert(projects)
+        .values({
+          ownerId: testUserId,
+          name: `${prefix}-project-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        })
+        .returning();
+
+      const publicId = `ep_hist_${crypto.randomBytes(12).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: project.id,
+          name: `${prefix}-endpoint`,
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+
+      return { project, endpoint, publicId };
+    }
+
+    it("records a complete metadata-only history entry for a normal admitted request", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("normal-hist");
+      const { route, scenario } = await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/hist-normal",
+        scenario: {
+          statusCode: 200,
+          responseBody: "normal-history-content",
+        },
+      });
+
+      const res = await request(defaultApp).get(`/mock/${publicId}/hist-normal`);
+      expect(res.status).toBe(200);
+
+      const record = await waitForHistoryRecord(connection.db, {
+        projectId: project.id,
+        endpointId: endpoint.id,
+        routeId: route.id,
+      });
+
+      expect(record.projectId).toBe(project.id);
+      expect(record.endpointId).toBe(endpoint.id);
+      expect(record.routeId).toBe(route.id);
+      expect(record.scenarioId).toBe(scenario.id);
+      expect(record.scenarioName).toBe("success");
+      expect(record.httpMethod).toBe("GET");
+      expect(record.path).toBe("/hist-normal");
+      expect(record.statusCode).toBe(200);
+      expect(record.durationMs).toBeGreaterThanOrEqual(0);
+      expect(record.delayMs).toBe(0);
+      expect(record.matched).toBe(true);
+      expect(record.failureType).toBeNull();
+      expect(record.createdAt).toBeInstanceOf(Date);
+    });
+
+    it("records history for all three failure simulations (http_error, timeout, connection_reset)", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("failures-hist");
+
+      // 1. http_error
+      const { route: errorRoute, scenario: errorScenario } = await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/hist-http-error",
+        scenario: {
+          statusCode: 502,
+          responseBody: "bad-gateway",
+          failureType: "http_error",
+        },
+      });
+
+      const resError = await request(defaultApp).get(`/mock/${publicId}/hist-http-error`);
+      expect(resError.status).toBe(502);
+
+      const recError = await waitForHistoryRecord(connection.db, {
+        projectId: project.id,
+        routeId: errorRoute.id,
+      });
+      expect(recError.statusCode).toBe(502);
+      expect(recError.failureType).toBe("http_error");
+      expect(recError.scenarioId).toBe(errorScenario.id);
+      expect(recError.matched).toBe(true);
+
+      // 2. timeout
+      const timeoutApp = express();
+      timeoutApp.use(express.json({ limit: "1mb", strict: false }));
+      timeoutApp.use(
+        "/mock",
+        createMockRouter({ db: connection.db, simulatedTimeoutMs: 30 }),
+      );
+
+      const { route: timeoutRoute } = await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/hist-timeout",
+        scenario: {
+          statusCode: 200,
+          failureType: "timeout",
+        },
+      });
+
+      const resTimeout = await request(timeoutApp).get(`/mock/${publicId}/hist-timeout`);
+      expect(resTimeout.status).toBe(504);
+
+      const recTimeout = await waitForHistoryRecord(connection.db, {
+        projectId: project.id,
+        routeId: timeoutRoute.id,
+      });
+      expect(recTimeout.statusCode).toBe(504);
+      expect(recTimeout.failureType).toBe("timeout");
+      expect(recTimeout.durationMs).toBeGreaterThanOrEqual(25);
+      expect(recTimeout.matched).toBe(true);
+
+      // 3. connection_reset: statusCode must be null when reset before headers are sent
+      const { route: resetRoute } = await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/hist-reset",
+        scenario: {
+          statusCode: 200,
+          failureType: "connection_reset",
+        },
+      });
+
+      const server = http.createServer(defaultApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const req = http.get(
+            `http://127.0.0.1:${port}/mock/${publicId}/hist-reset`,
+            () => reject(new Error("Expected connection reset")),
+          );
+          req.on("error", () => resolve());
+        });
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+
+      const recReset = await waitForHistoryRecord(connection.db, {
+        projectId: project.id,
+        routeId: resetRoute.id,
+      });
+      expect(recReset.statusCode).toBeNull();
+      expect(recReset.failureType).toBe("connection_reset");
+      expect(recReset.matched).toBe(true);
+    });
+
+    it("records configured delay and elapsed duration for delayed responses", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("delay-hist");
+      const { route } = await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/hist-delayed",
+        scenario: {
+          statusCode: 200,
+          delayMs: 60,
+          responseBody: "delayed-payload",
+        },
+      });
+
+      const res = await request(defaultApp).get(`/mock/${publicId}/hist-delayed`);
+      expect(res.status).toBe(200);
+
+      const record = await waitForHistoryRecord(connection.db, {
+        projectId: project.id,
+        routeId: route.id,
+      });
+
+      expect(record.delayMs).toBe(60);
+      expect(record.durationMs).toBeGreaterThanOrEqual(50);
+      expect(record.statusCode).toBe(200);
+      expect(record.matched).toBe(true);
+    });
+
+    it("records history with statusCode 500 and matched false for admitted requests failing scenario resolution", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("res-fail-hist");
+
+      // Insert an orphan route without a default scenario (invariant violation)
+      const [orphanRoute] = await connection.db
+        .insert(routes)
+        .values({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/orphan-route",
+          isEnabled: true,
+        })
+        .returning();
+
+      const res = await request(defaultApp).get(`/mock/${publicId}/orphan-route`);
+      expect(res.status).toBe(500);
+
+      const record = await waitForHistoryRecord(connection.db, {
+        projectId: project.id,
+        routeId: orphanRoute.id,
+      });
+
+      expect(record.statusCode).toBe(500);
+      expect(record.matched).toBe(false);
+      expect(record.scenarioId).toBeNull();
+      expect(record.routeId).toBe(orphanRoute.id);
+    });
+
+    it("does not record history for pre-admission rejections and quota exhaustion", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("reject-no-hist");
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/active",
+        scenario: { statusCode: 200 },
+      });
+
+      // 1. Malformed JSON (400)
+      await request(defaultApp)
+        .post(`/mock/${publicId}/active`)
+        .set("Content-Type", "application/json")
+        .send("{ bad json");
+
+      // 2. Malformed path (400)
+      await request(defaultApp).get(`/mock/${publicId}/%ZZinvalid`);
+
+      // 3. Unknown endpoint (404)
+      await request(defaultApp).get("/mock/ep_nonexistent_0000/active");
+
+      // 4. Unknown route (404)
+      await request(defaultApp).get(`/mock/${publicId}/missing-path`);
+
+      // 5. Method not allowed (405)
+      await request(defaultApp).put(`/mock/${publicId}/active`);
+
+      // 6. Oversized body (413)
+      await request(defaultApp)
+        .post(`/mock/${publicId}/active`)
+        .set("Content-Type", "application/json")
+        .send(JSON.stringify({ data: "x".repeat(1024 * 1024 + 100) }));
+
+      // 7. Quota exhaustion (429)
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+      const { project: exProject, endpoint: exEndpoint, publicId: exPublicId } =
+        await createIsolatedProjectWithEndpoint("exhausted-no-hist");
+
+      await connection.db.insert(usageRecords).values({
+        id: crypto.randomUUID(),
+        projectId: exProject.id,
+        periodStart,
+        periodEnd,
+        requestCount: 5,
+        quotaLimit: 5,
+      });
+
+      await insertRoute({
+        endpointId: exEndpoint.id,
+        method: "GET",
+        path: "/exhausted-route",
+        scenario: { statusCode: 200 },
+      });
+
+      const res429 = await request(defaultApp).get(`/mock/${exPublicId}/exhausted-route`);
+      expect(res429.status).toBe(429);
+
+      // Give event loop time to flush any potential asynchronous writes
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      // Verify no records exist for either project
+      const records1 = await connection.db
+        .select()
+        .from(requestHistory)
+        .where(eq(requestHistory.projectId, project.id));
+      expect(records1).toHaveLength(0);
+
+      const records2 = await connection.db
+        .select()
+        .from(requestHistory)
+        .where(eq(requestHistory.projectId, exProject.id));
+      expect(records2).toHaveLength(0);
+    });
+
+    it("strictly excludes sensitive data: bodies, query strings, headers, cookies, and tokens", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("sensitive-hist");
+      const { route } = await insertRoute({
+        endpointId: endpoint.id,
+        method: "POST",
+        path: "/submit-sensitive",
+        scenario: { statusCode: 200, responseBody: "sensitive-response-body-never-stored" },
+      });
+
+      const res = await request(defaultApp)
+        .post(`/mock/${publicId}/submit-sensitive?apiKey=secret-api-key-999&token=auth-token-888`)
+        .set("Authorization", "Bearer super-secret-bearer-token")
+        .set("Cookie", "session_id=confidential-session-cookie")
+        .set("x-custom-secret", "sensitive-header-value")
+        .send({ password: "my-cleartext-password", creditCard: "1234-5678-9012-3456" });
+
+      expect(res.status).toBe(200);
+
+      const record = await waitForHistoryRecord(connection.db, {
+        projectId: project.id,
+        routeId: route.id,
+      });
+
+      // Path must be clean and query strings stripped
+      expect(record.path).toBe("/submit-sensitive");
+      expect(record.path).not.toContain("apiKey");
+      expect(record.path).not.toContain("token");
+
+      // Record as JSON string must never contain any sensitive tokens or body contents
+      const serialized = JSON.stringify(record);
+      expect(serialized).not.toContain("secret-api-key-999");
+      expect(serialized).not.toContain("auth-token-888");
+      expect(serialized).not.toContain("super-secret-bearer-token");
+      expect(serialized).not.toContain("confidential-session-cookie");
+      expect(serialized).not.toContain("sensitive-header-value");
+      expect(serialized).not.toContain("my-cleartext-password");
+      expect(serialized).not.toContain("1234-5678-9012-3456");
+      expect(serialized).not.toContain("sensitive-response-body-never-stored");
+    });
+
+    it("safely handles history database failure without affecting the mock response", async () => {
+      const { endpoint, publicId } = await createIsolatedProjectWithEndpoint("db-fail-hist");
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/db-fail-test",
+        scenario: { statusCode: 200, responseBody: "response-must-succeed" },
+      });
+
+      // Spy on console.error to verify insertion failure is caught and logged
+      const originalConsoleError = console.error;
+      const loggedErrors: string[] = [];
+      console.error = (...args: any[]) => {
+        loggedErrors.push(args.map((a) => (typeof a === "object" ? JSON.stringify(a) : String(a))).join(" "));
+      };
+
+      // Mock database using Proxy whose insert(requestHistory) throws an error
+      const faultyDb = new Proxy(connection.db, {
+        get(target, prop, receiver) {
+          if (prop === "insert") {
+            return (table: any) => {
+              if (table === requestHistory) {
+                return {
+                  values: () => ({
+                    returning: async () => {
+                      throw new Error("Simulated request_history table insert failure");
+                    },
+                  }),
+                };
+              }
+              return (target as any).insert(table);
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      const testApp = express();
+      testApp.use(express.json({ limit: "1mb", strict: false }));
+      testApp.use("/mock", createMockRouter({ db: faultyDb as any }));
+
+      try {
+        // Mock response must succeed with 200 despite history database failure
+        const res = await request(testApp).get(`/mock/${publicId}/db-fail-test`);
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("response-must-succeed");
+        expect(res.text).toBe("response-must-succeed");
+
+        // Give background async write time to reject and log
+        await new Promise((resolve) => setTimeout(resolve, 80));
+
+        // Confirm insertion failure was caught and logged
+        const found = loggedErrors.some((log) =>
+          log.includes("Failed to record request history: Simulated request_history table insert failure"),
+        );
+        expect(found).toBe(true);
+      } finally {
+        console.error = originalConsoleError;
+      }
+    });
+
+    it("creates exactly one history record per request when finish and close events occur", async () => {
+      const { project, endpoint, publicId } = await createIsolatedProjectWithEndpoint("single-record-hist");
+      const { route } = await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/single-record-test",
+        scenario: { statusCode: 200, responseBody: "ok" },
+      });
+
+      const res = await request(defaultApp).get(`/mock/${publicId}/single-record-test`);
+      expect(res.status).toBe(200);
+
+      // Wait for initial history write
+      await waitForHistoryRecord(connection.db, {
+        projectId: project.id,
+        routeId: route.id,
+      });
+
+      // Wait 100ms to guarantee any subsequent or duplicate events would have triggered
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      const records = await connection.db
+        .select()
+        .from(requestHistory)
+        .where(eq(requestHistory.projectId, project.id));
+
+      // Strictly exactly one row created
+      expect(records).toHaveLength(1);
     });
   });
 });

@@ -3,6 +3,8 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { endpoints, routes, scenarios, scenarioConditions } from "../db/app-schema.js";
 import type { Database } from "../db/client.js";
+import { recordMockRequestHistory } from "../history/history.service.js";
+import { admitProjectRequest } from "../quota/quota.service.js";
 import { normalizeRoutePath, RoutePathError } from "../routes/routes.utils.js";
 import {
   selectMatchingScenario,
@@ -21,6 +23,7 @@ import type {
 import type {
   ConditionOperator,
   ConditionSource,
+  ScenarioFailureType,
 } from "../scenarios/scenarios.schema.js";
 
 export const DEFAULT_SIMULATED_TIMEOUT_MS = 5_000;
@@ -29,6 +32,7 @@ export interface MockRouterOptions {
   db: Database;
   dispatchHandler?: MockDispatchHandler;
   simulatedTimeoutMs?: number;
+  defaultQuotaLimit?: number;
 }
 
 const ALLOWED_METHODS_ORDER = [
@@ -433,7 +437,89 @@ export function createMockRouter(options: MockRouterOptions): Router {
         return;
       }
 
-      // 7. Extract default scenario context if present
+      // 7. Atomic monthly quota admission
+      const admission = await admitProjectRequest(options.db, {
+        projectId: endpoint.projectId,
+        defaultQuotaLimit: options.defaultQuotaLimit,
+      });
+
+      if (!admission.admitted) {
+        if (reqMethod === "HEAD") {
+          res.status(429).end();
+          return;
+        }
+
+        res.status(429).json({
+          error: "Too Many Requests",
+          message: "Monthly request quota exhausted",
+        });
+        return;
+      }
+
+      // 8. Begin monotonic timing and register completion listeners for asynchronous history recording
+      const startHrtime = process.hrtime.bigint();
+
+      const historyContext: {
+        routeId: string | null;
+        scenarioId: string | null;
+        scenarioName: string | null;
+        delayMs: number;
+        failureType: ScenarioFailureType | null;
+        matched: boolean;
+      } = {
+        routeId: selectedRoute.id,
+        scenarioId: null,
+        scenarioName: null,
+        delayMs: 0,
+        failureType: null,
+        matched: false,
+      };
+
+      let historyRecorded = false;
+      const recordHistoryOnce = () => {
+        if (historyRecorded) {
+          return;
+        }
+        historyRecorded = true;
+
+        const endHrtime = process.hrtime.bigint();
+        const durationMs = Math.max(
+          0,
+          Math.round(Number(endHrtime - startHrtime) / 1_000_000),
+        );
+
+        let statusCode: number | null = null;
+        if (historyContext.failureType === "connection_reset") {
+          statusCode = res.headersSent ? res.statusCode : null;
+        } else if (res.headersSent || res.writableEnded) {
+          statusCode = res.statusCode;
+        }
+
+        recordMockRequestHistory(options.db, {
+          projectId: endpoint.projectId,
+          endpointId: endpoint.id,
+          routeId: historyContext.routeId,
+          scenarioId: historyContext.scenarioId,
+          scenarioName: historyContext.scenarioName,
+          httpMethod: reqMethod,
+          path: normalizedPath,
+          statusCode,
+          durationMs,
+          delayMs: historyContext.delayMs,
+          matched: historyContext.matched,
+          failureType: historyContext.failureType,
+        }).catch((err) => {
+          console.error(
+            "Failed to record request history:",
+            err instanceof Error ? err.message : err,
+          );
+        });
+      };
+
+      res.once("finish", recordHistoryOnce);
+      res.once("close", recordHistoryOnce);
+
+      // 9. Extract default scenario context if present
       const defaultScenario: MockDefaultScenarioContext | null =
         selectedRoute.defaultScenarioId && selectedRoute.defaultScenarioStatusCode !== null
           ? {
@@ -447,7 +533,7 @@ export function createMockRouter(options: MockRouterOptions): Router {
             }
           : null;
 
-      // 8. Evaluate conditional scenarios for this route
+      // 10. Evaluate conditional scenarios for this route
       let selectedScenario: MockScenarioContext | null = null;
 
       const conditionalScenarioRows = await options.db
@@ -546,7 +632,15 @@ export function createMockRouter(options: MockRouterOptions): Router {
         };
       }
 
-      // 9. Store execution context on request
+      if (selectedScenario) {
+        historyContext.scenarioId = selectedScenario.id;
+        historyContext.scenarioName = selectedScenario.name;
+        historyContext.delayMs = selectedScenario.delayMs;
+        historyContext.failureType = selectedScenario.failureType;
+        historyContext.matched = true;
+      }
+
+      // 11. Store execution context on request
       const context: MockResolutionContext = {
         endpoint,
         route: {
@@ -567,7 +661,7 @@ export function createMockRouter(options: MockRouterOptions): Router {
       };
       req.mockContext = context;
 
-      // 10. Hand control to downstream scenario dispatch handler
+      // 12. Hand control to downstream scenario dispatch handler
       await dispatch(req as MockResolvedRequest, res, next);
     } catch (err) {
       next(err);

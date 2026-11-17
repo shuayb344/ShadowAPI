@@ -196,7 +196,7 @@ deployment (Phase 6).
 
 ## ADR-007 — Best-effort asynchronous request history without a queue
 
-- **Status:** Accepted (in principle, with documented limitation); implementation unverified
+- **Status:** Accepted — best-effort asynchronous request history recording and authenticated history retrieval endpoint implemented and verified; 7-day retention cleanup job and frontend dashboard views pending
 - **Context:** History is required in the first release, but blocking responses on persistence is
   undesirable and a broker/worker is out of scope.
 - **Decision:** After preparing/sending the mock response, record history asynchronously in the
@@ -205,9 +205,28 @@ deployment (Phase 6).
   delivery; entries may be lost on crash or DB failure.
 - **Consequences:** History write failures must not resend the response, must not cause an
   unhandled rejection, and must be logged. Request-history retention is approved as **7 days**
-  (ADR-016); history page size **50 default / 100 maximum** remains proposed (ADR-013). Entries
+  (ADR-016); history page size **50 default / 100 maximum** is approved and implemented (ADR-013). Entries
   can be lost after process termination or a database failure. Reconsider the no-queue approach
   only if reliability needs or observed usage justify durable processing.
+- **Update (2026-11-17):** Best-effort asynchronous request history recording is implemented in `apps/api/src/history/` (`history.service.ts`, `history.types.ts`) and integrated into `apps/api/src/mock/mock.router.ts`.
+  - High-resolution monotonic timing (`process.hrtime.bigint()`) and dual response completion listeners (`res.once("finish")`, `res.once("close")`) are registered immediately following successful quota admission, before scenario extraction or evaluation.
+  - Dual listeners are guarded by a single-invocation boolean flag (`historyRecorded = true`), strictly preventing duplicate history records across normal response completion, socket closure, and premature client aborts.
+  - Background database insertion is fire-and-forget: database write failures are caught with `.catch(...)` and logged to `console.error` without delaying, altering, or failing the HTTP response, and without generating unhandled promise rejections.
+  - Privacy compliance: records metadata only (`projectId`, `endpointId`, `routeId`, `scenarioId`, `scenarioName`, `method`, `path`, `statusCode`, `durationMs`, `delayMs`, `matched`, `failureType`, `createdAt`). Never records request or response bodies, query strings, headers, cookies, or API keys. Path sanitization (`sanitizeHistoryPath`) strips query strings and fragments.
+  - Status capture: captures `statusCode: null` for connection resets and premature client disconnects occurring before headers are sent. Captures `statusCode: 500, matched: false` for missing-scenario invariant violations.
+  - Seven-day retention cleanup job and history retrieval views/endpoints remain future work.
+  - Verified with 19 tests (6 unit tests in `history.test.ts`, 5 PostgreSQL integration tests in `history.integration.test.ts`, and 8 integration tests in Suite 12 of `mock.integration.test.ts`).
+- **Update (2026-11-17):** Authenticated request-history retrieval endpoint is implemented in `apps/api/src/history/` (`history.service.ts`, `history.types.ts`, `history.schema.ts`, `history.router.ts`) and mounted at `GET /api/projects/:projectId/endpoints/:endpointId/history` in `apps/api/src/app.ts`.
+  - Enforces Better Auth session authentication (`requireAuth(auth)`).
+  - Verifies endpoint ownership and parent project membership in a single join query (`endpoints` INNER JOIN `projects` where `endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`).
+  - Returns identical generic HTTP 404 (`{ error: "Not Found", message: "Project not found" }`) for nonexistent, foreign-owned, and cross-project mismatched endpoints, leaking no resource existence data.
+  - Strict query validation via `historyQuerySchema` (`z.strictObject`): validates `limit` (default 50, maximum 100), `offset` (default 0), and 5 optional filters (`routeId`, `scenarioId`, `statusCode` 100–599, `httpMethod`, `failureType`), strictly rejecting unknown query parameters and invalid formats with HTTP 400.
+  - Explicit projection of the 14 approved metadata fields; never exposes request/response bodies, query strings, headers, cookies, or secrets.
+  - Stable deterministic tie-breaking: `ORDER BY created_at DESC, id DESC`.
+  - Pagination envelope: returns `{ history, pagination: { limit, offset, total, hasMore } }`. Identical filter conditions applied to both count and records queries.
+  - Reuses existing compound index `(endpoint_id, created_at DESC)` on `request_history` without requiring new migrations.
+  - Seven-day retention cleanup job and frontend dashboard views remain future work.
+  - Verified with 37 PostgreSQL integration tests in `apps/api/src/history/history.router.integration.test.ts`.
 
 ## ADR-008 — Proposed deployment targets and free-tier validation
 
@@ -252,6 +271,7 @@ deployment (Phase 6).
 - **Consequences:** The initial history and deletion semantics are recorded in ADR-015. Seven-day
   retention is approved (ADR-016); the enforcement mechanism and size limits remain unresolved
   and must be defined and enforced.
+- **Update (2026-11-17):** Implemented in `apps/api/src/history/` (`history.service.ts`, `history.types.ts`) and integrated into `apps/api/src/mock/mock.router.ts`. The schema and service record only 14 metadata fields, using `sanitizeHistoryPath` to strip query strings and URL fragments. The database table (`request_history`) contains no columns for request bodies, response bodies, headers, cookies, or secrets, strictly enforcing privacy at both the application and database tiers. Verified in PostgreSQL integration tests.
 
 ## ADR-010 — Declarative responses only; no arbitrary JavaScript execution
 
@@ -313,7 +333,7 @@ deployment (Phase 6).
   - Endpoint name: **3–50 characters**, validated by the backend.
   - Scenario name: **1–100 characters** (trimmed string), unique per route.
   - Request-history retention: **7 days** (approved in ADR-016).
-  - History page size: **50 by default, 100 maximum** [PROPOSED].
+  - History page size: **50 by default, 100 maximum** [APPROVED and implemented in `GET /api/projects/:projectId/endpoints/:endpointId/history`].
 - **Reasoning / trade-offs:** 1 MiB accommodates modern REST API payloads while protecting server
   memory. Bounded 30,000 ms delay accommodates testing slow network conditions and client timeouts.
   Condition and header resource limits protect memory and CPU against unbounded recursive allocations,
@@ -892,7 +912,27 @@ deployment (Phase 6).
     - `connection_reset`: Immediately terminates the underlying connection by destroying the underlying socket when available, otherwise destroying the response, without sending an HTTP status, headers, or body. Ignores configured `delayMs`. Intermediate hosting proxy connection termination behavior remains a documented limitation to be verified on deployment platforms (**nothing is deployed**).
   - **Parity & Invariants:** Applies to both default and conditional scenarios. A null `failureType` preserves normal response behavior. Missing-scenario invariant violations (HTTP 500) and routing errors (HTTP 404, HTTP 405) remain immediate and bypass failure simulation.
   - **Zero Migrations:** No database schema or migration changes were required (`failure_type` column and check constraint already existed in the schema and projected in scenario queries).
-  - **Remaining:** Atomic monthly quota accounting logic and request history recording remain to be implemented in Phase 4.
+- **Update (2026-11-17):** Atomic monthly quota admission and accounting is implemented in `apps/api/src/quota/` (`quota.service.ts`, `quota.types.ts`) and integrated into public mock serving in `apps/api/src/mock/mock.router.ts`.
+  - **Period Derivation:** Calculates UTC calendar-month boundaries (`calculateUtcMonthlyPeriod`) deriving `periodStart` (first millisecond of the UTC month) and `periodEnd` (first millisecond of the next UTC month) from the application clock.
+  - **Atomic Admission:** Executes PostgreSQL atomic upsert on `usage_records`:
+    ```sql
+    INSERT INTO usage_records (project_id, period_start, period_end, quota_limit, requests_used)
+    VALUES ($1, $2, $3, $4, 1)
+    ON CONFLICT (project_id, period_start)
+    DO UPDATE SET
+      requests_used = usage_records.requests_used + 1,
+      updated_at = NOW()
+    WHERE usage_records.requests_used < usage_records.quota_limit
+    RETURNING *;
+    ```
+  - **Authoritative Stored Limit:** On conflict, the stored `quota_limit` in PostgreSQL is authoritative and preserved; `defaultQuotaLimit` is only used when inserting a new monthly record.
+  - **Zero-Quota Edge Cases:** Requests for a new project with `defaultQuotaLimit = 0` are rejected immediately without admitting requests; an existing record evaluated against its stored limit is admitted or rejected according to that stored limit, even if a subsequent request provides `defaultQuotaLimit = 0`.
+  - **Quota Reductions:** Quota reductions below current usage are preserved without incrementing usage; subsequent requests are rejected.
+  - **Authoritative Result:** On conflict rejection (0 rows returned from conditional update), a follow-up query retrieves current database usage to return an authoritative `QuotaAdmissionResult` (`admitted: false`, `requestsUsed`, `quotaLimit`).
+  - **Mock Serving Integration:** Integrated into `apps/api/src/mock/mock.router.ts` immediately after HTTP method matching and before scenario extraction. Returns HTTP 429 Too Many Requests (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`). Suppresses response bodies for HEAD requests. Rejected requests bypass scenario evaluation, delays, and response dispatch, leaving database usage unmodified.
+  - **Fail Closed:** Database admission errors are caught and forwarded to Express error handling (HTTP 500), preventing unauthorized mock executions during database outages.
+  - **Simulated Failures:** Admitted failure simulations (`http_error`, `timeout`, `connection_reset`) consume exactly one quota unit.
+  - **Verified:** 21 quota tests (10 unit tests in `quota.test.ts` and 11 PostgreSQL integration tests in `quota.integration.test.ts`) and 6 mock integration tests in Suite 11 of `mock.integration.test.ts`.
 
 ---
 
@@ -924,9 +964,9 @@ deployment (Phase 6).
 | 004 | Same-origin proxy auth boundary + Better Auth | Accepted — auth forwarding route, Better Auth Express mounting, session middleware, API integration tests, and frontend sign-up/sign-in/dashboard implemented; management proxy, Google OAuth, and live deployment pending |
 | 005 | URL-based named scenarios | Accepted (superseded and generalized by ADR-018) |
 | 006 | Stable routing identifiers | Superseded by ADR-019 (endpoints.public_id routing; projects.id is internal) |
-| 007 | Best-effort async history, no queue | Accepted in principle — implementation unverified |
+| 007 | Best-effort async history, no queue | Accepted — best-effort asynchronous request history recording implemented and verified in mock serving; 7-day retention cleanup job and history retrieval views pending |
 | 008 | Vercel / Render / Neon deployment | Proposed — partially validated |
-| 009 | History metadata only | Accepted |
+| 009 | History metadata only | Accepted — metadata-only recording implemented and verified in mock serving |
 | 010 | No arbitrary JS responses | Accepted |
 | 011 | TypeScript across the stack | Proposed |
 | 012 | npm-workspace monorepo layout | Proposed |
@@ -935,7 +975,7 @@ deployment (Phase 6).
 | 015 | Approved initial data-model decisions | Accepted (hierarchy: projects → endpoints → routes → scenarios → scenario_conditions; updated by ADR-018–021) |
 | 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
-| 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario listing, creation, retrieval, updating with atomic condition collection replacement, and deletion implemented and verified; mock evaluation engine pending) |
-| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD (creation, listing, retrieval, updating, deletion), route path normalization, and route CRUD (creation, listing, retrieval, updating, deletion) implemented; mock routing pending |
-| 020 | Request admission, quota accounting, and failure simulation | Accepted (atomic quota initialization/increments, independent delay_ms, failure_type) |
+| 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario CRUD, pure evaluator, and mock integration implemented and verified) |
+| 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD, route path normalization, route CRUD, and public mock routing with HEAD/GET fallback implemented and verified |
+| 020 | Request admission, quota accounting, and failure simulation | Accepted — atomic monthly quota admission service, failure simulation, and mock serving integration implemented and verified (429 Too Many Requests, HEAD suppression, fail closed) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |

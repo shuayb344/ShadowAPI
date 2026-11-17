@@ -198,7 +198,7 @@ configured mock responses over stable URLs.
 > (0–30,000 ms applied before headers and body are transmitted, for default and conditional scenarios, across all HTTP methods including HEAD and bodyless statuses, with zero delay introducing no wait and ServerResponse-driven disconnect cancellation),
 > failure simulation (`http_error` preserving delay and bodyless rules, `timeout` using a default simulated timeout of 5,000 ms configurable through `MockRouterOptions.simulatedTimeoutMs` returning 504 and cancelling on premature disconnect, and immediate `connection_reset` destroying the underlying socket when available, otherwise destroying the response, bypassing delay), and generic HTTP 500
 > (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) handling when neither scenario resolves without leaking database internals.
-> Phase 3 exit criteria are satisfied; Phase 4 tasks (request history and quota accounting) remain outstanding.
+> Phase 3 exit criteria are satisfied; Phase 4 (quota admission and asynchronous request history recording) is partially implemented.
 
 Tasks:
 
@@ -253,29 +253,47 @@ Tasks:
 **Outcome:** Best-effort bounded history is recorded and visible; failure simulations and concurrency-safe
 quotas are enforced; the built-in tester executes and displays mock requests.
 
+> **Progress: partially implemented.** Atomic monthly quota admission (`apps/api/src/quota/quota.service.ts`)
+> is implemented and verified with 10 unit tests and 11 PostgreSQL integration tests, supporting calendar-month
+> calculation in UTC, stored `quota_limit` preservation on conflict, zero-quota rejection, and concurrency safety.
+> Quota admission is integrated into public mock serving (`apps/api/src/mock/mock.router.ts`), executing immediately
+> after HTTP method matching and before scenario evaluation, returning HTTP 429 Too Many Requests
+> (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`) with HEAD body suppression,
+> verified with 6 integration tests. Best-effort asynchronous metadata-only request history recording
+> (`apps/api/src/history/history.service.ts`) is implemented and verified with 6 unit tests and 5 PostgreSQL
+> integration tests, registering immediately after quota admission with monotonic timing (`process.hrtime.bigint()`),
+> dual `finish`/`close` single-invocation listener, and fire-and-forget async persistence where database write
+> failures are caught and logged to stderr without blocking or altering HTTP responses (verified with 8 integration tests).
+> Authenticated request-history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`) is implemented
+> in `apps/api/src/history/` (`history.service.ts`, `history.schema.ts`, `history.router.ts`), verifying Better Auth session
+> authentication, single-query endpoint ownership and parent project membership verification, generic 404 masking (`Project not found`),
+> strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking,
+> and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests (`history.router.integration.test.ts`).
+> Frontend history dashboard views, 7-day retention cleanup job, and the built-in request tester remain outstanding. Phase 4 is not complete.
+
 Tasks:
 
-- Implement failure simulations (nullable failure_type: http_error, timeout, connection_reset) (implemented in mock serving in Phase 3; history logging and quota enforcement of failure simulations to be integrated in Phase 4).
-- Implement request admission flow and atomic, concurrency-safe monthly quota accounting in PostgreSQL (handles first-request monthly record creation and subsequent increments; permits quota reductions).
-- Implement bounded, best-effort asynchronous history recording (metadata only, excluding full bodies,
-  sensitive headers, and rejected requests).
+- Implement failure simulations (nullable failure_type: http_error, timeout, connection_reset) (complete: implemented in mock serving in Phase 3; history logging and quota enforcement of failure simulations verified in Phase 4).
+- Implement request admission flow and atomic, concurrency-safe monthly quota accounting in PostgreSQL (complete: implemented in `apps/api/src/quota/` and integrated into `/mock` with HTTP 429).
+- Implement bounded, best-effort asynchronous history recording (complete: implemented in `apps/api/src/history/` and integrated into `/mock` with dual finish/close listener and error logging).
+- Implement authenticated request-history retrieval endpoint (complete: implemented in `apps/api/src/history/` and mounted at `GET /api/projects/:projectId/endpoints/:endpointId/history`, verified with 37 integration tests).
 - Implement the built-in request tester.
-- Add history views and 7-day retention cleanup.
-- Test history failures, failure simulations, and quota correctness.
+- Add frontend history views and 7-day retention cleanup.
+- Test history failures, failure simulations, and quota correctness (complete: verified across unit, integration, and router suites; 48 tests in `src/history/`, 21 in `src/quota/`, and 101 in `src/mock/`).
 
 **Exit criteria**
 
-- [ ] Only admitted mock executions consume monthly quota; rejected requests do not (test observed).
-- [ ] Admitted failure simulations (HTTP errors, timeouts, resets) consume quota and are logged in
+- [x] Only admitted mock executions consume monthly quota; rejected requests do not (test observed).
+- [x] Admitted failure simulations (HTTP errors, timeouts, resets) consume quota and are logged in
       execution history (test observed).
-- [ ] Quota enforcement is atomic and concurrency-safe in PostgreSQL (test observed).
-- [ ] Simulated timeouts return HTTP 504 after configured duration; connection resets terminate connection
+- [x] Quota enforcement is atomic and concurrency-safe in PostgreSQL (test observed).
+- [x] Simulated timeouts return HTTP 504 after configured duration; connection resets terminate connection
       (test observed).
-- [ ] Successful history writes contain expected metadata and exclude sensitive values/full bodies (test observed).
-- [ ] History-write failure does not prevent delivery of mock response (test observed).
-- [ ] History failures are observable through logging without unhandled promise rejections.
+- [x] Successful history writes contain expected metadata and exclude sensitive values/full bodies (test observed).
+- [x] History-write failure does not prevent delivery of mock response (test observed).
+- [x] History failures are observable through logging without unhandled promise rejections (test observed).
 - [ ] Approved seven-day history retention is enforced and tested.
-- [ ] Proposed page-size limits (50 default / 100 maximum) are enforced and tested.
+- [x] Proposed page-size limits (50 default / 100 maximum) are enforced and tested (verified in `GET /api/projects/:projectId/endpoints/:endpointId/history`).
 - [ ] Tester displays status, body, headers, total duration, configured delay, and errors.
 
 ## Phase 5 — Hardening and documentation
