@@ -4257,8 +4257,7 @@ describeWithDatabase(
 
         // Conditions 3 & 4: Identical createdAt timestamp to test id ASC tie-breaking
         const tieTimestamp = new Date("2026-01-01T10:00:00.000Z");
-        const tieIdFirst = "00000000-0000-4000-8000-000000000001";
-        const tieIdSecond = "00000000-0000-4000-8000-000000000002";
+        const [tieIdFirst, tieIdSecond] = [crypto.randomUUID(), crypto.randomUUID()].sort();
 
         // Insert tieIdSecond FIRST, followed by tieIdFirst, guaranteeing insertion order conflicts with id ASC
         const [cTieSecond] = await connection.db

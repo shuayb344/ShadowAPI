@@ -50,6 +50,7 @@ export function createApp(options: AppOptions): Express {
     );
     app.use(
       "/mock",
+      express.json({ limit: "1mb", strict: false }),
       createMockRouter({
         db: options.db,
         dispatchHandler: options.mockDispatchHandler,
@@ -104,6 +105,15 @@ export function createApp(options: AppOptions): Express {
         error: "Payload Too Large",
         message: "Request payload exceeds size limit",
       });
+      return;
+    }
+
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "type" in err &&
+      (err as { type?: unknown }).type === "request.aborted"
+    ) {
       return;
     }
 

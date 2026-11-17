@@ -29,6 +29,19 @@ export interface MockDefaultScenarioContext {
   responseBody: string | null;
 }
 
+export interface MockScenarioContext {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  priority: number | null;
+  createdAt: Date;
+  statusCode: number;
+  responseHeaders: Record<string, string> | null;
+  responseBody: string | null;
+  delayMs: number;
+  failureType: string | null;
+}
+
 export type MockMatchType = "exact" | "head_fallback";
 
 /**
@@ -41,6 +54,7 @@ export interface MockResolutionContext {
   matchType: MockMatchType;
   normalizedPath: string;
   defaultScenario: MockDefaultScenarioContext | null;
+  selectedScenario: MockScenarioContext | null;
 }
 
 /**
@@ -66,3 +80,10 @@ declare global {
     }
   }
 }
+
+export type {
+  MockRequestData,
+  ScenarioConditionRecord,
+  EvaluatableScenario,
+  PropertyResolution,
+} from "./mock.evaluator.js";

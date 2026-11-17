@@ -1,16 +1,27 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
-import { endpoints, routes, scenarios } from "../db/app-schema.js";
+import { endpoints, routes, scenarios, scenarioConditions } from "../db/app-schema.js";
 import type { Database } from "../db/client.js";
 import { normalizeRoutePath, RoutePathError } from "../routes/routes.utils.js";
+import {
+  selectMatchingScenario,
+  type EvaluatableScenario,
+  type MockRequestData,
+  type ScenarioConditionRecord,
+} from "./mock.evaluator.js";
 import type {
   MockDefaultScenarioContext,
   MockDispatchHandler,
   MockMatchType,
   MockResolutionContext,
   MockResolvedRequest,
+  MockScenarioContext,
 } from "./mock.types.js";
+import type {
+  ConditionOperator,
+  ConditionSource,
+} from "../scenarios/scenarios.schema.js";
 
 export interface MockRouterOptions {
   db: Database;
@@ -119,10 +130,11 @@ export function defaultMockDispatchHandler(
   req: MockResolvedRequest,
   res: Response,
 ): void {
-  const { defaultScenario } = req.mockContext;
+  const scenario =
+    req.mockContext.selectedScenario ?? req.mockContext.defaultScenario;
 
-  // Invariant check: Every active route must have exactly one default scenario
-  if (!defaultScenario) {
+  // Invariant check: Every active route must resolve to a valid scenario
+  if (!scenario) {
     res.status(500).json({
       error: "Internal Server Error",
       message: "An unexpected error occurred",
@@ -130,31 +142,31 @@ export function defaultMockDispatchHandler(
     return;
   }
 
-  res.status(defaultScenario.statusCode);
+  res.status(scenario.statusCode);
 
   // Apply configured response headers
   if (
-    defaultScenario.responseHeaders &&
-    typeof defaultScenario.responseHeaders === "object"
+    scenario.responseHeaders &&
+    typeof scenario.responseHeaders === "object"
   ) {
-    for (const [key, value] of Object.entries(defaultScenario.responseHeaders)) {
+    for (const [key, value] of Object.entries(scenario.responseHeaders)) {
       res.setHeader(key, value);
     }
   }
 
   const isHead = req.method.toUpperCase() === "HEAD";
-  const isBodyless = BODYLESS_STATUS_CODES.has(defaultScenario.statusCode);
+  const isBodyless = BODYLESS_STATUS_CODES.has(scenario.statusCode);
 
   // Suppress body for HEAD requests while matching content-length if body was present
   if (isHead) {
     if (
-      defaultScenario.responseBody !== null &&
+      scenario.responseBody !== null &&
       !isBodyless &&
       !res.getHeader("content-length")
     ) {
       res.setHeader(
         "content-length",
-        Buffer.byteLength(defaultScenario.responseBody, "utf8"),
+        Buffer.byteLength(scenario.responseBody, "utf8"),
       );
     }
     res.end();
@@ -162,13 +174,13 @@ export function defaultMockDispatchHandler(
   }
 
   // Bodyless status codes and SQL NULL bodies produce an empty response body
-  if (isBodyless || defaultScenario.responseBody === null) {
+  if (isBodyless || scenario.responseBody === null) {
     res.end();
     return;
   }
 
   // Return configured response body as-is (including empty strings)
-  res.send(defaultScenario.responseBody);
+  res.send(scenario.responseBody);
 }
 
 /**
@@ -254,9 +266,13 @@ export function createMockRouter(options: MockRouterOptions): Router {
           createdAt: routes.createdAt,
           updatedAt: routes.updatedAt,
           defaultScenarioId: scenarios.id,
-          statusCode: scenarios.statusCode,
-          responseHeaders: scenarios.responseHeaders,
-          responseBody: scenarios.responseBody,
+          defaultScenarioName: scenarios.name,
+          defaultScenarioStatusCode: scenarios.statusCode,
+          defaultScenarioHeaders: scenarios.responseHeaders,
+          defaultScenarioBody: scenarios.responseBody,
+          defaultScenarioDelayMs: scenarios.delayMs,
+          defaultScenarioFailureType: scenarios.failureType,
+          defaultScenarioCreatedAt: scenarios.createdAt,
         })
         .from(routes)
         .leftJoin(
@@ -320,17 +336,116 @@ export function createMockRouter(options: MockRouterOptions): Router {
 
       // 7. Extract default scenario context if present
       const defaultScenario: MockDefaultScenarioContext | null =
-        selectedRoute.defaultScenarioId && selectedRoute.statusCode !== null
+        selectedRoute.defaultScenarioId && selectedRoute.defaultScenarioStatusCode !== null
           ? {
               id: selectedRoute.defaultScenarioId,
-              statusCode: selectedRoute.statusCode,
+              statusCode: selectedRoute.defaultScenarioStatusCode,
               responseHeaders:
-                selectedRoute.responseHeaders as Record<string, string> | null,
-              responseBody: selectedRoute.responseBody,
+                selectedRoute.defaultScenarioHeaders as Record<string, string> | null,
+              responseBody: selectedRoute.defaultScenarioBody,
             }
           : null;
 
-      // 8. Store execution context on request
+      // 8. Evaluate conditional scenarios for this route
+      let selectedScenario: MockScenarioContext | null = null;
+
+      const conditionalScenarioRows = await options.db
+        .select({
+          id: scenarios.id,
+          name: scenarios.name,
+          priority: scenarios.priority,
+          statusCode: scenarios.statusCode,
+          responseHeaders: scenarios.responseHeaders,
+          responseBody: scenarios.responseBody,
+          delayMs: scenarios.delayMs,
+          failureType: scenarios.failureType,
+          createdAt: scenarios.createdAt,
+        })
+        .from(scenarios)
+        .where(
+          and(
+            eq(scenarios.routeId, selectedRoute.id),
+            eq(scenarios.isDefault, false),
+          ),
+        );
+
+      if (conditionalScenarioRows.length > 0) {
+        const scenarioIds = conditionalScenarioRows.map((s) => s.id);
+        const conditionRows = await options.db
+          .select({
+            id: scenarioConditions.id,
+            scenarioId: scenarioConditions.scenarioId,
+            source: scenarioConditions.source,
+            property: scenarioConditions.property,
+            operator: scenarioConditions.operator,
+            value: scenarioConditions.value,
+          })
+          .from(scenarioConditions)
+          .where(inArray(scenarioConditions.scenarioId, scenarioIds));
+
+        const conditionsByScenarioId = new Map<string, ScenarioConditionRecord[]>();
+        for (const row of conditionRows) {
+          const conditionRecord: ScenarioConditionRecord = {
+            id: row.id,
+            scenarioId: row.scenarioId,
+            source: row.source as ConditionSource,
+            property: row.property,
+            operator: row.operator as ConditionOperator,
+            value: row.value,
+          };
+          const list = conditionsByScenarioId.get(row.scenarioId);
+          if (list) {
+            list.push(conditionRecord);
+          } else {
+            conditionsByScenarioId.set(row.scenarioId, [conditionRecord]);
+          }
+        }
+
+        interface RouteScenarioCandidate extends MockScenarioContext, EvaluatableScenario {
+          priority: number;
+          conditions: ScenarioConditionRecord[];
+        }
+
+        const candidateScenarios: RouteScenarioCandidate[] = conditionalScenarioRows.map((s) => ({
+          id: s.id,
+          name: s.name,
+          isDefault: false,
+          priority: s.priority ?? 0,
+          createdAt: s.createdAt,
+          statusCode: s.statusCode,
+          responseHeaders: s.responseHeaders as Record<string, string> | null,
+          responseBody: s.responseBody,
+          delayMs: s.delayMs,
+          failureType: s.failureType,
+          conditions: conditionsByScenarioId.get(s.id) ?? [],
+        }));
+
+        const requestData: MockRequestData = {
+          headers: req.headers,
+          query: req.query as Record<string, string | string[] | undefined>,
+          body: req.body,
+        };
+
+        selectedScenario = selectMatchingScenario(candidateScenarios, requestData);
+      }
+
+      // If no conditional scenario matched, fall back to the default scenario
+      if (!selectedScenario && defaultScenario && selectedRoute.defaultScenarioName) {
+        selectedScenario = {
+          id: defaultScenario.id,
+          name: selectedRoute.defaultScenarioName,
+          isDefault: true,
+          priority: null,
+          createdAt: selectedRoute.defaultScenarioCreatedAt ?? new Date(),
+          statusCode: defaultScenario.statusCode,
+          responseHeaders: defaultScenario.responseHeaders,
+          responseBody: defaultScenario.responseBody,
+          delayMs: selectedRoute.defaultScenarioDelayMs ?? 0,
+          failureType: selectedRoute.defaultScenarioFailureType ?? null,
+        };
+      }
+
+      // 9. Store execution context on request
       const context: MockResolutionContext = {
         endpoint,
         route: {
@@ -345,10 +460,11 @@ export function createMockRouter(options: MockRouterOptions): Router {
         matchType,
         normalizedPath,
         defaultScenario,
+        selectedScenario,
       };
       req.mockContext = context;
 
-      // 9. Hand control to downstream scenario dispatch handler
+      // 10. Hand control to downstream scenario dispatch handler
       await dispatch(req as MockResolvedRequest, res, next);
     } catch (err) {
       next(err);

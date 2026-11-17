@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import http from "node:http";
 import { and, eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ import {
   projects,
   routes,
   scenarios,
+  scenarioConditions,
   user,
 } from "../db/schema.js";
 import type { MockResolvedRequest } from "./mock.types.js";
@@ -61,9 +63,10 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       db: connection.db,
       mockDispatchHandler: (req, res, next) => {
         lastCapturedRequest = req;
-        // Delegate to default scenario dispatcher after capturing context
-        const { defaultScenario } = req.mockContext;
-        if (!defaultScenario) {
+        // Delegate to scenario dispatcher after capturing context
+        const scenario =
+          req.mockContext.selectedScenario ?? req.mockContext.defaultScenario;
+        if (!scenario) {
           res.status(500).json({
             error: "Internal Server Error",
             message: "An unexpected error occurred",
@@ -71,33 +74,33 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
           return;
         }
 
-        res.status(defaultScenario.statusCode);
-        if (defaultScenario.responseHeaders) {
-          for (const [k, v] of Object.entries(defaultScenario.responseHeaders)) {
+        res.status(scenario.statusCode);
+        if (scenario.responseHeaders) {
+          for (const [k, v] of Object.entries(scenario.responseHeaders)) {
             res.setHeader(k, v);
           }
         }
 
         if (req.method.toUpperCase() === "HEAD") {
           if (
-            defaultScenario.responseBody !== null &&
+            scenario.responseBody !== null &&
             !res.getHeader("content-length")
           ) {
             res.setHeader(
               "content-length",
-              Buffer.byteLength(defaultScenario.responseBody, "utf8"),
+              Buffer.byteLength(scenario.responseBody, "utf8"),
             );
           }
           res.end();
           return;
         }
 
-        if (defaultScenario.responseBody === null) {
+        if (scenario.responseBody === null) {
           res.end();
           return;
         }
 
-        res.send(defaultScenario.responseBody);
+        res.send(scenario.responseBody);
       },
     });
 
@@ -205,6 +208,62 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       .returning();
 
     return { route: newRoute, scenario: newScenario };
+  }
+
+  // Helper to create a conditional scenario with conditions
+  async function insertConditionalScenario({
+    routeId,
+    name,
+    priority,
+    statusCode = 200,
+    responseHeaders = null,
+    responseBody = null,
+    createdAt = new Date(),
+    conditions = [],
+  }: {
+    routeId: string;
+    name: string;
+    priority: number;
+    statusCode?: number;
+    responseHeaders?: Record<string, string> | null;
+    responseBody?: string | null;
+    createdAt?: Date;
+    conditions?: Array<{
+      source: "header" | "query" | "body" | "path_param";
+      property: string;
+      operator: "equals" | "not_equals" | "exists" | "not_exists";
+      value?: unknown;
+    }>;
+  }) {
+    const [newScenario] = await connection.db
+      .insert(scenarios)
+      .values({
+        routeId,
+        name,
+        isDefault: false,
+        priority,
+        statusCode,
+        delayMs: 0,
+        responseBody,
+        responseHeaders,
+        failureType: null,
+        createdAt,
+      })
+      .returning();
+
+    if (conditions.length > 0) {
+      await connection.db.insert(scenarioConditions).values(
+        conditions.map((c) => ({
+          scenarioId: newScenario.id,
+          source: c.source,
+          property: c.property,
+          operator: c.operator,
+          value: c.value === undefined ? null : c.value,
+        })),
+      );
+    }
+
+    return newScenario;
   }
 
   describe("1. Endpoint Resolution & Mount-Relative URL Parsing", () => {
@@ -1006,6 +1065,764 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       expect(getCapturedRequest().mockContext.route.id).toBe(dotRoute.id);
       expect(getCapturedRequest().mockContext.route.id).not.toBe(bRoute.id);
       expect(getCapturedRequest().mockContext.normalizedPath).toBe("/a/../b");
+    });
+  });
+
+  describe("7. Task 2A Request Body Parsing & Limits", () => {
+    let postRoutePath: string;
+
+    beforeAll(async () => {
+      postRoutePath = "/items";
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "POST",
+        path: postRoutePath,
+        scenario: { statusCode: 200, responseBody: JSON.stringify({ status: "created" }) },
+      });
+    });
+
+    describe("JSON primitive bodies", () => {
+      it("preserves string primitive body", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send(JSON.stringify("raw-string-value"));
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toBe("raw-string-value");
+      });
+
+      it("preserves number primitive body", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send("42");
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toBe(42);
+      });
+
+      it("preserves boolean primitive bodies (true and false)", async () => {
+        lastCapturedRequest = undefined;
+        const resTrue = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send("true");
+        expect(resTrue.status).toBe(200);
+        expect(getCapturedRequest().body).toBe(true);
+
+        lastCapturedRequest = undefined;
+        const resFalse = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send("false");
+        expect(resFalse.status).toBe(200);
+        expect(getCapturedRequest().body).toBe(false);
+      });
+
+      it("preserves explicit null primitive body", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send("null");
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toBeNull();
+      });
+
+      it("preserves object and array bodies", async () => {
+        lastCapturedRequest = undefined;
+        const resObj = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send(JSON.stringify({ user: { role: "admin" } }));
+        expect(resObj.status).toBe(200);
+        expect(getCapturedRequest().body).toEqual({ user: { role: "admin" } });
+
+        lastCapturedRequest = undefined;
+        const resArr = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send(JSON.stringify(["a", "b", "c"]));
+        expect(resArr.status).toBe(200);
+        expect(getCapturedRequest().body).toEqual(["a", "b", "c"]);
+      });
+    });
+
+    describe("Payload size limits (1 MiB)", () => {
+      it("accepts a payload of exactly 1 MiB", async () => {
+        // Construct valid JSON string of exactly 1024 * 1024 (1,048,576) bytes:
+        // '{"d":""}' is 8 bytes. With 1048576 - 8 = 1048568 chars in "d", total is 1 MiB.
+        const paddingLength = 1024 * 1024 - 8;
+        const exact1MbPayload = JSON.stringify({ d: "x".repeat(paddingLength) });
+        expect(Buffer.byteLength(exact1MbPayload, "utf8")).toBe(1024 * 1024);
+
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send(exact1MbPayload);
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toBeDefined();
+      });
+
+      it("returns HTTP 413 for oversized payloads with Content-Length header", async () => {
+        // Payload exceeding 1 MiB by 1 byte
+        const oversizedPadding = 1024 * 1024 - 7;
+        const oversizedPayload = JSON.stringify({ d: "x".repeat(oversizedPadding) });
+        expect(Buffer.byteLength(oversizedPayload, "utf8")).toBe(1024 * 1024 + 1);
+
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send(oversizedPayload);
+        expect(res.status).toBe(413);
+        expect(res.body).toEqual({
+          error: "Payload Too Large",
+          message: "Request payload exceeds size limit",
+        });
+        expect(lastCapturedRequest).toBeUndefined();
+      });
+
+      it("returns HTTP 413 for oversized chunked requests without Content-Length", async () => {
+        lastCapturedRequest = undefined;
+        const server = await new Promise<http.Server>((resolve) => {
+          const s = spyApp.listen(0, () => resolve(s));
+        });
+        const address = server.address();
+        const port = typeof address === "object" && address !== null ? address.port : 0;
+
+        try {
+          const res = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+            const req = http.request(
+              {
+                port,
+                path: `/mock/${activeEndpointPublicId}${postRoutePath}`,
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "Transfer-Encoding": "chunked",
+                },
+              },
+              (res) => {
+                let data = "";
+                res.on("data", (chunk) => {
+                  data += chunk;
+                });
+                res.on("end", () => {
+                  try {
+                    resolve({ status: res.statusCode ?? 0, body: JSON.parse(data) });
+                  } catch (e) {
+                    reject(e);
+                  }
+                });
+              },
+            );
+            req.on("error", reject);
+
+            // Stream two 600 KiB chunks (total 1.2 MiB > 1 MiB limit)
+            const chunk1 = "{\"data\":\"" + "a".repeat(600 * 1024);
+            const chunk2 = "a".repeat(600 * 1024) + "\"}";
+            req.write(chunk1);
+            req.write(chunk2);
+            req.end();
+          });
+
+          expect(res.status).toBe(413);
+          expect(res.body).toEqual({
+            error: "Payload Too Large",
+            message: "Request payload exceeds size limit",
+          });
+          expect(lastCapturedRequest).toBeUndefined();
+        } finally {
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      });
+    });
+
+    describe("Malformed JSON handling", () => {
+      it("returns HTTP 400 for malformed JSON payload", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send("{ invalid json: unclosed ");
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: "Bad Request",
+          message: "Invalid JSON payload",
+        });
+        expect(lastCapturedRequest).toBeUndefined();
+      });
+    });
+
+    describe("Empty and absent bodies", () => {
+      it("processes requests without a body normally", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`);
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toBeUndefined();
+      });
+
+      it("processes empty string body with Content-Type: application/json as empty object", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send("");
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toEqual({});
+      });
+    });
+
+    describe("Non-JSON content types", () => {
+      it("does not interpret text/plain as JSON", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "text/plain")
+          .send("plain text content");
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toBeUndefined();
+      });
+
+      it("does not interpret application/octet-stream as JSON", async () => {
+        lastCapturedRequest = undefined;
+        const buffer = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/octet-stream")
+          .send(buffer);
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toBeUndefined();
+      });
+    });
+
+    describe("Aborted request handling", () => {
+      it("does not dispatch when the request body stream is aborted", async () => {
+        lastCapturedRequest = undefined;
+        const server = await new Promise<http.Server>((resolve) => {
+          const s = spyApp.listen(0, () => resolve(s));
+        });
+        const address = server.address();
+        const port = typeof address === "object" && address !== null ? address.port : 0;
+
+        try {
+          await new Promise<void>((resolve) => {
+            const req = http.request({
+              port,
+              path: `/mock/${activeEndpointPublicId}${postRoutePath}`,
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Content-Length": "100000",
+              },
+            });
+
+            req.on("error", () => {
+              // Expected client socket hang up on req.destroy()
+            });
+
+            // Write incomplete JSON
+            req.write("{\"incomplete\":");
+
+            // Abort connection mid-stream
+            req.destroy();
+
+            setTimeout(() => {
+              expect(lastCapturedRequest).toBeUndefined();
+              resolve();
+            }, 100);
+          });
+        } finally {
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      });
+    });
+
+    describe("Application error forwarding after body parsing", () => {
+      it("returns HTTP 500 when handler forwards an error on a request with a parsed body", async () => {
+        let errorCapturedRequest: MockResolvedRequest | undefined;
+        const errorApp = createApp({
+          auth,
+          db: connection.db,
+          mockDispatchHandler: (req, _res, next) => {
+            errorCapturedRequest = req;
+            next(new Error("Simulated downstream handler failure"));
+          },
+        });
+
+        const res = await request(errorApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json")
+          .send({ payload: "test-body-content" });
+
+        expect(res.status).toBe(500);
+        expect(res.body).toEqual({
+          error: "Internal Server Error",
+          message: "An unexpected error occurred",
+        });
+        expect(errorCapturedRequest).toBeDefined();
+        expect(errorCapturedRequest?.body).toEqual({ payload: "test-body-content" });
+      });
+
+      it("returns HTTP 500 when handler forwards an error on a PATCH request with a parsed body", async () => {
+        let errorCapturedRequest: MockResolvedRequest | undefined;
+        const errorApp = createApp({
+          auth,
+          db: connection.db,
+          mockDispatchHandler: (req, _res, next) => {
+            errorCapturedRequest = req;
+            next(new Error("Simulated PATCH handler failure"));
+          },
+        });
+
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "PATCH",
+          path: "/patch-error-forwarding",
+          scenario: { statusCode: 200, responseBody: "ok" },
+        });
+
+        const res = await request(errorApp)
+          .patch(`/mock/${activeEndpointPublicId}${route.path}`)
+          .set("Content-Type", "application/json")
+          .send({ patchProp: "patchValue" });
+
+        expect(res.status).toBe(500);
+        expect(res.body).toEqual({
+          error: "Internal Server Error",
+          message: "An unexpected error occurred",
+        });
+        expect(errorCapturedRequest).toBeDefined();
+        expect(errorCapturedRequest?.body).toEqual({ patchProp: "patchValue" });
+      });
+    });
+  });
+
+  describe("8. Task 2B Conditional Scenario Evaluation", () => {
+    describe("Condition sources (header, query, body)", () => {
+      it("matches conditional scenario based on header condition", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/header-condition",
+          scenario: { statusCode: 200, responseBody: "default-response" },
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "admin-scenario",
+          priority: 100,
+          statusCode: 200,
+          responseHeaders: { "x-scenario": "admin" },
+          responseBody: "admin-matched",
+          conditions: [
+            { source: "header", property: "x-role", operator: "equals", value: "admin" },
+          ],
+        });
+
+        // Request with matching header dispatches conditional scenario
+        lastCapturedRequest = undefined;
+        const resMatch = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/header-condition`)
+          .set("X-Role", "admin");
+        expect(resMatch.status).toBe(200);
+        expect(resMatch.text).toBe("admin-matched");
+        expect(resMatch.headers["x-scenario"]).toBe("admin");
+        expect(getCapturedRequest().mockContext.selectedScenario?.id).toBeDefined();
+        expect(getCapturedRequest().mockContext.selectedScenario?.name).toBe("admin-scenario");
+        expect(getCapturedRequest().mockContext.selectedScenario?.isDefault).toBe(false);
+
+        // Request with non-matching header falls back to default scenario
+        lastCapturedRequest = undefined;
+        const resMismatch = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/header-condition`)
+          .set("X-Role", "user");
+        expect(resMismatch.status).toBe(200);
+        expect(resMismatch.text).toBe("default-response");
+        expect(resMismatch.headers["x-scenario"]).toBeUndefined();
+        expect(getCapturedRequest().mockContext.selectedScenario?.isDefault).toBe(true);
+      });
+
+      it("matches conditional scenario based on query condition", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/query-condition",
+          scenario: { statusCode: 200, responseBody: "default-response" },
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "filtered-scenario",
+          priority: 50,
+          statusCode: 200,
+          responseBody: "query-matched",
+          conditions: [
+            { source: "query", property: "filter", operator: "equals", value: "active" },
+          ],
+        });
+
+        // Match
+        lastCapturedRequest = undefined;
+        const resMatch = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/query-condition?filter=active`);
+        expect(resMatch.status).toBe(200);
+        expect(resMatch.text).toBe("query-matched");
+        expect(getCapturedRequest().mockContext.selectedScenario?.name).toBe("filtered-scenario");
+
+        // Fallback
+        lastCapturedRequest = undefined;
+        const resMismatch = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/query-condition?filter=inactive`);
+        expect(resMismatch.status).toBe(200);
+        expect(resMismatch.text).toBe("default-response");
+        expect(getCapturedRequest().mockContext.selectedScenario?.isDefault).toBe(true);
+      });
+
+      it("matches conditional scenario based on nested body condition", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "POST",
+          path: "/body-condition",
+          scenario: { statusCode: 200, responseBody: "default-body-response" },
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "pro-user-scenario",
+          priority: 75,
+          statusCode: 201,
+          responseBody: "pro-body-matched",
+          conditions: [
+            { source: "body", property: "user.tier.plan", operator: "equals", value: "enterprise" },
+          ],
+        });
+
+        // Match
+        lastCapturedRequest = undefined;
+        const resMatch = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}/body-condition`)
+          .set("Content-Type", "application/json")
+          .send({ user: { tier: { plan: "enterprise" } } });
+        expect(resMatch.status).toBe(201);
+        expect(resMatch.text).toBe("pro-body-matched");
+        expect(getCapturedRequest().mockContext.selectedScenario?.name).toBe("pro-user-scenario");
+
+        // Non-matching body falls back to default
+        lastCapturedRequest = undefined;
+        const resMismatch = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}/body-condition`)
+          .set("Content-Type", "application/json")
+          .send({ user: { tier: { plan: "starter" } } });
+        expect(resMismatch.status).toBe(200);
+        expect(resMismatch.text).toBe("default-body-response");
+        expect(getCapturedRequest().mockContext.selectedScenario?.isDefault).toBe(true);
+      });
+    });
+
+    describe("Strict AND logic across conditions", () => {
+      it("requires all conditions in a scenario to match", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "POST",
+          path: "/and-logic",
+          scenario: { statusCode: 200, responseBody: "default-and-response" },
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "multi-condition-scenario",
+          priority: 100,
+          statusCode: 200,
+          responseBody: "multi-condition-matched",
+          conditions: [
+            { source: "header", property: "x-api-version", operator: "equals", value: "v2" },
+            { source: "query", property: "env", operator: "equals", value: "prod" },
+            { source: "body", property: "action", operator: "equals", value: "publish" },
+          ],
+        });
+
+        // All 3 conditions match -> success
+        lastCapturedRequest = undefined;
+        const resAllMatch = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}/and-logic?env=prod`)
+          .set("X-Api-Version", "v2")
+          .set("Content-Type", "application/json")
+          .send({ action: "publish" });
+        expect(resAllMatch.status).toBe(200);
+        expect(resAllMatch.text).toBe("multi-condition-matched");
+        expect(getCapturedRequest().mockContext.selectedScenario?.name).toBe("multi-condition-scenario");
+
+        // One condition fails (header mismatch) -> falls back to default
+        lastCapturedRequest = undefined;
+        const resOneFails = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}/and-logic?env=prod`)
+          .set("X-Api-Version", "v1")
+          .set("Content-Type", "application/json")
+          .send({ action: "publish" });
+        expect(resOneFails.status).toBe(200);
+        expect(resOneFails.text).toBe("default-and-response");
+        expect(getCapturedRequest().mockContext.selectedScenario?.isDefault).toBe(true);
+      });
+    });
+
+    describe("Priority and deterministic tie-breaking", () => {
+      it("selects higher priority scenario when multiple scenarios match", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/priority-match",
+          scenario: { statusCode: 200, responseBody: "default" },
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "low-priority",
+          priority: 10,
+          statusCode: 200,
+          responseBody: "low-matched",
+          conditions: [{ source: "header", property: "x-level", operator: "exists" }],
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "high-priority",
+          priority: 500,
+          statusCode: 200,
+          responseBody: "high-matched",
+          conditions: [{ source: "header", property: "x-level", operator: "equals", value: "gold" }],
+        });
+
+        // When x-level is gold, both conditions match. Higher priority (500 > 10) must win.
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/priority-match`)
+          .set("X-Level", "gold");
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("high-matched");
+        expect(getCapturedRequest().mockContext.selectedScenario?.name).toBe("high-priority");
+        expect(getCapturedRequest().mockContext.selectedScenario?.priority).toBe(500);
+
+        // When x-level is silver, only low-priority matches.
+        lastCapturedRequest = undefined;
+        const resSilver = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/priority-match`)
+          .set("X-Level", "silver");
+        expect(resSilver.status).toBe(200);
+        expect(resSilver.text).toBe("low-matched");
+        expect(getCapturedRequest().mockContext.selectedScenario?.name).toBe("low-priority");
+      });
+
+      it("resolves equal priority tie-break by createdAt ASC (older wins)", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/tie-break-created-at",
+          scenario: { statusCode: 200, responseBody: "default" },
+        });
+
+        const olderDate = new Date("2026-01-01T10:00:00Z");
+        const newerDate = new Date("2026-01-01T12:00:00Z");
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "newer-scenario",
+          priority: 200,
+          createdAt: newerDate,
+          statusCode: 200,
+          responseBody: "newer-matched",
+          conditions: [{ source: "query", property: "tag", operator: "equals", value: "vip" }],
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "older-scenario",
+          priority: 200,
+          createdAt: olderDate,
+          statusCode: 200,
+          responseBody: "older-matched",
+          conditions: [{ source: "query", property: "tag", operator: "equals", value: "vip" }],
+        });
+
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/tie-break-created-at?tag=vip`);
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("older-matched");
+        expect(getCapturedRequest().mockContext.selectedScenario?.name).toBe("older-scenario");
+      });
+    });
+
+    describe("Deferred path_param handling", () => {
+      it("never matches path_param conditions and falls back to default scenario", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/path-param-deferred",
+          scenario: { statusCode: 200, responseBody: "default-for-deferred" },
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "path-param-scenario",
+          priority: 300,
+          statusCode: 200,
+          responseBody: "path-param-matched",
+          conditions: [
+            { source: "path_param", property: "userId", operator: "exists" },
+          ],
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "path-param-not-exists-scenario",
+          priority: 200,
+          statusCode: 200,
+          responseBody: "not-exists-matched",
+          conditions: [
+            { source: "path_param", property: "userId", operator: "not_exists" },
+          ],
+        });
+
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/path-param-deferred`);
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("default-for-deferred");
+        expect(getCapturedRequest().mockContext.selectedScenario?.isDefault).toBe(true);
+      });
+    });
+
+    describe("Missing default scenario handling", () => {
+      it("dispatches matched conditional scenario even if default scenario is missing", async () => {
+        // Create route without a default scenario
+        const [orphanRoute] = await connection.db
+          .insert(routes)
+          .values({
+            endpointId: activeEndpointId,
+            method: "GET",
+            path: "/orphan-conditional",
+            isEnabled: true,
+          })
+          .returning();
+
+        await insertConditionalScenario({
+          routeId: orphanRoute.id,
+          name: "orphan-conditional-scenario",
+          priority: 100,
+          statusCode: 200,
+          responseBody: "orphan-conditional-matched",
+          conditions: [{ source: "header", property: "x-orphan", operator: "equals", value: "yes" }],
+        });
+
+        // When condition matches, dispatches conditional scenario
+        lastCapturedRequest = undefined;
+        const resMatch = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/orphan-conditional`)
+          .set("X-Orphan", "yes");
+        expect(resMatch.status).toBe(200);
+        expect(resMatch.text).toBe("orphan-conditional-matched");
+        expect(getCapturedRequest().mockContext.selectedScenario?.name).toBe("orphan-conditional-scenario");
+
+        // When condition does not match and no default exists, returns HTTP 500
+        lastCapturedRequest = undefined;
+        const resMismatch = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/orphan-conditional`)
+          .set("X-Orphan", "no");
+        expect(resMismatch.status).toBe(500);
+        expect(resMismatch.body).toEqual({
+          error: "Internal Server Error",
+          message: "An unexpected error occurred",
+        });
+      });
+    });
+
+    describe("Route isolation", () => {
+      it("does not evaluate conditional scenarios belonging to another route", async () => {
+        const { route: routeA } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/isolated-a",
+          scenario: { statusCode: 200, responseBody: "default-a" },
+        });
+
+        const { route: routeB } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/isolated-b",
+          scenario: { statusCode: 200, responseBody: "default-b" },
+        });
+
+        await insertConditionalScenario({
+          routeId: routeA.id,
+          name: "scenario-a",
+          priority: 100,
+          statusCode: 200,
+          responseBody: "matched-a",
+          conditions: [{ source: "header", property: "x-shared", operator: "equals", value: "match" }],
+        });
+
+        // Requesting /isolated-b with header matching route A's condition must not match scenario-a
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/isolated-b`)
+          .set("X-Shared", "match");
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("default-b");
+        expect(getCapturedRequest().mockContext.route.id).toBe(routeB.id);
+        expect(getCapturedRequest().mockContext.selectedScenario?.isDefault).toBe(true);
+      });
+    });
+
+    describe("Preserving all scenario fields in MockScenarioContext", () => {
+      it("preserves all 10 scenario fields on selectedScenario", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/all-fields",
+          scenario: {
+            statusCode: 200,
+            responseHeaders: { "x-custom": "header-val" },
+            responseBody: "full-content",
+          },
+        });
+
+        const fixedCreatedAt = new Date("2026-06-01T15:30:00Z");
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "full-fields-scenario",
+          priority: 450,
+          statusCode: 202,
+          responseHeaders: { "x-cond-header": "cond-val" },
+          responseBody: "cond-body-content",
+          createdAt: fixedCreatedAt,
+          conditions: [{ source: "query", property: "trigger", operator: "equals", value: "yes" }],
+        });
+
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .get(`/mock/${activeEndpointPublicId}/all-fields?trigger=yes`);
+        expect(res.status).toBe(202);
+        expect(res.text).toBe("cond-body-content");
+        expect(res.headers["x-cond-header"]).toBe("cond-val");
+
+        const selected = getCapturedRequest().mockContext.selectedScenario;
+        expect(selected).toBeDefined();
+        expect(selected?.id).toBeDefined();
+        expect(selected?.name).toBe("full-fields-scenario");
+        expect(selected?.isDefault).toBe(false);
+        expect(selected?.priority).toBe(450);
+        expect(selected?.createdAt).toEqual(fixedCreatedAt);
+        expect(selected?.statusCode).toBe(202);
+        expect(selected?.responseHeaders).toEqual({ "x-cond-header": "cond-val" });
+        expect(selected?.responseBody).toBe("cond-body-content");
+        expect(selected?.delayMs).toBe(0);
+        expect(selected?.failureType).toBeNull();
+      });
     });
   });
 });
