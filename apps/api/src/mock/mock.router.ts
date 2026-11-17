@@ -23,9 +23,12 @@ import type {
   ConditionSource,
 } from "../scenarios/scenarios.schema.js";
 
+export const DEFAULT_SIMULATED_TIMEOUT_MS = 5_000;
+
 export interface MockRouterOptions {
   db: Database;
   dispatchHandler?: MockDispatchHandler;
+  simulatedTimeoutMs?: number;
 }
 
 const ALLOWED_METHODS_ORDER = [
@@ -199,7 +202,38 @@ export async function defaultMockDispatchHandler(
     return;
   }
 
-  // Apply configured artificial response delay before transmitting headers or body
+  // 1. Connection reset simulation: immediately terminate the underlying connection without sending an HTTP response
+  if (scenario.failureType === "connection_reset") {
+    if (res.socket && !res.socket.destroyed) {
+      res.socket.destroy();
+    } else if (!res.destroyed) {
+      res.destroy();
+    }
+    return;
+  }
+
+  // 2. Timeout simulation: ignore delayMs, wait simulatedTimeoutMs, then return HTTP 504
+  if (scenario.failureType === "timeout") {
+    const timeoutMs =
+      req.mockContext?.simulatedTimeoutMs ?? DEFAULT_SIMULATED_TIMEOUT_MS;
+    const completed = await delayWithAbort(timeoutMs, res);
+    if (!completed || res.writableEnded || res.destroyed) {
+      return;
+    }
+
+    if (req.method.toUpperCase() === "HEAD") {
+      res.status(504).end();
+      return;
+    }
+
+    res.status(504).json({
+      error: "Gateway Timeout",
+      message: "Gateway Timeout",
+    });
+    return;
+  }
+
+  // 3. Normal responses and http_error: apply configured artificial response delay before transmitting headers or body
   if (scenario.delayMs > 0) {
     const completed = await delayWithAbort(scenario.delayMs, res);
     if (!completed || res.writableEnded || res.destroyed) {
@@ -409,6 +443,7 @@ export function createMockRouter(options: MockRouterOptions): Router {
                 selectedRoute.defaultScenarioHeaders as Record<string, string> | null,
               responseBody: selectedRoute.defaultScenarioBody,
               delayMs: selectedRoute.defaultScenarioDelayMs ?? 0,
+              failureType: selectedRoute.defaultScenarioFailureType ?? null,
             }
           : null;
 
@@ -527,6 +562,8 @@ export function createMockRouter(options: MockRouterOptions): Router {
         normalizedPath,
         defaultScenario,
         selectedScenario,
+        simulatedTimeoutMs:
+          options.simulatedTimeoutMs ?? DEFAULT_SIMULATED_TIMEOUT_MS,
       };
       req.mockContext = context;
 

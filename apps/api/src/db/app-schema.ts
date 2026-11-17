@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { user } from "./auth-schema.js";
+import type { ScenarioFailureType } from "../scenarios/scenarios.schema.js";
 
 /**
  * Projects table in the "public" schema.
@@ -143,7 +144,7 @@ export const scenarios = pgTable(
     responseBody: text("response_body"),
     responseHeaders: jsonb("response_headers"),
     delayMs: integer("delay_ms").default(0).notNull(),
-    failureType: text("failure_type"),
+    failureType: text("failure_type").$type<ScenarioFailureType>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -348,7 +349,7 @@ export const requestHistory = pgTable(
     durationMs: integer("duration_ms").notNull(),
     delayMs: integer("delay_ms").default(0).notNull(),
     matched: boolean("matched").notNull(),
-    failureType: text("failure_type"),
+    failureType: text("failure_type").$type<ScenarioFailureType>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { and, eq } from "drizzle-orm";
+import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -20,7 +21,7 @@ import {
   user,
 } from "../db/schema.js";
 import type { MockResolvedRequest } from "./mock.types.js";
-import { defaultMockDispatchHandler } from "./mock.router.js";
+import { createMockRouter, defaultMockDispatchHandler } from "./mock.router.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -145,6 +146,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       delayMs?: number;
       responseHeaders?: Record<string, string> | null;
       responseBody?: string | null;
+      failureType?: "http_error" | "timeout" | "connection_reset" | null;
     };
   }) {
     const [newRoute] = await connection.db
@@ -168,7 +170,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         priority: null,
         responseBody: scenario ? (scenario.responseBody ?? null) : null,
         responseHeaders: scenario ? (scenario.responseHeaders ?? null) : null,
-        failureType: null,
+        failureType: scenario?.failureType ?? null,
       })
       .returning();
 
@@ -184,6 +186,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
     delayMs = 0,
     responseHeaders = null,
     responseBody = null,
+    failureType = null,
     createdAt = new Date(),
     conditions = [],
   }: {
@@ -194,6 +197,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
     delayMs?: number;
     responseHeaders?: Record<string, string> | null;
     responseBody?: string | null;
+    failureType?: "http_error" | "timeout" | "connection_reset" | null;
     createdAt?: Date;
     conditions?: Array<{
       source: "header" | "query" | "body" | "path_param";
@@ -213,7 +217,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         delayMs,
         responseBody,
         responseHeaders,
-        failureType: null,
+        failureType: failureType ?? null,
         createdAt,
       })
       .returning();
@@ -2124,6 +2128,567 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       const start500 = Date.now();
       const res500 = await request(defaultApp)
         .get(`/mock/${activeEndpointPublicId}/delay-orphan-test`);
+      expect(Date.now() - start500).toBeLessThan(150);
+      expect(res500.status).toBe(500);
+      expect(res500.body).toEqual({
+        error: "Internal Server Error",
+        message: "An unexpected error occurred",
+      });
+    });
+  });
+
+  describe("10. Failure Simulation", () => {
+    function createTestAppWithTimeout(simulatedTimeoutMs: number): express.Application {
+      const app = express();
+      app.use(express.json({ limit: "1mb", strict: false }));
+      app.use("/mock", createMockRouter({ db: connection.db, simulatedTimeoutMs }));
+      return app;
+    }
+
+    it("returns configured status, headers, and body for http_error on default scenario", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-http-error-default",
+        scenario: {
+          statusCode: 502,
+          responseHeaders: {
+            "x-upstream-error": "BadGateway",
+            "content-type": "application/json",
+          },
+          responseBody: JSON.stringify({ error: "Bad Gateway", code: "UPSTREAM_DOWN" }),
+          failureType: "http_error",
+        },
+      });
+
+      const res = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-http-error-default`);
+
+      expect(res.status).toBe(502);
+      expect(res.headers["x-upstream-error"]).toBe("BadGateway");
+      expect(res.body).toEqual({ error: "Bad Gateway", code: "UPSTREAM_DOWN" });
+    });
+
+    it("returns configured status, headers, and body for http_error on conditional scenario", async () => {
+      const { route } = await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-http-error-conditional",
+        scenario: {
+          statusCode: 200,
+          responseBody: "normal-default-response",
+          failureType: null,
+        },
+      });
+
+      await insertConditionalScenario({
+        routeId: route.id,
+        name: "upstream-auth-error",
+        priority: 50,
+        statusCode: 401,
+        responseHeaders: {
+          "x-auth-failed": "true",
+          "content-type": "application/json",
+        },
+        responseBody: JSON.stringify({ error: "Unauthorized", message: "Invalid downstream token" }),
+        failureType: "http_error",
+        conditions: [
+          { source: "header", property: "x-fail", operator: "equals", value: "auth" },
+        ],
+      });
+
+      // Conditional scenario matches
+      const errorRes = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-http-error-conditional`)
+        .set("X-Fail", "auth");
+      expect(errorRes.status).toBe(401);
+      expect(errorRes.headers["x-auth-failed"]).toBe("true");
+      expect(errorRes.body).toEqual({ error: "Unauthorized", message: "Invalid downstream token" });
+
+      // Fallback to default scenario when condition is not met
+      const normalRes = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-http-error-conditional`);
+      expect(normalRes.status).toBe(200);
+      expect(normalRes.text).toBe("normal-default-response");
+    });
+
+    it("applies configured delayMs to http_error scenarios", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-http-error-delay",
+        scenario: {
+          statusCode: 500,
+          delayMs: 60,
+          responseBody: "delayed-internal-error",
+          failureType: "http_error",
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-http-error-delay`);
+      const elapsed = Date.now() - startTime;
+
+      expect(elapsed).toBeGreaterThanOrEqual(50);
+      expect(res.status).toBe(500);
+      expect(res.text).toBe("delayed-internal-error");
+    });
+
+    it("preserves HEAD and bodyless status code body suppression on http_error responses", async () => {
+      // 1. Bodyless status 204 with http_error
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-http-error-204",
+        scenario: {
+          statusCode: 204,
+          responseHeaders: { "X-Custom-Status": "no-content-error" },
+          responseBody: null,
+          failureType: "http_error",
+        },
+      });
+
+      const res204 = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-http-error-204`);
+      expect(res204.status).toBe(204);
+      expect(res204.headers["x-custom-status"]).toBe("no-content-error");
+      expect(res204.text).toBe("");
+
+      // 2. HEAD request with http_error
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-http-error-head",
+        scenario: {
+          statusCode: 503,
+          responseBody: "service-unavailable-error-body",
+          failureType: "http_error",
+        },
+      });
+
+      const headRes = await request(defaultApp)
+        .head(`/mock/${activeEndpointPublicId}/failure-http-error-head`);
+      expect(headRes.status).toBe(503);
+      expect(headRes.text).toBeFalsy();
+      expect(headRes.headers["content-length"]).toBe(
+        Buffer.byteLength("service-unavailable-error-body", "utf8").toString(),
+      );
+    });
+
+    it("returns HTTP 504 Gateway Timeout for timeout failure on default scenario", async () => {
+      const testApp = createTestAppWithTimeout(60);
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-timeout-default",
+        scenario: {
+          statusCode: 200,
+          responseBody: "should-not-be-sent",
+          failureType: "timeout",
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(testApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-timeout-default`);
+      const elapsed = Date.now() - startTime;
+
+      expect(elapsed).toBeGreaterThanOrEqual(50);
+      expect(res.status).toBe(504);
+      expect(res.body).toEqual({
+        error: "Gateway Timeout",
+        message: "Gateway Timeout",
+      });
+    });
+
+    it("returns HTTP 504 Gateway Timeout for timeout failure on conditional scenario", async () => {
+      const testApp = createTestAppWithTimeout(60);
+      const { route } = await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-timeout-conditional",
+        scenario: {
+          statusCode: 200,
+          responseBody: "normal-response",
+          failureType: null,
+        },
+      });
+
+      await insertConditionalScenario({
+        routeId: route.id,
+        name: "timeout-scenario",
+        priority: 10,
+        statusCode: 200,
+        failureType: "timeout",
+        conditions: [
+          { source: "query", property: "trigger_timeout", operator: "equals", value: "yes" },
+        ],
+      });
+
+      // Matches timeout conditional scenario
+      const timeoutRes = await request(testApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-timeout-conditional?trigger_timeout=yes`);
+      expect(timeoutRes.status).toBe(504);
+      expect(timeoutRes.body).toEqual({
+        error: "Gateway Timeout",
+        message: "Gateway Timeout",
+      });
+
+      // Normal fallback when condition is not met
+      const normalRes = await request(testApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-timeout-conditional`);
+      expect(normalRes.status).toBe(200);
+      expect(normalRes.text).toBe("normal-response");
+    });
+
+    it("ignores configured delayMs when failureType is timeout", async () => {
+      // Configured delayMs is 1500ms, but simulatedTimeoutMs is 60ms
+      const testApp = createTestAppWithTimeout(60);
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-timeout-ignores-delay",
+        scenario: {
+          statusCode: 200,
+          delayMs: 1500,
+          failureType: "timeout",
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(testApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-timeout-ignores-delay`);
+      const elapsed = Date.now() - startTime;
+
+      expect(elapsed).toBeGreaterThanOrEqual(50);
+      expect(elapsed).toBeLessThan(400); // Confirms the 1500ms delayMs was NOT applied
+      expect(res.status).toBe(504);
+      expect(res.body).toEqual({
+        error: "Gateway Timeout",
+        message: "Gateway Timeout",
+      });
+    });
+
+    it("suppresses body on HTTP 504 when HEAD method is used on timeout scenario", async () => {
+      const testApp = createTestAppWithTimeout(60);
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-timeout-head",
+        scenario: {
+          statusCode: 200,
+          failureType: "timeout",
+        },
+      });
+
+      const res = await request(testApp)
+        .head(`/mock/${activeEndpointPublicId}/failure-timeout-head`);
+
+      expect(res.status).toBe(504);
+      expect(res.text).toBeFalsy();
+    });
+
+    it("cancels pending timeout timer when client disconnects prematurely", async () => {
+      const testApp = createTestAppWithTimeout(1500);
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-timeout-abort",
+        scenario: {
+          statusCode: 200,
+          failureType: "timeout",
+        },
+      });
+
+      const server = http.createServer(testApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        const startTime = Date.now();
+        await new Promise<void>((resolve) => {
+          const req = http.request({
+            port,
+            path: `/mock/${activeEndpointPublicId}/failure-timeout-abort`,
+            method: "GET",
+          });
+
+          req.on("error", () => {
+            // Expected socket hangup upon req.destroy()
+          });
+
+          req.on("socket", (sock) => {
+            sock.on("connect", () => {
+              // Client prematurely disconnects after 20ms during the 1500ms timeout
+              setTimeout(() => {
+                req.destroy();
+                resolve();
+              }, 20);
+            });
+          });
+
+          req.end();
+        });
+
+        const elapsed = Date.now() - startTime;
+        expect(elapsed).toBeLessThan(300);
+
+        // Allow event loop to tick and confirm server remains completely healthy
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("immediately destroys connection for connection_reset failure on default scenario", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-reset-default",
+        scenario: {
+          statusCode: 200,
+          responseBody: "should-never-be-received",
+          failureType: "connection_reset",
+        },
+      });
+
+      const server = http.createServer(defaultApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const req = http.get(
+            `http://127.0.0.1:${port}/mock/${activeEndpointPublicId}/failure-reset-default`,
+            (res) => {
+              reject(new Error(`Expected connection reset but got response: ${res.statusCode}`));
+            },
+          );
+
+          req.on("error", (err: any) => {
+            try {
+              expect(
+                err.code === "ECONNRESET" ||
+                  err.message.includes("socket hang up") ||
+                  err.code === "EPIPE",
+              ).toBe(true);
+              resolve();
+            } catch (assertionErr) {
+              reject(assertionErr);
+            }
+          });
+        });
+
+        // Confirm server remains completely healthy
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("immediately destroys connection for connection_reset failure on conditional scenario", async () => {
+      const { route } = await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-reset-conditional",
+        scenario: {
+          statusCode: 200,
+          responseBody: "normal-response-body",
+          failureType: null,
+        },
+      });
+
+      await insertConditionalScenario({
+        routeId: route.id,
+        name: "reset-condition",
+        priority: 75,
+        statusCode: 200,
+        failureType: "connection_reset",
+        conditions: [
+          { source: "query", property: "trigger_reset", operator: "equals", value: "yes" },
+        ],
+      });
+
+      const server = http.createServer(defaultApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        // 1. When condition is met: connection is reset
+        await new Promise<void>((resolve, reject) => {
+          const req = http.get(
+            `http://127.0.0.1:${port}/mock/${activeEndpointPublicId}/failure-reset-conditional?trigger_reset=yes`,
+            (res) => {
+              reject(new Error(`Expected connection reset but got response: ${res.statusCode}`));
+            },
+          );
+
+          req.on("error", (err: any) => {
+            try {
+              expect(
+                err.code === "ECONNRESET" ||
+                  err.message.includes("socket hang up") ||
+                  err.code === "EPIPE",
+              ).toBe(true);
+              resolve();
+            } catch (assertionErr) {
+              reject(assertionErr);
+            }
+          });
+        });
+
+        // 2. When condition is not met: normal 200 response
+        const normalRes = await request(defaultApp)
+          .get(`/mock/${activeEndpointPublicId}/failure-reset-conditional`);
+        expect(normalRes.status).toBe(200);
+        expect(normalRes.text).toBe("normal-response-body");
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("ignores configured delayMs and resets connection immediately when failureType is connection_reset", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-reset-ignores-delay",
+        scenario: {
+          statusCode: 200,
+          delayMs: 2000,
+          failureType: "connection_reset",
+        },
+      });
+
+      const server = http.createServer(defaultApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        const startTime = Date.now();
+        await new Promise<void>((resolve, reject) => {
+          const req = http.get(
+            `http://127.0.0.1:${port}/mock/${activeEndpointPublicId}/failure-reset-ignores-delay`,
+            (res) => {
+              reject(new Error(`Expected connection reset but got response: ${res.statusCode}`));
+            },
+          );
+
+          req.on("error", (err: any) => {
+            try {
+              expect(
+                err.code === "ECONNRESET" ||
+                  err.message.includes("socket hang up") ||
+                  err.code === "EPIPE",
+              ).toBe(true);
+              resolve();
+            } catch (assertionErr) {
+              reject(assertionErr);
+            }
+          });
+        });
+
+        const elapsed = Date.now() - startTime;
+        expect(elapsed).toBeLessThan(300); // Confirms the 2000ms delay was bypassed and reset was immediate
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("safely resets connection after parsing incoming POST JSON body", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "POST",
+        path: "/failure-reset-post-body",
+        scenario: {
+          statusCode: 200,
+          failureType: "connection_reset",
+        },
+      });
+
+      const server = http.createServer(defaultApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const req = http.request({
+            port,
+            path: `/mock/${activeEndpointPublicId}/failure-reset-post-body`,
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+          });
+
+          req.on("error", (err: any) => {
+            try {
+              expect(
+                err.code === "ECONNRESET" ||
+                  err.message.includes("socket hang up") ||
+                  err.code === "EPIPE",
+              ).toBe(true);
+              resolve();
+            } catch (assertionErr) {
+              reject(assertionErr);
+            }
+          });
+
+          req.write(JSON.stringify({ testMessage: "verify body parsing before reset", count: 123 }));
+          req.end();
+        });
+
+        // Allow event loop to tick and confirm server remains completely healthy
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("maintains immediate 404, 405, and 500 error handling without failure simulation", async () => {
+      // 1. Unknown route path returns 404 immediately
+      const start404 = Date.now();
+      const res404 = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/nonexistent-failure-path-${Date.now()}`);
+      expect(Date.now() - start404).toBeLessThan(150);
+      expect(res404.status).toBe(404);
+
+      // 2. Unsupported method returns 405 immediately even on route with failureType: "timeout"
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/failure-405-timeout-test",
+        scenario: {
+          statusCode: 200,
+          failureType: "timeout",
+        },
+      });
+
+      const start405 = Date.now();
+      const res405 = await request(defaultApp)
+        .post(`/mock/${activeEndpointPublicId}/failure-405-timeout-test`);
+      expect(Date.now() - start405).toBeLessThan(150);
+      expect(res405.status).toBe(405);
+      expect(res405.headers["allow"]).toBeDefined();
+
+      // 3. Invariant violation (orphan route without default scenario) returns 500 immediately
+      await connection.db
+        .insert(routes)
+        .values({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/failure-orphan-invariant-test",
+          isEnabled: true,
+        });
+
+      const start500 = Date.now();
+      const res500 = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/failure-orphan-invariant-test`);
       expect(Date.now() - start500).toBeLessThan(150);
       expect(res500.status).toBe(500);
       expect(res500.body).toEqual({

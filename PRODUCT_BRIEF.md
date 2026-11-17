@@ -248,7 +248,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     atomically, cascades automatically to delete associated conditions via PostgreSQL `ON DELETE CASCADE`, preserves request-history records by setting `scenario_id`
     to SQL `NULL` (`ON DELETE SET NULL`) while preserving `scenario_name` and all audit metadata, leaves sibling scenarios and routes unaffected, and returns HTTP 204
     No Content with an empty response body. Subsequent deletion attempts return the generic HTTP 404 response.
-- Public mock serving (route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, and response dispatch) is implemented in `apps/api/src/mock/` (`mock.router.ts`, `mock.evaluator.ts`, `mock.types.ts`) and verified with 43 evaluator unit tests and 73 PostgreSQL integration tests (116 tests total across the mock suite).
+- Public mock serving (route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, and response dispatch) is implemented in `apps/api/src/mock/` (`mock.router.ts`, `mock.evaluator.ts`, `mock.types.ts`) and verified with 43 evaluator unit tests and 87 PostgreSQL integration tests (130 tests total across the mock suite).
   - Public mock requests are served at `/mock/:publicId/:path` (and `/mock/:publicId` for the root path `/`).
   - Public mock requests bypass management session authentication.
   - Endpoints and routes must have `isEnabled = true` to be resolved; disabled endpoints or routes return generic HTTP 404 (`Endpoint not found` or `Route not found`), preventing information leakage.
@@ -267,7 +267,14 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
   - Matched scenarios dispatch configured status codes (200–599), configured response headers, and configured response bodies (preserving SQL NULL vs empty string `""`). All 10 scenario context fields are preserved through evaluation to dispatch.
   - Bodyless status codes (204, 205, 304) and HEAD requests strictly suppress response bodies.
   - Artificial response delay (0–30,000 ms via `delayMs`) is applied inside mock dispatch before writing response headers or body, for both default and conditional scenarios. Zero delay introduces no artificial wait. All supported HTTP methods (including HEAD) and bodyless statuses (204, 205, 304) observe the delay while preserving body suppression. Pending delays are cancelled immediately if the client disconnects prematurely, detecting disconnections via the `ServerResponse` lifecycle (`res.once("close")` when `!res.writableEnded`) to avoid false cancellations after JSON body consumption. No database schema or migration changes were required.
-- **Pending:** Failure simulation (`failure_type`), request history recording, quota admission/accounting, and dedicated CORS preflight middleware remain to be implemented in subsequent phases. (Condition editing is supported through atomic condition collection replacement on scenario updating).
+  - Failure simulations configured via nullable `failureType` (`http_error`, `timeout`, `connection_reset`) are implemented for both default and conditional scenarios:
+    - `http_error`: Returns the scenario's configured HTTP status code (200–599), response headers, and response body. Configured `delayMs` is applied. HEAD requests and bodyless statuses (204, 205, 304) suppress response bodies.
+    - `timeout`: Uses a default simulated timeout of 5,000 ms, configurable through `MockRouterOptions.simulatedTimeoutMs`. Returns HTTP 504 Gateway Timeout (`{ "error": "Gateway Timeout", "message": "Gateway Timeout" }`), ignoring scenario `delayMs`, status, headers, and body. HEAD requests return HTTP 504 with body suppression. Pending timers are cancelled immediately if the client disconnects prematurely.
+    - `connection_reset`: Immediately terminates the underlying response connection by destroying the underlying socket when available, otherwise destroying the response, without sending an HTTP response and ignoring configured `delayMs`.
+    - A null `failureType` preserves normal response behaviour.
+    - Routing errors (404/405) and missing-scenario invariant violations (500) remain immediate.
+    - No database migration or schema changes required (persisted `failure_type` column and check constraints reused).
+- **Pending:** Request history recording, quota admission/accounting, and dedicated CORS preflight middleware remain to be implemented in subsequent phases. (Condition editing is supported through atomic condition collection replacement on scenario updating).
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

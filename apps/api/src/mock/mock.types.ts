@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import type { endpoints, routes } from "../db/app-schema.js";
+import type { ScenarioFailureType } from "../scenarios/scenarios.schema.js";
 
 export type EndpointRecord = typeof endpoints.$inferSelect;
 export type RouteRecord = typeof routes.$inferSelect;
@@ -28,6 +29,7 @@ export interface MockDefaultScenarioContext {
   responseHeaders: Record<string, string> | null;
   responseBody: string | null;
   delayMs: number;
+  failureType: ScenarioFailureType | null;
 }
 
 export interface MockScenarioContext {
@@ -40,7 +42,7 @@ export interface MockScenarioContext {
   responseHeaders: Record<string, string> | null;
   responseBody: string | null;
   delayMs: number;
-  failureType: string | null;
+  failureType: ScenarioFailureType | null;
 }
 
 export type MockMatchType = "exact" | "head_fallback";
@@ -56,6 +58,7 @@ export interface MockResolutionContext {
   normalizedPath: string;
   defaultScenario: MockDefaultScenarioContext | null;
   selectedScenario: MockScenarioContext | null;
+  simulatedTimeoutMs?: number;
 }
 
 /**
