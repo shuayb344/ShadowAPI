@@ -20,6 +20,7 @@ import {
   user,
 } from "../db/schema.js";
 import type { MockResolvedRequest } from "./mock.types.js";
+import { defaultMockDispatchHandler } from "./mock.router.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -61,46 +62,9 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
     spyApp = createApp({
       auth,
       db: connection.db,
-      mockDispatchHandler: (req, res, next) => {
+      mockDispatchHandler: (req, res) => {
         lastCapturedRequest = req;
-        // Delegate to scenario dispatcher after capturing context
-        const scenario =
-          req.mockContext.selectedScenario ?? req.mockContext.defaultScenario;
-        if (!scenario) {
-          res.status(500).json({
-            error: "Internal Server Error",
-            message: "An unexpected error occurred",
-          });
-          return;
-        }
-
-        res.status(scenario.statusCode);
-        if (scenario.responseHeaders) {
-          for (const [k, v] of Object.entries(scenario.responseHeaders)) {
-            res.setHeader(k, v);
-          }
-        }
-
-        if (req.method.toUpperCase() === "HEAD") {
-          if (
-            scenario.responseBody !== null &&
-            !res.getHeader("content-length")
-          ) {
-            res.setHeader(
-              "content-length",
-              Buffer.byteLength(scenario.responseBody, "utf8"),
-            );
-          }
-          res.end();
-          return;
-        }
-
-        if (scenario.responseBody === null) {
-          res.end();
-          return;
-        }
-
-        res.send(scenario.responseBody);
+        return defaultMockDispatchHandler(req, res);
       },
     });
 
@@ -178,6 +142,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
     isEnabled?: boolean;
     scenario?: {
       statusCode?: number;
+      delayMs?: number;
       responseHeaders?: Record<string, string> | null;
       responseBody?: string | null;
     };
@@ -199,7 +164,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         name: "success",
         isDefault: true,
         statusCode: scenario?.statusCode ?? 200,
-        delayMs: 0,
+        delayMs: scenario?.delayMs ?? 0,
         priority: null,
         responseBody: scenario ? (scenario.responseBody ?? null) : null,
         responseHeaders: scenario ? (scenario.responseHeaders ?? null) : null,
@@ -216,6 +181,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
     name,
     priority,
     statusCode = 200,
+    delayMs = 0,
     responseHeaders = null,
     responseBody = null,
     createdAt = new Date(),
@@ -225,6 +191,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
     name: string;
     priority: number;
     statusCode?: number;
+    delayMs?: number;
     responseHeaders?: Record<string, string> | null;
     responseBody?: string | null;
     createdAt?: Date;
@@ -243,7 +210,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         isDefault: false,
         priority,
         statusCode,
-        delayMs: 0,
+        delayMs,
         responseBody,
         responseHeaders,
         failureType: null,
@@ -1822,6 +1789,346 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         expect(selected?.responseBody).toBe("cond-body-content");
         expect(selected?.delayMs).toBe(0);
         expect(selected?.failureType).toBeNull();
+      });
+    });
+  });
+
+  describe("9. Task 3 Artificial Response Delay", () => {
+    it("delays response for default scenario with configured delayMs", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/delay-default-test",
+        scenario: {
+          statusCode: 200,
+          delayMs: 60,
+          responseBody: "delayed-default-payload",
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/delay-default-test`);
+      const elapsed = Date.now() - startTime;
+
+      expect(res.status).toBe(200);
+      expect(res.text).toBe("delayed-default-payload");
+      expect(elapsed).toBeGreaterThanOrEqual(50);
+    });
+
+    it("delays response when matching a conditional scenario with configured delayMs", async () => {
+      const { route } = await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/delay-conditional-test",
+        scenario: {
+          statusCode: 200,
+          delayMs: 0,
+          responseBody: "immediate-default-fallback",
+        },
+      });
+
+      await insertConditionalScenario({
+        routeId: route.id,
+        name: "delayed-conditional-scenario",
+        priority: 100,
+        statusCode: 201,
+        delayMs: 60,
+        responseBody: "delayed-conditional-payload",
+        conditions: [{ source: "header", property: "x-trigger-delay", operator: "equals", value: "yes" }],
+      });
+
+      // 1. Matching request: experiences conditional scenario delay
+      const startTime = Date.now();
+      const resMatch = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/delay-conditional-test`)
+        .set("X-Trigger-Delay", "yes");
+      const elapsedMatch = Date.now() - startTime;
+
+      expect(resMatch.status).toBe(201);
+      expect(resMatch.text).toBe("delayed-conditional-payload");
+      expect(elapsedMatch).toBeGreaterThanOrEqual(50);
+
+      // 2. Non-matching request: falls back to default scenario without delay
+      const resFallback = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/delay-conditional-test`)
+        .set("X-Trigger-Delay", "no");
+
+      expect(resFallback.status).toBe(200);
+      expect(resFallback.text).toBe("immediate-default-fallback");
+    });
+
+    it("responds immediately when delayMs is 0 (zero delay)", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/delay-zero-test",
+        scenario: {
+          statusCode: 200,
+          delayMs: 0,
+          responseBody: "zero-delay-payload",
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/delay-zero-test`);
+      const elapsed = Date.now() - startTime;
+
+      expect(res.status).toBe(200);
+      expect(res.text).toBe("zero-delay-payload");
+      expect(elapsed).toBeLessThan(150);
+    });
+
+    it("delays HEAD response while suppressing body and calculating Content-Length", async () => {
+      const payload = "head-delayed-content-bytes";
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "HEAD",
+        path: "/delay-head-test",
+        scenario: {
+          statusCode: 200,
+          delayMs: 60,
+          responseBody: payload,
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(defaultApp)
+        .head(`/mock/${activeEndpointPublicId}/delay-head-test`);
+      const elapsed = Date.now() - startTime;
+
+      expect(res.status).toBe(200);
+      expect(res.text).toBeFalsy();
+      expect(res.headers["content-length"]).toBe(Buffer.byteLength(payload, "utf8").toString());
+      expect(elapsed).toBeGreaterThanOrEqual(50);
+    });
+
+    it("delays bodyless status code response (HTTP 204 No Content)", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "DELETE",
+        path: "/delay-204-test",
+        scenario: {
+          statusCode: 204,
+          delayMs: 60,
+          responseBody: null,
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(defaultApp)
+        .delete(`/mock/${activeEndpointPublicId}/delay-204-test`);
+      const elapsed = Date.now() - startTime;
+
+      expect(res.status).toBe(204);
+      expect(res.text).toBe("");
+      expect(elapsed).toBeGreaterThanOrEqual(50);
+    });
+
+    it("delays response for POST request with parsed JSON body", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "POST",
+        path: "/delay-post-json-test",
+        scenario: {
+          statusCode: 201,
+          delayMs: 60,
+          responseBody: "delayed-post-success",
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(defaultApp)
+        .post(`/mock/${activeEndpointPublicId}/delay-post-json-test`)
+        .set("Content-Type", "application/json")
+        .send({ item: "widget", quantity: 42 });
+      const elapsed = Date.now() - startTime;
+
+      expect(res.status).toBe(201);
+      expect(res.text).toBe("delayed-post-success");
+      expect(elapsed).toBeGreaterThanOrEqual(50);
+    });
+
+    it("delays response for PATCH request with parsed JSON body", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "PATCH",
+        path: "/delay-patch-json-test",
+        scenario: {
+          statusCode: 200,
+          delayMs: 60,
+          responseBody: JSON.stringify({ updated: true }),
+        },
+      });
+
+      const startTime = Date.now();
+      const res = await request(defaultApp)
+        .patch(`/mock/${activeEndpointPublicId}/delay-patch-json-test`)
+        .set("Content-Type", "application/json")
+        .send({ status: "in-progress" });
+      const elapsed = Date.now() - startTime;
+
+      expect(res.status).toBe(200);
+      expect(res.text).toBe(JSON.stringify({ updated: true }));
+      expect(elapsed).toBeGreaterThanOrEqual(50);
+    });
+
+    it("cancels pending delay timer on premature client disconnect without unhandled stream errors", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/delay-abort-test",
+        scenario: {
+          statusCode: 200,
+          delayMs: 1500,
+          responseBody: "should-never-be-received",
+        },
+      });
+
+      const server = http.createServer(defaultApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        const startTime = Date.now();
+        await new Promise<void>((resolve) => {
+          const req = http.request({
+            port,
+            path: `/mock/${activeEndpointPublicId}/delay-abort-test`,
+            method: "GET",
+          });
+
+          req.on("error", () => {
+            // Expected socket hangup upon req.destroy()
+          });
+
+          req.on("socket", (sock) => {
+            sock.on("connect", () => {
+              // Premature client disconnect during delay
+              setTimeout(() => {
+                req.destroy();
+                resolve();
+              }, 20);
+            });
+          });
+
+          req.end();
+        });
+
+        // Verify the client aborted well before the 1500ms delay would have expired
+        const elapsed = Date.now() - startTime;
+        expect(elapsed).toBeLessThan(300);
+
+        // Allow event loop to tick and confirm server remains completely healthy
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("cancels pending delay timer on premature client disconnect during delayed POST with body", async () => {
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "POST",
+        path: "/delay-post-abort-test",
+        scenario: {
+          statusCode: 200,
+          delayMs: 1500,
+          responseBody: "should-never-be-received",
+        },
+      });
+
+      const server = http.createServer(defaultApp);
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+
+      try {
+        const startTime = Date.now();
+        await new Promise<void>((resolve) => {
+          const req = http.request({
+            port,
+            path: `/mock/${activeEndpointPublicId}/delay-post-abort-test`,
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+          });
+
+          req.on("error", () => {
+            // Expected socket hangup upon req.destroy()
+          });
+
+          // Write complete JSON body and end the client request stream
+          req.write(JSON.stringify({ completePayload: true, timestamp: Date.now() }));
+          req.end(() => {
+            // Client disconnects during the 1500ms artificial delay AFTER full body consumption
+            setTimeout(() => {
+              req.destroy();
+              resolve();
+            }, 30);
+          });
+        });
+
+        // Verify the client aborted well before the 1500ms delay would have expired
+        const elapsed = Date.now() - startTime;
+        expect(elapsed).toBeLessThan(300);
+
+        // Allow event loop to tick and confirm server remains completely healthy without errors
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("returns routing errors (404, 405) and invariant errors (500) immediately without delay", async () => {
+      // 1. Unknown route path returns 404 immediately
+      const start404 = Date.now();
+      const res404 = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/nonexistent-path-${Date.now()}`);
+      expect(Date.now() - start404).toBeLessThan(150);
+      expect(res404.status).toBe(404);
+
+      // 2. Unsupported method returns 405 immediately even when another route has delay configured
+      await insertRoute({
+        endpointId: activeEndpointId,
+        method: "GET",
+        path: "/delay-405-test",
+        scenario: {
+          statusCode: 200,
+          delayMs: 500,
+          responseBody: "get-payload",
+        },
+      });
+
+      const start405 = Date.now();
+      const res405 = await request(defaultApp)
+        .post(`/mock/${activeEndpointPublicId}/delay-405-test`);
+      expect(Date.now() - start405).toBeLessThan(150);
+      expect(res405.status).toBe(405);
+      expect(res405.headers["allow"]).toBeDefined();
+
+      // 3. Invariant violation (orphan route without default scenario and non-matching request) returns 500 immediately
+      const [orphanRoute] = await connection.db
+        .insert(routes)
+        .values({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/delay-orphan-test",
+          isEnabled: true,
+        })
+        .returning();
+
+      const start500 = Date.now();
+      const res500 = await request(defaultApp)
+        .get(`/mock/${activeEndpointPublicId}/delay-orphan-test`);
+      expect(Date.now() - start500).toBeLessThan(150);
+      expect(res500.status).toBe(500);
+      expect(res500.body).toEqual({
+        error: "Internal Server Error",
+        message: "An unexpected error occurred",
       });
     });
   });

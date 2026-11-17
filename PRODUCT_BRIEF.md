@@ -248,7 +248,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     atomically, cascades automatically to delete associated conditions via PostgreSQL `ON DELETE CASCADE`, preserves request-history records by setting `scenario_id`
     to SQL `NULL` (`ON DELETE SET NULL`) while preserving `scenario_name` and all audit metadata, leaves sibling scenarios and routes unaffected, and returns HTTP 204
     No Content with an empty response body. Subsequent deletion attempts return the generic HTTP 404 response.
-- Public mock serving (route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, and response dispatch) is implemented in `apps/api/src/mock/` (`mock.router.ts`, `mock.evaluator.ts`, `mock.types.ts`) and verified with 43 evaluator unit tests and 63 PostgreSQL integration tests (106 tests total across the mock suite).
+- Public mock serving (route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, and response dispatch) is implemented in `apps/api/src/mock/` (`mock.router.ts`, `mock.evaluator.ts`, `mock.types.ts`) and verified with 43 evaluator unit tests and 73 PostgreSQL integration tests (116 tests total across the mock suite).
   - Public mock requests are served at `/mock/:publicId/:path` (and `/mock/:publicId` for the root path `/`).
   - Public mock requests bypass management session authentication.
   - Endpoints and routes must have `isEnabled = true` to be resolved; disabled endpoints or routes return generic HTTP 404 (`Endpoint not found` or `Route not found`), preventing information leakage.
@@ -266,7 +266,8 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     - If a matching conditional scenario is selected, it dispatches successfully even if the default scenario is missing. If neither matches, it returns generic HTTP 500 (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`), leaking no internal identifiers or database details.
   - Matched scenarios dispatch configured status codes (200–599), configured response headers, and configured response bodies (preserving SQL NULL vs empty string `""`). All 10 scenario context fields are preserved through evaluation to dispatch.
   - Bodyless status codes (204, 205, 304) and HEAD requests strictly suppress response bodies.
-- **Pending:** Artificial delay simulation (`delay_ms`), failure simulation (`failure_type`), request history recording, quota admission/accounting, and dedicated CORS preflight middleware remain to be implemented in subsequent phases. (Condition editing is supported through atomic condition collection replacement on scenario updating).
+  - Artificial response delay (0–30,000 ms via `delayMs`) is applied inside mock dispatch before writing response headers or body, for both default and conditional scenarios. Zero delay introduces no artificial wait. All supported HTTP methods (including HEAD) and bodyless statuses (204, 205, 304) observe the delay while preserving body suppression. Pending delays are cancelled immediately if the client disconnects prematurely, detecting disconnections via the `ServerResponse` lifecycle (`res.once("close")` when `!res.writableEnded`) to avoid false cancellations after JSON body consumption. No database schema or migration changes were required.
+- **Pending:** Failure simulation (`failure_type`), request history recording, quota admission/accounting, and dedicated CORS preflight middleware remain to be implemented in subsequent phases. (Condition editing is supported through atomic condition collection replacement on scenario updating).
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

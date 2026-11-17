@@ -113,8 +113,63 @@ function parseMockRequestUrl(mountRelativeUrl: string): ParsedMockUrl {
 }
 
 /**
- * Default dispatch handler for Task 2:
- * Dispatches the resolved route's configured default scenario response.
+ * Waits for the specified delay in milliseconds, cancelling immediately if the client prematurely disconnects.
+ *
+ * Distinguishes premature connection closure from normal request/response lifecycle completion.
+ * Relies exclusively on the ServerResponse lifecycle because IncomingMessage streams can close
+ * and auto-destroy after normal request body consumption.
+ *
+ * Resolves true if the delay completed normally, or false if cancelled by premature client disconnect.
+ */
+export function delayWithAbort(
+  delayMs: number,
+  res: Response,
+): Promise<boolean> {
+  if (delayMs <= 0) {
+    return Promise.resolve(true);
+  }
+
+  // If the response has already ended or connection was destroyed before delay starts
+  if (res.writableEnded || res.destroyed) {
+    return Promise.resolve(false);
+  }
+
+  return new Promise<boolean>((resolve) => {
+    let timer: NodeJS.Timeout | null = null;
+
+    const cleanup = () => {
+      res.off("close", onPrematureClose);
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const onPrematureClose = () => {
+      // Distinguish premature connection closure from normal lifecycle completion:
+      // If writableEnded is false, the response was never sent and the client disconnected early.
+      if (!res.writableEnded) {
+        cleanup();
+        resolve(false);
+      }
+    };
+
+    res.once("close", onPrematureClose);
+
+    timer = setTimeout(() => {
+      cleanup();
+      if (res.writableEnded || res.destroyed) {
+        resolve(false);
+      } else {
+        resolve(true);
+      }
+    }, delayMs);
+  });
+}
+
+/**
+ * Default mock response dispatcher:
+ * Dispatches the resolved route's selected scenario response (conditional or default).
  *
  * Requirements:
  * 1. Sets the configured statusCode.
@@ -123,13 +178,15 @@ function parseMockRequestUrl(mountRelativeUrl: string): ParsedMockUrl {
  * 4. Preserves distinction between SQL NULL and empty string.
  * 5. Suppresses body on all HEAD requests (explicit or GET fallback).
  * 6. Respects bodyless status codes 204, 205, and 304.
- * 7. Returns generic HTTP 500 when default scenario is missing (invariant violation).
- * 8. Never leaks internal database IDs or stack traces.
+ * 7. Applies configured artificial response delay (delayMs) before sending headers or body.
+ * 8. Cancels pending delay timer on premature client disconnect without writing to destroyed socket.
+ * 9. Returns generic HTTP 500 when default scenario is missing (invariant violation).
+ * 10. Never leaks internal database IDs or stack traces.
  */
-export function defaultMockDispatchHandler(
+export async function defaultMockDispatchHandler(
   req: MockResolvedRequest,
   res: Response,
-): void {
+): Promise<void> {
   const scenario =
     req.mockContext.selectedScenario ?? req.mockContext.defaultScenario;
 
@@ -140,6 +197,14 @@ export function defaultMockDispatchHandler(
       message: "An unexpected error occurred",
     });
     return;
+  }
+
+  // Apply configured artificial response delay before transmitting headers or body
+  if (scenario.delayMs > 0) {
+    const completed = await delayWithAbort(scenario.delayMs, res);
+    if (!completed || res.writableEnded || res.destroyed) {
+      return;
+    }
   }
 
   res.status(scenario.statusCode);
@@ -343,6 +408,7 @@ export function createMockRouter(options: MockRouterOptions): Router {
               responseHeaders:
                 selectedRoute.defaultScenarioHeaders as Record<string, string> | null,
               responseBody: selectedRoute.defaultScenarioBody,
+              delayMs: selectedRoute.defaultScenarioDelayMs ?? 0,
             }
           : null;
 

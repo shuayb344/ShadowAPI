@@ -186,7 +186,7 @@ configured mock responses over stable URLs.
 > 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit).
 > Scenario management (listing, creation, retrieval, updating with atomic condition collection replacement, and deletion) is complete (207 scenario tests).
 > Mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, and response dispatch are implemented in a dedicated module (`apps/api/src/mock/`)
-> and verified with 43 evaluator unit tests (`mock.evaluator.test.ts`) and 63 PostgreSQL integration tests (`mock.integration.test.ts`) (106 tests across the mock suite).
+> and verified with 43 evaluator unit tests (`mock.evaluator.test.ts`) and 73 PostgreSQL integration tests (`mock.integration.test.ts`) (116 tests across the mock suite).
 > The mock engine handles URL parsing under `/mock/:publicId/:path` (and `/mock/:publicId` for root `/`), segment-by-segment path normalization with 400 Bad Request
 > on malformed encoding or control characters, exact normalized path matching, enabled endpoint and route resolution (returning generic 404 for disabled or nonexistent
 > resources), deterministic HTTP 405 Method Not Allowed with `Allow` header (automatically including `HEAD` when `GET` is enabled), HEAD preference for explicit HEAD
@@ -194,8 +194,9 @@ configured mock responses over stable URLs.
 > conditional scenario evaluation (evaluating candidate non-default scenarios against request headers, query parameters, and JSON body properties with safe dot-notation traversal,
 > strict AND logic across conditions, priority ordering with deterministic `createdAt ASC, id ASC` tie-breaking, deferred `path_param` conditions evaluating to false,
 > fallback to default scenario when no conditional scenario matches, and successful dispatch of matching conditional scenarios even if the default scenario is missing),
-> dispatch of configured status (200–599), headers, and body (preserving SQL NULL vs empty string `""` and all 10 scenario context fields), bodyless status code handling (204, 205, 304), and generic HTTP 500
-> (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) handling when neither scenario resolves without leaking database internals. Artificial delay and failure simulation, request history,
+> dispatch of configured status (200–599), headers, and body (preserving SQL NULL vs empty string `""` and all 10 scenario context fields), bodyless status code handling (204, 205, 304), artificial response delay
+> (0–30,000 ms applied before headers and body are transmitted, for default and conditional scenarios, across all HTTP methods including HEAD and bodyless statuses, with zero delay introducing no wait and ServerResponse-driven disconnect cancellation), and generic HTTP 500
+> (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) handling when neither scenario resolves without leaking database internals. Failure simulation, request history,
 > and quota accounting remain outstanding. Phase 3 is not complete.
 
 Tasks:
@@ -228,7 +229,7 @@ Tasks:
 - Implement scenario evaluation engine: AND condition matching, priority numbers (1–1000), default fallback,
   condition sources (query, body, headers; decoded path params deferred), and operators (`equals`, `not_equals`, `exists`, `not_exists`) (implemented in `apps/api/src/mock/mock.evaluator.ts` and `apps/api/src/mock/mock.router.ts`; verified with 43 evaluator unit tests and 10 conditional scenario integration tests).
 - Implement response configuration and limits (1 MiB incoming request stream limit [413], 1 MiB configured
-  response body [400], 0–30,000 ms delay, status codes 200–599 with bodyless rules; 1 MiB request body streaming limit returning 413, 1 MiB response body limit, and bodyless status rules implemented and tested; delay simulation remains pending).
+  response body [400], 0–30,000 ms delay, status codes 200–599 with bodyless rules; 1 MiB request body streaming limit returning 413, 1 MiB response body limit, bodyless status rules, and 0–30,000 ms artificial response delay implemented and tested; failure simulation remains pending).
 - Test status codes, JSON, headers, delays, and failure cases.
 
 **Exit criteria**
@@ -239,10 +240,10 @@ Tasks:
 - [x] Method mismatch returns HTTP 405 with `Allow` header; HEAD never returns a body (test observed: verified across supported methods, deterministic Allow header generation, explicit HEAD route preference, and GET fallback in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] New routes receive a valid default scenario atomically (implemented in `POST /api/projects/:projectId/endpoints/:endpointId/routes` and verified with 41 PostgreSQL integration tests).
 - [x] Scenario selection evaluates conditions with AND logic and selects highest-priority match,
-      falling back to default scenario (test observed: verified with 43 evaluator unit tests and 63 mock integration tests; ties resolved by createdAt ASC, then id ASC; path_param conditions deferred and evaluate to false).
+      falling back to default scenario (test observed: verified with 43 evaluator unit tests and 73 mock integration tests; ties resolved by createdAt ASC, then id ASC; path_param conditions deferred and evaluate to false).
 - [x] Scenario limit per route (20 max: 1 default + 19 conditional) and condition limit (20 max) are enforced and tested (verified in scenario creation with PostgreSQL row locking and boundary integration tests).
 - [x] Request body limit (1 MiB streaming cap returning 413) and response body limit (1 MiB) are enforced and tested (verified in mock streaming integration tests and scenario validation).
-- [ ] Artificial delay (0–30,000 ms) is applied as configured.
+- [x] Artificial delay (0–30,000 ms) is applied as configured (test observed: verified with 10 integration tests in apps/api/src/mock/mock.integration.test.ts covering default and conditional scenario delays, zero-delay immediacy, HEAD requests, bodyless statuses 204/205/304, delayed POST/PATCH with parsed bodies, and premature disconnect cancellation via ServerResponse lifecycle).
 - [x] Disabled endpoints do not serve configured responses (test observed: disabled endpoints and disabled routes return generic HTTP 404 Not Found in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Invalid JSON and unsafe headers are rejected (tests observed: RFC 7230 header name tokens, Node.js HTTP character set, 50-header count cap, 256 B name / 8 KiB value / 256 KiB aggregate limits, 64 KiB / 256 KiB condition value limits, and HTTP 400 for malformed mock request JSON).
 
@@ -253,7 +254,7 @@ quotas are enforced; the built-in tester executes and displays mock requests.
 
 Tasks:
 
-- Implement failure simulations (nullable failure_type: http_error, timeout, connection_reset) and independent artificial delay (delay_ms, 0–30,000 ms).
+- Implement failure simulations (nullable failure_type: http_error, timeout, connection_reset) (independent artificial delay is implemented in Phase 3).
 - Implement request admission flow and atomic, concurrency-safe monthly quota accounting in PostgreSQL (handles first-request monthly record creation and subsequent increments; permits quota reductions).
 - Implement bounded, best-effort asynchronous history recording (metadata only, excluding full bodies,
   sensitive headers, and rejected requests).

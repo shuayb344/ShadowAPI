@@ -27,6 +27,7 @@ export interface MockDefaultScenarioContext {
   statusCode: number;
   responseHeaders: Record<string, string> | null;
   responseBody: string | null;
+  delayMs: number;
 }
 
 export interface MockScenarioContext {
