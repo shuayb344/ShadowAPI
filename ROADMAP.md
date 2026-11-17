@@ -269,7 +269,11 @@ quotas are enforced; the built-in tester executes and displays mock requests.
 > authentication, single-query endpoint ownership and parent project membership verification, generic 404 masking (`Project not found`),
 > strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking,
 > and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests (`history.router.integration.test.ts`).
-> Frontend history dashboard views, 7-day retention cleanup job, and the built-in request tester remain outstanding. Phase 4 is not complete.
+> Seven-day request-history retention cleanup (`apps/api/src/history/history.retention.ts`) is implemented and verified with 10 unit tests
+> and 8 PostgreSQL integration tests, executing out-of-band via background scheduler with initial startup delay (10s) and hourly recurring runs,
+> bounded batching (500 records per batch, max 10 batches per run), transaction-level PostgreSQL advisory locks (`pg_try_advisory_xact_lock`),
+> graceful shutdown integration in `apps/api/src/shutdown.ts`, and exact boundary enforcement.
+> Frontend history dashboard views and the built-in request tester remain outstanding. Phase 4 is not complete.
 
 Tasks:
 
@@ -277,9 +281,10 @@ Tasks:
 - Implement request admission flow and atomic, concurrency-safe monthly quota accounting in PostgreSQL (complete: implemented in `apps/api/src/quota/` and integrated into `/mock` with HTTP 429).
 - Implement bounded, best-effort asynchronous history recording (complete: implemented in `apps/api/src/history/` and integrated into `/mock` with dual finish/close listener and error logging).
 - Implement authenticated request-history retrieval endpoint (complete: implemented in `apps/api/src/history/` and mounted at `GET /api/projects/:projectId/endpoints/:endpointId/history`, verified with 37 integration tests).
+- Implement seven-day retention cleanup (complete: implemented in `apps/api/src/history/history.retention.ts` with bounded batch deletion, transaction-level advisory locking, and background scheduler; verified with 18 tests).
 - Implement the built-in request tester.
-- Add frontend history views and 7-day retention cleanup.
-- Test history failures, failure simulations, and quota correctness (complete: verified across unit, integration, and router suites; 48 tests in `src/history/`, 21 in `src/quota/`, and 101 in `src/mock/`).
+- Add frontend history dashboard views.
+- Test history failures, failure simulations, and quota correctness (complete: verified across unit, integration, and router suites; 66 tests in `src/history/`, 21 in `src/quota/`, and 101 in `src/mock/`).
 
 **Exit criteria**
 
@@ -292,7 +297,7 @@ Tasks:
 - [x] Successful history writes contain expected metadata and exclude sensitive values/full bodies (test observed).
 - [x] History-write failure does not prevent delivery of mock response (test observed).
 - [x] History failures are observable through logging without unhandled promise rejections (test observed).
-- [ ] Approved seven-day history retention is enforced and tested.
+- [x] Approved seven-day history retention is enforced and tested (test observed: verified in `history.retention.test.ts` and `history.retention.integration.test.ts`).
 - [x] Proposed page-size limits (50 default / 100 maximum) are enforced and tested (verified in `GET /api/projects/:projectId/endpoints/:endpointId/history`).
 - [ ] Tester displays status, body, headers, total duration, configured delay, and errors.
 

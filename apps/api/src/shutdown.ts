@@ -3,6 +3,8 @@ export interface ShutdownDependencies {
   closeHttpServer: () => Promise<void>;
   /** Closes the process-wide PostgreSQL pool. */
   closeDatabase: () => Promise<void>;
+  /** Optional background job teardown (e.g. retention scheduler). */
+  stopBackgroundJobs?: () => Promise<void> | void;
   /**
    * Last-resort exit used only when the graceful deadline is exceeded, because
    * a stuck connection must not hold a deployment shutdown open indefinitely.
@@ -29,6 +31,7 @@ export function createShutdownHandler(
   const {
     closeHttpServer,
     closeDatabase,
+    stopBackgroundJobs,
     forceExit,
     timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS,
     log = () => {},
@@ -51,6 +54,14 @@ export function createShutdownHandler(
     });
 
     const graceful = (async () => {
+      if (stopBackgroundJobs) {
+        try {
+          await stopBackgroundJobs();
+        } catch (error) {
+          logError("Failed to stop background jobs cleanly:", error);
+        }
+      }
+
       try {
         await closeHttpServer();
       } catch (error) {

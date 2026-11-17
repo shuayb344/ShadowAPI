@@ -103,3 +103,35 @@ export interface WaitForHistoryOptions {
   timeoutMs?: number;
   intervalMs?: number;
 }
+
+/**
+ * Options for pruning stale request history records.
+ */
+export interface PruneHistoryOptions {
+  /** Reference point in time for calculating cutoff; defaults to new Date(). */
+  now?: Date;
+  /** Explicit cutoff date. Overrides `now` and `retentionDays` when provided. */
+  cutoffDate?: Date;
+  /** Number of days of history to retain; defaults to 7. */
+  retentionDays?: number;
+  /** Number of records to delete in each batch; defaults to 500. */
+  batchSize?: number;
+  /** Maximum number of batches to delete in a single pruning execution; defaults to 10. */
+  maxBatches?: number;
+}
+
+/**
+ * Result returned by a history pruning execution.
+ */
+export interface PruneHistoryResult {
+  /** Total number of records deleted across all batches in this run. */
+  deletedCount: number;
+  /** Number of deletion batches executed in this run. */
+  batchesRun: number;
+  /** Whether additional stale records remain to be deleted in future runs. */
+  hasMore: boolean;
+  /** Whether the pruning run was skipped (e.g. because another worker held the advisory lock). */
+  skipped: boolean;
+  /** The effective cutoff timestamp used for this pruning run. */
+  cutoffDate: Date;
+}

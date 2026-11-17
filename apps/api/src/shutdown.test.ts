@@ -7,11 +7,13 @@ const never = () => new Promise<void>(() => {});
 function createDependencies(overrides: {
   closeHttpServer?: () => Promise<void>;
   closeDatabase?: () => Promise<void>;
+  stopBackgroundJobs?: () => Promise<void>;
   timeoutMs?: number;
 } = {}) {
   return {
     closeHttpServer: vi.fn(overrides.closeHttpServer ?? (async () => {})),
     closeDatabase: vi.fn(overrides.closeDatabase ?? (async () => {})),
+    stopBackgroundJobs: overrides.stopBackgroundJobs ? vi.fn(overrides.stopBackgroundJobs) : undefined,
     forceExit: vi.fn(),
     log: vi.fn(),
     logError: vi.fn(),
@@ -93,5 +95,46 @@ describe("createShutdownHandler", () => {
     expect(dependencies.forceExit).toHaveBeenCalledTimes(1);
     expect(dependencies.forceExit).toHaveBeenCalledWith(1);
     expect(dependencies.closeHttpServer).toHaveBeenCalledTimes(1);
+  });
+
+  it("invokes stopBackgroundJobs before closing HTTP server and database", async () => {
+    const callOrder: string[] = [];
+    const dependencies = createDependencies({
+      stopBackgroundJobs: async () => {
+        callOrder.push("backgroundJobs");
+      },
+      closeHttpServer: async () => {
+        callOrder.push("httpServer");
+      },
+      closeDatabase: async () => {
+        callOrder.push("database");
+      },
+    });
+    const shutdown = createShutdownHandler(dependencies);
+
+    await shutdown("SIGTERM");
+
+    expect(dependencies.stopBackgroundJobs).toHaveBeenCalledTimes(1);
+    expect(dependencies.closeHttpServer).toHaveBeenCalledTimes(1);
+    expect(dependencies.closeDatabase).toHaveBeenCalledTimes(1);
+    expect(callOrder).toEqual(["backgroundJobs", "httpServer", "database"]);
+  });
+
+  it("still closes HTTP server and database when stopBackgroundJobs fails", async () => {
+    const dependencies = createDependencies({
+      stopBackgroundJobs: async () => {
+        throw new Error("failed to stop jobs");
+      },
+    });
+    const shutdown = createShutdownHandler(dependencies);
+
+    await expect(shutdown("SIGTERM")).resolves.toBeUndefined();
+
+    expect(dependencies.closeHttpServer).toHaveBeenCalledTimes(1);
+    expect(dependencies.closeDatabase).toHaveBeenCalledTimes(1);
+    expect(dependencies.logError).toHaveBeenCalledWith(
+      "Failed to stop background jobs cleanly:",
+      expect.any(Error),
+    );
   });
 });

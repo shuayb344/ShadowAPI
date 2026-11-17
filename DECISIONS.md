@@ -196,7 +196,7 @@ deployment (Phase 6).
 
 ## ADR-007 — Best-effort asynchronous request history without a queue
 
-- **Status:** Accepted — best-effort asynchronous request history recording and authenticated history retrieval endpoint implemented and verified; 7-day retention cleanup job and frontend dashboard views pending
+- **Status:** Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, and seven-day request-history retention cleanup service & scheduler implemented and verified; frontend dashboard views pending
 - **Context:** History is required in the first release, but blocking responses on persistence is
   undesirable and a broker/worker is out of scope.
 - **Decision:** After preparing/sending the mock response, record history asynchronously in the
@@ -205,7 +205,7 @@ deployment (Phase 6).
   delivery; entries may be lost on crash or DB failure.
 - **Consequences:** History write failures must not resend the response, must not cause an
   unhandled rejection, and must be logged. Request-history retention is approved as **7 days**
-  (ADR-016); history page size **50 default / 100 maximum** is approved and implemented (ADR-013). Entries
+  (ADR-016) and implemented via an automated background retention pruning service and scheduler; history page size **50 default / 100 maximum** is approved and implemented (ADR-013). Entries
   can be lost after process termination or a database failure. Reconsider the no-queue approach
   only if reliability needs or observed usage justify durable processing.
 - **Update (2026-11-17):** Best-effort asynchronous request history recording is implemented in `apps/api/src/history/` (`history.service.ts`, `history.types.ts`) and integrated into `apps/api/src/mock/mock.router.ts`.
@@ -214,7 +214,6 @@ deployment (Phase 6).
   - Background database insertion is fire-and-forget: database write failures are caught with `.catch(...)` and logged to `console.error` without delaying, altering, or failing the HTTP response, and without generating unhandled promise rejections.
   - Privacy compliance: records metadata only (`projectId`, `endpointId`, `routeId`, `scenarioId`, `scenarioName`, `method`, `path`, `statusCode`, `durationMs`, `delayMs`, `matched`, `failureType`, `createdAt`). Never records request or response bodies, query strings, headers, cookies, or API keys. Path sanitization (`sanitizeHistoryPath`) strips query strings and fragments.
   - Status capture: captures `statusCode: null` for connection resets and premature client disconnects occurring before headers are sent. Captures `statusCode: 500, matched: false` for missing-scenario invariant violations.
-  - Seven-day retention cleanup job and history retrieval views/endpoints remain future work.
   - Verified with 19 tests (6 unit tests in `history.test.ts`, 5 PostgreSQL integration tests in `history.integration.test.ts`, and 8 integration tests in Suite 12 of `mock.integration.test.ts`).
 - **Update (2026-11-17):** Authenticated request-history retrieval endpoint is implemented in `apps/api/src/history/` (`history.service.ts`, `history.types.ts`, `history.schema.ts`, `history.router.ts`) and mounted at `GET /api/projects/:projectId/endpoints/:endpointId/history` in `apps/api/src/app.ts`.
   - Enforces Better Auth session authentication (`requireAuth(auth)`).
@@ -225,8 +224,16 @@ deployment (Phase 6).
   - Stable deterministic tie-breaking: `ORDER BY created_at DESC, id DESC`.
   - Pagination envelope: returns `{ history, pagination: { limit, offset, total, hasMore } }`. Identical filter conditions applied to both count and records queries.
   - Reuses existing compound index `(endpoint_id, created_at DESC)` on `request_history` without requiring new migrations.
-  - Seven-day retention cleanup job and frontend dashboard views remain future work.
   - Verified with 37 PostgreSQL integration tests in `apps/api/src/history/history.router.integration.test.ts`.
+- **Update (2026-11-17):** Seven-day request-history retention cleanup service and scheduler are implemented in `apps/api/src/history/history.retention.ts` and integrated into server startup and graceful shutdown in `apps/api/src/server.ts` and `apps/api/src/shutdown.ts`.
+  - **Cutoff Derivation:** Derives cutoff timestamp as UTC `now - 7 days` (604,800,000 ms; `calculateRetentionCutoff`). Records strictly older than this cutoff (`created_at < cutoff`) are purged.
+  - **Bounded Batch Deletions:** Deletes stale records in bounded iterative batches (default `batchSize = 500`, default `maxBatches = 10` per run, capped at 5,000 rows per execution) via an `id IN (SELECT id ... LIMIT $2)` subquery. Uses the existing `request_history_created_at_idx` B-tree index on `(created_at)` from migration 0001; zero schema modifications or migrations required. Returns execution metadata (`deletedCount`, `batchesRun`, `hasMore`, `skipped`, `cutoffDate`).
+  - **Transaction-Level Advisory Lock:** Runs bounded batch deletions inside a single PostgreSQL transaction (`db.transaction`) acquiring a transaction-level advisory lock via `SELECT pg_try_advisory_xact_lock(6001099688407487316::bigint)`. The lock is tied directly to the transaction's checked-out connection and automatically released by PostgreSQL on commit or rollback, completely eliminating leaked locks across connection pool queries. If another worker holds the lock, returns `{ skipped: true }` immediately without blocking.
+  - **In-Process Scheduler:** Runs cleanup once 10 seconds after HTTP server starts (`initialDelayMs = 10,000`), then hourly (`intervalMs = 3,600,000`). Enforces local `isRunning` overlap guard. All timers use `.unref()` so background intervals do not keep the Node process alive artificially.
+  - **Graceful Shutdown:** Extended `ShutdownDependencies` with `stopBackgroundJobs?: () => Promise<void> | void`. Graceful shutdown invokes `retentionScheduler.stop()` to cancel all pending timers before closing the HTTP server and database connection pool.
+  - **Non-blocking & Safe:** Deletion runs completely decoupled from public mock serving. Failures are caught with `.catch(...)` and logged via `console.error` without throwing unhandled rejections or terminating the API server.
+  - **Frontend dashboard views:** Request history dashboard views in Next.js remain future work.
+  - **Verified:** 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`).
 
 ## ADR-008 — Proposed deployment targets and free-tier validation
 
@@ -521,7 +528,8 @@ deployment (Phase 6).
     read-only consistency check. It must never apply migrations, and it does not replace applying
     reviewed SQL with Drizzle Kit.
   - **History retention:** Seven-day request-history retention is approved as a product decision.
-    The deletion mechanism, scheduling, and indexes remain implementation details to be designed.
+    The deletion mechanism and in-process scheduler are implemented and verified in `apps/api/src/history/history.retention.ts`
+    using bounded batch deletes (500 per batch, 10 max batches), transaction-level advisory locks, and the existing `created_at` index.
 - **Implementation requirements and recommendations (not part of the architectural acceptance):**
   - Generate the authentication schema source with Better Auth's schema-generation CLI, commit it
     for review, then use `drizzle-kit generate` and apply only reviewed SQL with
@@ -596,7 +604,7 @@ deployment (Phase 6).
     PostgreSQL.
   - **Unverified items remaining:** Google OAuth callback execution, full application account deletion
     cascade through projects/endpoints/history, client IP handling and rate limiting behind the proxy,
-    seven-day retention enforcement, and live deployment.
+    and live deployment.
 - **Consequences / pending verification:**
   - Confirm the generated `auth` schema uses `pgSchema("auth")` and creates the schema, tables,
     indexes, and foreign keys expected by Better Auth (verified on `shadowapi_dev`).
@@ -619,8 +627,8 @@ deployment (Phase 6).
   - Client IP handling and rate limiting behind the same-origin proxy are undecided. Express sees
     the Next.js proxy's address, so recorded session IPs and Better Auth's per-IP rate limiting
     are coarse until a trusted client-IP strategy is approved.
-  - Design and test the seven-day retention deletion mechanism, including its index and execution
-    schedule.
+  - Seven-day request-history retention deletion mechanism, index usage, and execution schedule are
+    designed, implemented, and verified in `apps/api/src/history/history.retention.ts`.
   - Implement Google OAuth, cookie, trusted-origin, and handler-ordering details separately
     behind ADR-004's forwarding route. That route exists, but this ADR does not verify it or any
     authentication flow.
@@ -964,7 +972,7 @@ deployment (Phase 6).
 | 004 | Same-origin proxy auth boundary + Better Auth | Accepted — auth forwarding route, Better Auth Express mounting, session middleware, API integration tests, and frontend sign-up/sign-in/dashboard implemented; management proxy, Google OAuth, and live deployment pending |
 | 005 | URL-based named scenarios | Accepted (superseded and generalized by ADR-018) |
 | 006 | Stable routing identifiers | Superseded by ADR-019 (endpoints.public_id routing; projects.id is internal) |
-| 007 | Best-effort async history, no queue | Accepted — best-effort asynchronous request history recording implemented and verified in mock serving; 7-day retention cleanup job and history retrieval views pending |
+| 007 | Best-effort async history, no queue | Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, and seven-day request-history retention cleanup service & scheduler implemented and verified; frontend dashboard views pending |
 | 008 | Vercel / Render / Neon deployment | Proposed — partially validated |
 | 009 | History metadata only | Accepted — metadata-only recording implemented and verified in mock serving |
 | 010 | No arbitrary JS responses | Accepted |

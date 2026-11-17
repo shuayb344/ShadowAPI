@@ -3,6 +3,7 @@ import { createAuth } from "./auth/auth.js";
 import { getAuthConfig } from "./auth/config.js";
 import { createDatabaseConnection } from "./db/client.js";
 import { getDatabaseUrl } from "./db/config.js";
+import { createRetentionScheduler } from "./history/history.retention.js";
 import { createShutdownHandler } from "./shutdown.js";
 
 const port = Number(process.env.PORT ?? 3001);
@@ -41,8 +42,14 @@ try {
 // startup message is tied to the `listening` event instead.
 const server = app.listen(port);
 
+const retentionScheduler = createRetentionScheduler({
+  db: database.db,
+  enabled: process.env.NODE_ENV !== "test",
+});
+
 server.once("listening", () => {
   console.log(`ShadowAPI API listening on http://localhost:${port}`);
+  retentionScheduler.start();
 });
 
 function closeHttpServer(): Promise<void> {
@@ -55,6 +62,7 @@ function closeHttpServer(): Promise<void> {
 }
 
 const handleShutdown = createShutdownHandler({
+  stopBackgroundJobs: () => retentionScheduler.stop(),
   closeHttpServer,
   closeDatabase: () => database.close(),
   // Only reached if the graceful shutdown deadline is exceeded, which means a
@@ -84,6 +92,15 @@ server.on("error", (error: NodeJS.ErrnoException) => {
   );
 
   void (async () => {
+    try {
+      await retentionScheduler.stop();
+    } catch (stopError) {
+      console.error(
+        "Failed to stop retention scheduler after startup error:",
+        stopError instanceof Error ? stopError.message : stopError,
+      );
+    }
+
     try {
       await database.close();
     } catch (closeError) {
