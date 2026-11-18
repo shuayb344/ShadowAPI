@@ -47,7 +47,7 @@
   are implemented in a dedicated module (`apps/api/src/scenarios/`) and locally verified with 207 scenario tests: 175 PostgreSQL integration tests plus 32 schema unit tests.
   Mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, and response dispatch are implemented in `apps/api/src/mock/`
   and locally verified with 43 evaluator unit tests (`mock.evaluator.test.ts`) and 87 integration tests against PostgreSQL (`mock.integration.test.ts`) (130 mock tests). All 10 Phase 3 exit criteria are satisfied.
-- **Phase 4:** Atomic monthly quota admission (`apps/api/src/quota/`) is implemented in `quota.service.ts` and verified with 21 tests (10 unit tests in `quota.test.ts` and 11 PostgreSQL integration tests in `quota.integration.test.ts`), handling UTC calendar months, stored `quota_limit` preservation on conflict, zero-quota rejection, and concurrency safety. Quota admission is integrated into public mock serving (`apps/api/src/mock/mock.router.ts`), executing after HTTP method matching and returning HTTP 429 Too Many Requests (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`) with HEAD response body suppression, verified with 6 integration tests in Suite 11 of `mock.integration.test.ts`. Best-effort asynchronous metadata-only request history recording (`apps/api/src/history/`) is implemented in `history.service.ts` and verified with 11 tests (6 unit tests in `history.test.ts` and 5 PostgreSQL integration tests in `history.integration.test.ts`), registering monotonic high-resolution timing (`process.hrtime.bigint()`) and dual `finish`/`close` single-invocation response listeners immediately after quota admission, recording metadata only without request/response bodies, query strings, headers, or cookies, and logging database write failures to stderr without blocking or altering responses, verified with 8 integration tests in Suite 12 of `mock.integration.test.ts`. Authenticated request-history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`) is implemented in `history.router.ts` and `history.service.ts`, enforcing Better Auth session authentication, verifying endpoint ownership and parent project membership in a single join query, masking missing or unauthorized resources with generic HTTP 404s (`Project not found`), enforcing strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking, and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests in `history.router.integration.test.ts`. Seven-day request-history retention cleanup (`apps/api/src/history/history.retention.ts`) is implemented and verified with 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`), executing out-of-band on a background scheduler with bounded batching (500 records per batch, max 10 batches per run), transaction-level advisory locks (`pg_try_advisory_xact_lock`), exact cutoff boundary math, and graceful server shutdown integration in `apps/api/src/shutdown.ts`. Stage 1 of the built-in request tester (secure Next.js server-side request execution route `POST /api/test-mock` and runner engine `apps/web/src/lib/test-runner.ts`) is implemented and verified with 51 tests (10 route tests and 41 runner unit tests). Frontend history dashboard views and the Request Tester UI remain outstanding. Phase 4 is in progress.
+- **Phase 4:** Atomic monthly quota admission (`apps/api/src/quota/`) is implemented in `quota.service.ts` and verified with 21 tests (10 unit tests in `quota.test.ts` and 11 PostgreSQL integration tests in `quota.integration.test.ts`), handling UTC calendar months, stored `quota_limit` preservation on conflict, zero-quota rejection, and concurrency safety. Quota admission is integrated into public mock serving (`apps/api/src/mock/mock.router.ts`), executing after HTTP method matching and returning HTTP 429 Too Many Requests (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`) with HEAD response body suppression, verified with 6 integration tests in Suite 11 of `mock.integration.test.ts`. Best-effort asynchronous metadata-only request history recording (`apps/api/src/history/`) is implemented in `history.service.ts` and verified with 11 tests (6 unit tests in `history.test.ts` and 5 PostgreSQL integration tests in `history.integration.test.ts`), registering monotonic high-resolution timing (`process.hrtime.bigint()`) and dual `finish`/`close` single-invocation response listeners immediately after quota admission, recording metadata only without request/response bodies, query strings, headers, or cookies, and logging database write failures to stderr without blocking or altering responses, verified with 8 integration tests in Suite 12 of `mock.integration.test.ts`. Authenticated request-history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`) is implemented in `history.router.ts` and `history.service.ts`, enforcing Better Auth session authentication, verifying endpoint ownership and parent project membership in a single join query, masking missing or unauthorized resources with generic HTTP 404s (`Project not found`), enforcing strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking, and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests in `history.router.integration.test.ts`. Seven-day request-history retention cleanup (`apps/api/src/history/history.retention.ts`) is implemented and verified with 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`), executing out-of-band on a background scheduler with bounded batching (500 records per batch, max 10 batches per run), transaction-level advisory locks (`pg_try_advisory_xact_lock`), exact cutoff boundary math, and graceful server shutdown integration in `apps/api/src/shutdown.ts`. Stage 1 of the built-in request tester (secure Next.js server-side request execution route `POST /api/test-mock` and runner engine `apps/web/src/lib/test-runner.ts`) is implemented and verified with 51 tests (10 route tests and 41 runner unit tests). Authenticated project monthly usage and quota retrieval (`GET /api/projects/:projectId/usage`) is implemented in `apps/api/src/quota/` and `apps/api/src/projects/` (committed in `9fe0897`). Per-endpoint CORS rule management (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) is implemented in `apps/api/src/cors/` (Task 4A, uncommitted), verified with 68 dedicated tests. Frontend history dashboard views, the Request Tester UI, and mock runtime CORS middleware (Task 4B) remain outstanding. Phase 4 is in progress.
 
 ## Verified accomplishments
 
@@ -793,7 +793,41 @@
   - `apps/web/src/app/api/projects/[[...path]]/route.test.ts` (8 tests): exports validation (`nodejs`, `force-dynamic`, all 6 methods), root `/api/projects` GET, POST creation, PATCH updating, DELETE, HEAD bodyless response, and OPTIONS.
   - `apps/web/src/lib/management-proxy.test.ts` (43 tests): root and nested subpaths with query preservation, POST/PATCH/DELETE body forwarding, OPTIONS allow headers, HEAD bodyless handling, 405 method rejection, GET/HEAD body rejection, request header allowlist & cookie forwarding, hop-by-hop header stripping, response header allowlist, individual Set-Cookie preservation, path traversal defense (9 test cases), 8 MiB Content-Length and chunked body limits with reader cancellation, malformed Content-Length rejection, stream read error handling, direct response body streaming, bodyless status cancellation (204, 205, 304), 30s default timeout verification, 504 pre-header timeout, mid-stream body timeout abort, 502 network failure, client cancellation with 499, already-aborted client request handling, and invalid `API_BASE_URL` rejection (8 test cases).
 
-### 17. Relevant commit history
+### 17. Project Monthly Usage & Quota Retrieval (Backend Completion Audit — Task 3)
+- **Endpoint:** `GET /api/projects/:projectId/usage` implemented in `apps/api/src/projects/projects.router.ts` and core retrieval logic in `apps/api/src/quota/quota.service.ts` (`getProjectUsage`).
+- **Authentication & ownership:** Enforces Better Auth session authentication (`requireAuth`), validates `projectId` as a UUID, and verifies project ownership via `projects.id = projectId AND projects.ownerId = userId`, returning HTTP 404 (`Project not found`) for nonexistent, foreign-owned, or mismatched projects.
+- **Strictly read-only:** Computes the current UTC calendar-month billing period (`calculateMonthlyQuotaPeriod`) without incrementing `requests_used` and without inserting empty usage rows.
+- **Default and stored quota preservation:** Uses `DEFAULT_QUOTA_LIMIT` (10,000) when no record exists for the month; preserves the database-stored `quota_limit` when an existing usage record is present.
+- **Derived calculations:** Calculates `remainingRequests` (clamped to 0 if over quota or zero limit) and `percentUsed` (0 to 100+, handled safely if quota is 0).
+- **Committed:** Committed in `9fe0897` (`feat(api): add project usage retrieval`). Verified with 21 quota tests and 49 project integration tests.
+
+### 18. Per-Endpoint CORS Management API (Backend Completion Audit — Task 4A)
+- **Endpoints:**
+  - `POST /api/projects/:projectId/endpoints/:endpointId/cors`
+  - `GET /api/projects/:projectId/endpoints/:endpointId/cors`
+  - `DELETE /api/projects/:projectId/endpoints/:endpointId/cors/:corsId`
+  Mounted in `apps/api/src/app.ts` under `/api/projects/:projectId/endpoints/:endpointId/cors` using `Router({ mergeParams: true })`.
+- **Authentication & multi-tenant isolation:** All endpoints require Better Auth session authentication (`requireAuth`). Verifies parent project ownership and endpoint linkage in a single join query (`endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`). Nonexistent, mismatched, or foreign resources return HTTP 404 (`Project not found`).
+- **Strict origin canonicalization (`cors.utils.ts`):** Canonicalizes allowed origins using the standard WHATWG URL API. Normalizes scheme and host casing to lowercase, strips default ports (`:80` for HTTP, `:443` for HTTPS), preserves non-default ports (`:3000`, `:8080`), supports IPv4 and IPv6 bracketed origins, preserves literal `*` as the only wildcard, and strictly rejects control characters (`[\x00-\x1F\x7F]`) prior to trimming, backslashes, userinfo (including empty userinfo `@`), query strings, fragments, trailing slashes, paths, port 0, and non-HTTP(S) schemes with descriptive error messages (HTTP 400).
+- **Wildcard & credentials invariant:** Rejects wildcard `*` with `allowCredentials: true` at the schema level with HTTP 400 (`Credentials cannot be enabled when origin is '*'`) and at the database level via PostgreSQL check constraint `endpoint_cors_wildcard_credentials_check`. `allowCredentials` defaults to `false`.
+- **Concurrency & conflict handling:**
+  - Creation executes within an atomic transaction acquiring `FOR KEY SHARE` row locks on `endpoints` and `projects`.
+  - Catches PostgreSQL unique constraint violations (`endpoint_cors_endpoint_origin_unique`, code `23505`) and maps them deterministically to HTTP 409 Conflict (`Origin already configured for this endpoint`).
+- **Deterministic ordering & projection:**
+  - `GET /` orders results deterministically by `asc(endpointCors.createdAt), asc(endpointCors.id)`.
+  - Projections explicitly include all five schema fields: `id`, `endpointId`, `origin`, `allowCredentials`, `createdAt`.
+- **Atomic deletion:**
+  - `DELETE /:corsId` executes an atomic single-statement DELETE scoped by owner ID and parent endpoint linkage (`inArray(endpointCors.endpointId, endpointOwnerSubquery)`), returning HTTP 204 No Content with an empty body on success and HTTP 404 for missing or mismatched resources.
+  - Cascades cleanly on parent endpoint deletion via database foreign key `ON DELETE cascade`.
+- **Dedicated CORS tests (68 tests):**
+  - `apps/api/src/cors/cors.utils.test.ts` (21 unit tests): origin canonicalization, casing, default/non-default ports, IPv4/IPv6, control characters, userinfo, backslashes, paths, and rejected schemes.
+  - `apps/api/src/cors/cors.schema.test.ts` (12 unit tests): UUID parameter validation, strict object validation, default credentials, wildcard invariant, and parsing transforms.
+  - `apps/api/src/cors/cors.integration.test.ts` (35 PostgreSQL integration tests): unauthenticated requests (401), invalid cookies (401), parameter and body validation (400), parent hierarchy isolation across tenants (404), successful creation (201), duplicate origin conflict (409), canonically equivalent duplicate conflict (409), rule listing with ordering (200), rule deletion (204/404), and database cascade deletion.
+- **Status:** Implemented, tested, code-reviewed, and approved. **Uncommitted in local working tree.**
+
+### 19. Relevant commit history
+- `9fe0897` `feat(api): add project usage retrieval`
+- `37d297f` `feat(web): add management API proxy`
 - `b644d93` `feat(web): add secure mock request execution route`
 - `18ef63e` `feat(api): add seven-day request history retention`
 - `e8dafaa` `feat(api): add quota enforcement and request history`
@@ -849,10 +883,13 @@
 - `34cd4ab` `feat: add local PostgreSQL development setup`
 - `d04dfd3` `feat: establish initial application foundation`
 
-### 17. Verification and test execution results
+### 20. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test --workspace=@shadowapi/api` (full API test suite):
-  - **API:** 23 test files, 996 passed in full API verification run (0 failures):
+  - **API:** 26 test files, 1,085 passed in full API verification run (0 failures):
+    - `src/cors/cors.integration.test.ts` (35 tests)
+    - `src/cors/cors.schema.test.ts` (12 tests)
+    - `src/cors/cors.utils.test.ts` (21 tests)
     - `src/endpoints/endpoints.integration.test.ts` (77 tests: 22 creation + 9 listing + 10 retrieval + 23 update + 13 deletion)
     - `src/routes/routes.integration.test.ts` (118 tests: 41 creation + 15 listing + 16 retrieval + 28 update + 18 deletion)
     - `src/scenarios/scenarios.integration.test.ts` (207 tests: 24 listing + 68 creation + 25 retrieval + 33 update + 25 deletion + 32 schema unit tests)
@@ -866,7 +903,7 @@ Executed and observed during the latest inspection:
     - `src/history/history.retention.test.ts` (10 unit tests)
     - `src/history/history.retention.integration.test.ts` (8 integration tests)
     - `src/routes/routes.utils.test.ts` (45 tests)
-    - `src/projects/projects.integration.test.ts` (39 tests)
+    - `src/projects/projects.integration.test.ts` (49 tests: 39 CRUD + 10 usage retrieval)
     - `src/validation/mock-endpoint-config.test.ts` (192 tests)
     - `src/db/config.test.ts` (31 tests)
     - `src/auth/config.test.ts` (20 tests)
@@ -876,7 +913,7 @@ Executed and observed during the latest inspection:
     - `src/shutdown.test.ts` (7 tests)
     - `src/app.test.ts` (3 tests)
     - `src/db/client.test.ts` (1 test)
-  - **Sequential execution & database concurrency fix:** Configured with `fileParallelism: false` in `apps/api/vitest.config.ts` (replacing `maxWorkers: 4`). API test files execute sequentially against the shared local PostgreSQL test database (`shadowapi_test`), preventing the identified cross-file cleanup race caused by parallel execution. Executed under Node 22 LTS, passing all 996 tests across 23 test files with 0 worker errors and 0 failures.
+  - **Sequential execution & database concurrency fix:** Configured with `fileParallelism: false` in `apps/api/vitest.config.ts`. API test files execute sequentially against the shared local PostgreSQL test database (`shadowapi_test`), preventing the identified cross-file cleanup race caused by parallel execution. Executed under Node 22 LTS, passing all 1,085 tests across 26 test files with 0 worker errors and 0 failures.
 - **Command:** `npm test --workspace=@shadowapi/web` (full Web test suite):
   - **Web:** 10 test files, 161 passed in full Web verification run (0 failures):
     - `src/lib/management-proxy.test.ts` (43 tests)
@@ -890,7 +927,7 @@ Executed and observed during the latest inspection:
     - `src/app/api/auth/[...path]/route.test.ts` (4 tests)
     - `src/lib/auth-client.test.ts` (3 tests)
 - **Monorepo test baseline:**
-  - The monorepo passed 1,157 tests total across 33 test files (996 API tests across 23 test files + 161 Web tests across 10 test files) with 0 failures.
+  - The monorepo passed 1,246 tests total across 36 test files (1,085 API tests across 26 test files + 161 Web tests across 10 test files) with 0 failures.
 - **Command:** `npm run typecheck` (complete TypeScript typecheck across workspaces):
   - `@shadowapi/api`: passed (`tsc -p tsconfig.json` with 0 errors).
   - `@shadowapi/web`: passed (`tsc -p tsconfig.json` with 0 errors).
@@ -909,9 +946,13 @@ Executed and observed during the latest inspection:
 - **Independent Built-in Request Tester Stage 1 Code Review:**
   - APPROVE: Safe upstream URL construction preventing traversal and double percent-encoding (`%25`), streaming pre-parse envelope cap (8 MiB), decoded body cap (1 MiB), streamed response cap (2 MiB) with stream cancellation, header sanitization excluding cookies and hop-by-hop headers, client cancellation propagation with structured HTTP 499 response, untimed `ETIMEDOUT` classified as `network_error`, timed out requests classified as `timeout`, and 51 automated tests verified.
 - **Backend Completion Audit — Task 1 (API Test Runner Concurrency Fix):**
-  - VERIFIED: Configured `apps/api/vitest.config.ts` with `fileParallelism: false`. API test files execute sequentially against the shared local PostgreSQL test database (`shadowapi_test`), preventing the identified cross-file cleanup race caused by parallel execution. Verified 996 API tests pass, 110 Web tests pass, 1,106 monorepo tests pass, and `npm run typecheck` passes across workspaces with 0 errors.
+  - VERIFIED: Configured `apps/api/vitest.config.ts` with `fileParallelism: false`. API test files execute sequentially against the shared local PostgreSQL test database (`shadowapi_test`), preventing cross-file cleanup race. Committed in `b644d93`.
 - **Backend Completion Audit — Task 2 (Next.js Management API Proxy):**
-  - VERIFIED: Implemented same-origin Next.js management API proxy in `apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts`. Validates origin, safe path traversal defense, 8 MiB streaming request body limit, direct response streaming, individual `Set-Cookie` preservation, browser-disconnect cancellation, 30s timeout, and error mapping (400, 405, 413, 500, 502, 504). Verified 43 proxy unit tests and 8 route tests pass, Web suite passes 161 tests across 10 files, monorepo passes 1,157 tests across 33 files, and `npm run typecheck` passes with 0 errors.
+  - VERIFIED: Implemented same-origin Next.js management API proxy in `apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts`. Verified 43 proxy unit tests and 8 route tests pass. Committed in `37d297f`.
+- **Backend Completion Audit — Task 3 (Project Usage & Quota Retrieval):**
+  - VERIFIED & COMMITTED: Implemented `GET /api/projects/:projectId/usage` in `apps/api/src/projects/projects.router.ts` and `apps/api/src/quota/quota.service.ts`. Strictly read-only UTC calendar-month period retrieval preserving stored limits. Verified with 49 project integration tests. Committed in `9fe0897`.
+- **Backend Completion Audit — Task 4A (Per-Endpoint CORS Management API):**
+  - VERIFIED & APPROVED: Implemented `POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors` in `apps/api/src/cors/`. Strict origin canonicalization, wildcard/credential checks, atomic `FOR KEY SHARE` locking, 409 conflict mapping, and multi-tenant isolation. Verified with 68 dedicated tests (21 utils unit + 12 schema unit + 35 PostgreSQL integration). Uncommitted in local working tree.
 
 ## Implementation status classification
 
@@ -919,7 +960,9 @@ Executed and observed during the latest inspection:
    - Express Better Auth mounting (`/api/auth/*splat`).
    - Session validation middleware (`requireAuth`).
    - Backend project CRUD router (`apps/api/src/projects/projects.router.ts`) and validation schemas (`apps/api/src/projects/projects.schema.ts`).
+   - Authenticated project monthly usage and quota retrieval endpoint (`GET /api/projects/:projectId/usage`).
    - Backend endpoint router (`apps/api/src/endpoints/endpoints.router.ts`) implementing creation (`POST`), listing (`GET`), individual retrieval (`GET /:endpointId`), updating (`PATCH /:endpointId`), and deletion (`DELETE /:endpointId`), with parameter and body validation schemas (`apps/api/src/endpoints/endpoints.schema.ts`).
+   - Backend per-endpoint CORS management router (`apps/api/src/cors/cors.router.ts`), schema (`apps/api/src/cors/cors.schema.ts`), and strict origin canonicalization utilities (`apps/api/src/cors/cors.utils.ts`), mounted at `/api/projects/:projectId/endpoints/:endpointId/cors`.
    - Route path normalization utility (`apps/api/src/routes/routes.utils.ts`).
    - Backend route router (`apps/api/src/routes/routes.router.ts`) implementing route creation (`POST`), route listing (`GET`), route retrieval (`GET /:routeId`), route updating (`PATCH /:routeId`), and route deletion (`DELETE /:routeId`), with parameter and body validation schemas (`apps/api/src/routes/routes.schema.ts`), mounted at `/api/projects/:projectId/endpoints/:endpointId/routes` in `apps/api/src/app.ts`.
    - Backend scenario router (`apps/api/src/scenarios/scenarios.router.ts`) implementing scenario listing (`GET`), scenario creation (`POST`), scenario retrieval (`GET /:scenarioId`), scenario updating (`PATCH /:scenarioId`), and scenario deletion (`DELETE /:scenarioId`) with parameter and body validation schemas (`apps/api/src/scenarios/scenarios.schema.ts`), mounted at `/api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios` in `apps/api/src/app.ts`.
@@ -941,8 +984,9 @@ Executed and observed during the latest inspection:
    - Management API proxy forwarding handler (`apps/web/src/lib/management-proxy.ts`).
 2. **Covered by automated tests:**
    - Backend database and auth integration tests (including real PostgreSQL session flows).
-   - Backend project management integration tests (39 tests in `apps/api/src/projects/projects.integration.test.ts` verifying all 5 endpoints, ownership isolation, and foreign-key cascades across all 8 dependent tables).
+   - Backend project management integration tests (49 tests in `apps/api/src/projects/projects.integration.test.ts` verifying all 5 CRUD endpoints, ownership isolation, foreign-key cascades across all 8 dependent tables, and usage retrieval).
    - Backend endpoint management integration tests (77 tests in `apps/api/src/endpoints/endpoints.integration.test.ts` verifying endpoint creation, listing, individual retrieval, updating, deletion, validation, ownership isolation, unique collision retries, deterministic ordering, cascading deletes, and PostgreSQL row-locking concurrency).
+   - Backend per-endpoint CORS management tests (68 tests in `apps/api/src/cors/`: 21 unit tests in `cors.utils.test.ts`, 12 unit tests in `cors.schema.test.ts`, and 35 PostgreSQL integration tests in `cors.integration.test.ts`).
    - Route path normalization unit tests (45 tests in `apps/api/src/routes/routes.utils.test.ts`).
    - Route management integration tests (118 tests in `apps/api/src/routes/routes.integration.test.ts` verifying route creation [41 tests], route listing [15 tests], route retrieval [16 tests], route updating [28 tests], and route deletion [18 tests]).
    - Backend scenario management tests (207 tests in `apps/api/src/scenarios/scenarios.integration.test.ts`: 175 PostgreSQL integration tests verifying scenario listing [24 tests], scenario creation [68 tests], scenario retrieval [25 tests], scenario updating [33 tests], and scenario deletion [25 tests], plus 32 schema unit tests).
@@ -959,34 +1003,27 @@ Executed and observed during the latest inspection:
    - Management API proxy unit tests (43 tests in `apps/web/src/lib/management-proxy.test.ts`).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
-   - `npm test --workspace=@shadowapi/api`: 23 test files, 996 passing API tests in full API verification run.
+   - `npm test --workspace=@shadowapi/api`: 26 test files, 1,085 passing API tests in full API verification run.
    - `npm test --workspace=@shadowapi/web`: 10 test files, 161 passing Web tests in full Web verification run.
-   - Full monorepo total: 1,157 passing tests across 33 test files (0 failures).
+   - Full monorepo total: 1,246 passing tests across 36 test files (0 failures).
    - `npm run typecheck`: passed across all workspaces (`apps/api` and `apps/web` with 0 errors).
    - `apps/api build`: passed (`tsc -p tsconfig.build.json` with 0 errors).
    - `apps/web build`: passed (`next build` with 0 errors).
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Repository HEAD is commit `b644d93` (`feat(web): add secure mock request execution route`). Prior committed operations include `18ef63e` (`feat(api): add seven-day request history retention`), `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), and project CRUD operations.
-   - The working tree contains uncommitted changes for Backend Completion Audit Tasks 1 and 2:
-     - Task 1: API test runner database concurrency fix in `apps/api/vitest.config.ts`.
-     - Task 2: Next.js management API proxy implementation in:
-       - `apps/web/src/lib/management-proxy.ts` (Management proxy handler)
-       - `apps/web/src/lib/management-proxy.test.ts` (43 proxy unit tests)
-       - `apps/web/src/app/api/projects/[[...path]]/route.ts` (Next.js management API proxy route)
-       - `apps/web/src/app/api/projects/[[...path]]/route.test.ts` (8 route handler tests)
-     - Documentation updates in `PROJECT_STATUS.md`.
-   - These changes are currently uncommitted in the local working tree; no commit or push has occurred for Tasks 1 and 2.
+   - Repository HEAD is commit `9fe0897` (`feat(api): add project usage retrieval`). Prior committed operations include `37d297f` (`feat(web): add management API proxy`), `b644d93` (`feat(web): add secure mock request execution route`), `18ef63e` (`feat(api): add seven-day request history retention`), `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), and project CRUD operations.
+   - Backend Completion Audit Tasks 1, 2, and 3 are committed.
+   - Task 4A (Per-Endpoint CORS Management API) is implemented, tested (68 dedicated tests), code-reviewed, and approved. It is currently uncommitted in the local working tree; no commit or push has occurred for Task 4A.
 5. **Pushed:**
-   - Local `main` is ahead of `origin/main` by 1 commit (`b644d93`). All previous features are pushed to `origin/main`.
-   - The Backend Completion Audit Tasks 1 and 2 implementations and documentation updates are uncommitted and unpushed; no commit or push has occurred.
+   - Local `main` is ahead of `origin/main` by 3 commits (`b644d93`, `37d297f`, `9fe0897`).
+   - Task 4A implementation changes and documentation updates are uncommitted and unpushed.
 6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, the built-in request tester runner, and the management API proxy, like all previous features, are not deployed).
+   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, CORS management API, the built-in request tester runner, and the management API proxy, like all previous features, are not deployed).
 
 ## Not yet done (and not claimed)
 
-- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, Stage 1 of the built-in request tester (secure server route and execution runner), and the same-origin Next.js management API proxy (`/api/projects/*`) are implemented.
-- Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), dedicated CORS preflight middleware, and path parameter extraction remain pending.
+- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, Stage 1 of the built-in request tester (secure server route and execution runner), the same-origin Next.js management API proxy (`/api/projects/*`), authenticated project usage retrieval (`/api/projects/:projectId/usage`), and per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`) are implemented.
+- Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), dedicated CORS runtime preflight middleware (Task 4B), and path parameter extraction remain pending.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No CI workflow or lint/formatting tooling configured.
@@ -1007,8 +1044,8 @@ Architecture / technical:
 
 ## Accepted architecture not yet implemented
 
-- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), public mock serving with conditional scenario evaluation, artificial response delay, and failure simulation (`apps/api/src/mock/`), atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording (`apps/api/src/history/`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), seven-day request history retention cleanup service & scheduler (`apps/api/src/history/history.retention.ts`), Stage 1 of the built-in request tester (`apps/web/src/app/api/test-mock/route.ts` and `apps/web/src/lib/test-runner.ts`), and the same-origin Next.js management API proxy (`apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts`) are implemented. Remaining: frontend history dashboard views, built-in Request Tester UI (Stage 2), and public mock CORS preflight middleware (ADR-007, ADR-016, ADR-020, ADR-021, ADR-022).
-- Public mock CORS policy and API key authentication runtime middleware (ADR-021).
+- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), public mock serving with conditional scenario evaluation, artificial response delay, and failure simulation (`apps/api/src/mock/`), atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording (`apps/api/src/history/`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), seven-day request history retention cleanup service & scheduler (`apps/api/src/history/history.retention.ts`), Stage 1 of the built-in request tester (`apps/web/src/app/api/test-mock/route.ts` and `apps/web/src/lib/test-runner.ts`), the same-origin Next.js management API proxy (`apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts`), authenticated project usage retrieval (`GET /api/projects/:projectId/usage`), and per-endpoint CORS management API (`/api/projects/:projectId/endpoints/:endpointId/cors`) are implemented. Remaining: frontend history dashboard views, built-in Request Tester UI (Stage 2), and public mock CORS runtime middleware and preflight handling (Task 4B) (ADR-007, ADR-016, ADR-020, ADR-021, ADR-022).
+- Public mock CORS runtime preflight middleware and API key authentication runtime middleware (ADR-021).
 - 1 MiB stream-enforced request body cap on `/mock` is implemented; response body cap (1 MiB) is implemented in scenario management; 30,000 ms delay limits are implemented and verified in mock dispatch; monthly quota enforcement returning 429 is implemented and verified; history retrieval pagination limit (50 default / 100 maximum) is implemented and verified; seven-day history retention cleanup (bounded 500-item batches, transaction-level advisory locks) is implemented and verified; 8 MiB incoming envelope cap and 2 MiB upstream response streaming cap on `/api/test-mock` are implemented and verified; 8 MiB request limit and direct response streaming on `/api/projects/*` are implemented and verified (ADR-004, ADR-007, ADR-013, ADR-016, ADR-020, ADR-022).
 - Account deletion cascading through application data (ADR-014, ADR-016).
 - Read-only Better Auth `check schema` script/CI step (ADR-016).
@@ -1034,10 +1071,11 @@ Architecture / technical:
 ## Next small tasks
 
 1. **Backend Completion Strategy:** Complete and verify all remaining backend functionality before starting full frontend development.
-   - **Task 1: API Test Runner Database Concurrency Fix:** Complete (`fileParallelism: false` configured in `apps/api/vitest.config.ts`; 996 API tests and 110 Web tests passing).
-   - **Task 2: Next.js Management API Proxy (`/api/projects/*`):** Complete (same-origin management proxy in `apps/web` forwarding session cookies, streaming responses, enforcing 8 MiB request limits, handling timeouts and cancellation; 43 proxy unit tests and 8 route tests passing).
-   - **Task 3: Project Monthly Usage & Quota Retrieval Endpoint (Next Backend Task):** Implement `GET /api/projects/:projectId/usage` with ownership checks.
-   - **Task 4: Per-Endpoint CORS Management & Mock Preflight Middleware (ADR-021):** Implement allowed origin management and preflight `OPTIONS` interception.
+   - **Task 1: API Test Runner Database Concurrency Fix:** Complete (`fileParallelism: false` configured in `apps/api/vitest.config.ts`; committed in `b644d93`).
+   - **Task 2: Next.js Management API Proxy (`/api/projects/*`):** Complete (same-origin management proxy in `apps/web` forwarding session cookies, streaming responses, enforcing 8 MiB request limits, handling timeouts and cancellation; committed in `37d297f`).
+   - **Task 3: Project Monthly Usage & Quota Retrieval Endpoint:** Complete (`GET /api/projects/:projectId/usage` strictly read-only, UTC calendar months; committed in `9fe0897`).
+   - **Task 4A: Per-Endpoint CORS Management API (ADR-021):** Complete (implemented `POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`, strict origin canonicalization, 68 tests passing, reviewed and approved; uncommitted in local working tree).
+   - **Task 4B: Per-Endpoint CORS Runtime Middleware & Mock Preflight Handling (Next Backend Task):** Implement mock serving CORS middleware, preflight `OPTIONS` interception, and origin matching.
    - **Task 5: API Key Management & Mock Key Authentication (ADR-021):** Implement hashed API key management and mock caller authentication.
    - **Task 6: Account Deletion Cascade Endpoint (ADR-014, ADR-016):** Implement user account deletion triggering database cascade.
    - **Task 7: CI Configuration:** Establish GitHub Actions pipeline for linting, typechecking, and tests.

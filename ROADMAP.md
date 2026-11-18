@@ -286,6 +286,7 @@ Tasks:
 - Implement bounded, best-effort asynchronous history recording (complete: implemented in `apps/api/src/history/` and integrated into `/mock` with dual finish/close listener and error logging).
 - Implement authenticated request-history retrieval endpoint (complete: implemented in `apps/api/src/history/` and mounted at `GET /api/projects/:projectId/endpoints/:endpointId/history`, verified with 37 integration tests).
 - Implement seven-day retention cleanup (complete: implemented in `apps/api/src/history/history.retention.ts` with bounded batch deletion, transaction-level advisory locking, and background scheduler; verified with 18 tests).
+- Implement authenticated project monthly usage and quota retrieval endpoint (complete: implemented in `apps/api/src/quota/quota.service.ts` and `apps/api/src/projects/projects.router.ts` at `GET /api/projects/:projectId/usage`, verified with 49 integration tests; committed in `9fe0897`).
 - Implement the built-in request tester (Stage 1 complete: secure Next.js server-side request execution route and runner in `apps/web/src/app/api/test-mock` and `apps/web/src/lib/test-runner.ts` implemented and verified with 51 tests; Stage 2 Request Tester UI pending).
 - Add frontend history dashboard views.
 - Test history failures, failure simulations, and quota correctness (complete: verified across unit, integration, and router suites; 66 tests in `src/history/`, 21 in `src/quota/`, and 101 in `src/mock/`).
@@ -314,8 +315,9 @@ Tasks:
 
 - Implement API key authentication for mock endpoints (cryptographic generation, hash-only storage,
   optional UTC expiration, immediate revocation).
-- Implement per-endpoint CORS configuration (exact origin matching, credentials toggle, preflight
-  middleware handling).
+- Implement per-endpoint CORS configuration:
+  - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: implemented and verified with 68 unit and integration tests; uncommitted).
+  - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (outstanding; next backend task).
 - Review security limits (stream-enforced body caps, rate limits, headers).
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.

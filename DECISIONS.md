@@ -959,6 +959,13 @@ deployment (Phase 6).
     Expired keys are rejected automatically. Keys can be immediately revoked by owners.
   - **Boundary:** Public mock execution and authenticated dashboard management are separate security
     boundaries. API keys are separate from Better Auth session cookies.
+- **Update (2026-11-18):** Per-Endpoint CORS Management API (Task 4A) is implemented in `apps/api/src/cors/` (`cors.router.ts`, `cors.schema.ts`, `cors.utils.ts`, `cors.types.ts`) and mounted at `/api/projects/:projectId/endpoints/:endpointId/cors` in `apps/api/src/app.ts`. Verified with 68 dedicated tests (21 unit tests in `cors.utils.test.ts`, 12 unit tests in `cors.schema.test.ts`, and 35 PostgreSQL integration tests in `cors.integration.test.ts`).
+  - **Endpoints:**
+    - `POST /api/projects/:projectId/endpoints/:endpointId/cors`: Requires Better Auth session authentication, verifies project ownership and endpoint linkage within an atomic transaction acquiring `FOR KEY SHARE` row locks on parent records, validates and canonicalizes origins, enforces that wildcard `*` cannot enable credentials (`allowCredentials: true` rejected with HTTP 400), catches unique constraint violations (`endpoint_cors_endpoint_origin_unique`) returning HTTP 409 Conflict, and returns HTTP 201 with `{ cors: { id, endpointId, origin, allowCredentials, createdAt } }`.
+    - `GET /api/projects/:projectId/endpoints/:endpointId/cors`: Requires authentication, validates ownership, orders rules deterministically by `createdAt ASC, id ASC`, and returns HTTP 200 with `{ cors: [...] }` projecting all 5 fields.
+    - `DELETE /api/projects/:projectId/endpoints/:endpointId/cors/:corsId`: Requires authentication, validates UUIDs, and executes an atomic single-statement DELETE scoped by owner ID and parent endpoint subquery, returning HTTP 204 No Content on success and generic HTTP 404 for missing or mismatched resources.
+  - **Origin Canonicalization & Validation (`cors.utils.ts`):** Enforces strict WHATWG URL parsing. Rejects control characters (`[\x00-\x1F\x7F]`) prior to trimming. Normalizes scheme and host casing to lowercase, strips default ports (`:80` for HTTP, `:443` for HTTPS), preserves non-default ports, supports IPv4 and IPv6 bracketed origins, preserves literal `*` wildcard, and strictly rejects backslashes, userinfo (including empty userinfo `@`), query strings, fragments, trailing slashes, paths, port 0, and non-HTTP(S) schemes.
+  - **Mock Serving Runtime Middleware (Task 4B):** Public mock runtime CORS enforcement and preflight `OPTIONS` handling remain outstanding as the next backend task.
 
 ---
 
