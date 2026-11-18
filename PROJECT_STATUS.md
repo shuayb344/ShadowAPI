@@ -761,7 +761,40 @@
   - `apps/web/src/app/api/test-mock/route.test.ts` (10 tests): exports validation (`nodejs`, `force-dynamic`, `maxDuration = 60`, `POST` only), empty body (400), envelope limit (413), malformed JSON (400), non-object JSON (400), validation errors (400), decoded body limit (413), unconfigured `API_BASE_URL` (500), successful execution (200), and client cancellation with structured result (499).
   - `apps/web/src/lib/test-runner.test.ts` (41 tests): `API_BASE_URL` resolution and origin validation (5 tests), public ID validation (2 tests), path safety and traversal (9 tests), method and body compatibility (4 tests), headers filtering and size limits (4 tests), query parameters validation and serialization (3 tests), connection reset detection (2 tests), and upstream execution (12 tests covering duration, 429 as http_error, 504 as http_error, bodyless status codes, oversized response streaming cap with cancellation, pre-header reset, mid-stream reset with header preservation, runner timeout, client cancellation propagation, generic network errors, untimed `ETIMEDOUT` as network error, and timed `ETIMEDOUT` as timeout).
 
-### 16. Relevant commit history
+### 16. Next.js Management API Proxy (Backend Completion Audit — Task 2)
+- **Architecture:** Browser client interacts with Next.js same-origin management API proxy route (`/api/projects/[[...path]]`), which securely forwards authenticated requests to the Express API (`/api/projects/*`), keeping Better Auth session cookies first-party and preventing cross-origin/third-party cookie restrictions (ADR-004). Implemented in `apps/web/src/app/api/projects/[[...path]]/route.ts` and isolated core handler in `apps/web/src/lib/management-proxy.ts`.
+- **Server-only origin validation:** Resolves upstream destination exclusively from server environment variable `API_BASE_URL` (`resolveApiBaseUrl`). Rejects missing URL, unsupported protocols (must be `http:` or `https:`), embedded user credentials, subpaths, query strings, and fragments with HTTP 500 without leaking config or URL fragments.
+- **Strict path traversal & safety:**
+  - Validates path segments against safe character regex (`/^[A-Za-z0-9._~!$&'()*+,;=:@-]+$/`).
+  - Explicitly rejects `.` and `..` traversal segments, embedded slashes, backslashes, percent-encoded separators (`%2F`, `%2e`), and control characters with HTTP 400 (`invalid management path`).
+  - Preserves incoming query parameters directly on the forwarded upstream request.
+- **HTTP method routing & body rules:**
+  - Forwards `GET`, `POST`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. Rejects unsupported methods with HTTP 405 Method Not Allowed and `Allow: GET, POST, PATCH, DELETE, HEAD, OPTIONS`.
+  - Disallows request bodies on `GET` and `HEAD` requests (returns HTTP 400 if `content-length` or body stream is provided).
+- **8 MiB request body limit:**
+  - Validates declared `Content-Length` upfront, rejecting malformed values with HTTP 400 and declared sizes exceeding 8 MiB (`MANAGEMENT_PROXY_MAX_REQUEST_BODY_BYTES = 8_388_608`) with HTTP 413.
+  - Enforces byte budget on chunked streams chunk-by-chunk, cancelling the incoming reader upon budget overflow and returning HTTP 413.
+- **Direct response streaming & bodyless statuses:**
+  - Streams upstream response bodies directly to the browser (`new Response(upstream.body, ...)`) without buffering the full response in memory.
+  - Bodyless responses (HTTP 204, 205, 304, and method `HEAD`) cancel the upstream body stream and return `body: null`.
+- **Header & cookie handling:**
+  - Request header allowlist: `accept`, `accept-language`, `content-type`, `cookie`, `origin`, `referer`, `user-agent` (strips `host`, `x-forwarded-*`, and arbitrary client headers).
+  - Response header allowlist: `allow`, `cache-control`, `content-language`, `content-type`, `expires`, `location`, `pragma`, `vary` (defaults `cache-control` to `no-store` if missing, preserves upstream cache headers).
+  - Preserves multiple `Set-Cookie` headers individually via `upstream.headers.getSetCookie()`.
+- **Timeouts, cancellation & error mapping:**
+  - Combines browser `request.signal` with a 30-second upstream timeout signal (`MANAGEMENT_PROXY_UPSTREAM_TIMEOUT_MS = 30_000`) via `AbortSignal.any`.
+  - Browser disconnect propagates upstream abort to cancel in-flight work and exits cleanly with HTTP 499 without error logging.
+  - Upstream timeout before response headers returns HTTP 504 Gateway Timeout. Upstream connection failure before headers returns HTTP 502 Bad Gateway. Upstream timeout during response streaming terminates the readable stream.
+- **Next.js Route Configuration:**
+  - `export const runtime = "nodejs"`
+  - `export const dynamic = "force-dynamic"`
+  - Exports `GET`, `POST`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`.
+- **Test coverage (51 tests in `apps/web`):**
+  - `apps/web/src/app/api/projects/[[...path]]/route.test.ts` (8 tests): exports validation (`nodejs`, `force-dynamic`, all 6 methods), root `/api/projects` GET, POST creation, PATCH updating, DELETE, HEAD bodyless response, and OPTIONS.
+  - `apps/web/src/lib/management-proxy.test.ts` (43 tests): root and nested subpaths with query preservation, POST/PATCH/DELETE body forwarding, OPTIONS allow headers, HEAD bodyless handling, 405 method rejection, GET/HEAD body rejection, request header allowlist & cookie forwarding, hop-by-hop header stripping, response header allowlist, individual Set-Cookie preservation, path traversal defense (9 test cases), 8 MiB Content-Length and chunked body limits with reader cancellation, malformed Content-Length rejection, stream read error handling, direct response body streaming, bodyless status cancellation (204, 205, 304), 30s default timeout verification, 504 pre-header timeout, mid-stream body timeout abort, 502 network failure, client cancellation with 499, already-aborted client request handling, and invalid `API_BASE_URL` rejection (8 test cases).
+
+### 17. Relevant commit history
+- `b644d93` `feat(web): add secure mock request execution route`
 - `18ef63e` `feat(api): add seven-day request history retention`
 - `e8dafaa` `feat(api): add quota enforcement and request history`
 - `69edb13` `feat(api): add mock failure simulation`
@@ -843,19 +876,21 @@ Executed and observed during the latest inspection:
     - `src/shutdown.test.ts` (7 tests)
     - `src/app.test.ts` (3 tests)
     - `src/db/client.test.ts` (1 test)
-  - **Note on worker execution:** Executed under Node 22 LTS with `ulimit -n 4096` to avoid container child-process SIGSEGV and worker file-descriptor contention, passing all 996 tests across 23 test files with 0 worker errors.
+  - **Sequential execution & database concurrency fix:** Configured with `fileParallelism: false` in `apps/api/vitest.config.ts` (replacing `maxWorkers: 4`). API test files execute sequentially against the shared local PostgreSQL test database (`shadowapi_test`), preventing the identified cross-file cleanup race caused by parallel execution. Executed under Node 22 LTS, passing all 996 tests across 23 test files with 0 worker errors and 0 failures.
 - **Command:** `npm test --workspace=@shadowapi/web` (full Web test suite):
-  - **Web:** 8 test files, 110 passed in full Web verification run (0 failures):
+  - **Web:** 10 test files, 161 passed in full Web verification run (0 failures):
+    - `src/lib/management-proxy.test.ts` (43 tests)
     - `src/lib/test-runner.test.ts` (41 tests)
     - `src/lib/auth-proxy.test.ts` (26 tests)
     - `src/app/api/test-mock/route.test.ts` (10 tests)
     - `src/app/sign-up/page.test.tsx` (9 tests)
     - `src/app/sign-in/page.test.tsx` (9 tests)
     - `src/app/dashboard/page.test.tsx` (8 tests)
+    - `src/app/api/projects/[[...path]]/route.test.ts` (8 tests)
     - `src/app/api/auth/[...path]/route.test.ts` (4 tests)
     - `src/lib/auth-client.test.ts` (3 tests)
 - **Monorepo test baseline:**
-  - The monorepo passed 1,106 tests total across 31 test files (996 API tests across 23 test files + 110 Web tests across 8 test files) with 0 failures.
+  - The monorepo passed 1,157 tests total across 33 test files (996 API tests across 23 test files + 161 Web tests across 10 test files) with 0 failures.
 - **Command:** `npm run typecheck` (complete TypeScript typecheck across workspaces):
   - `@shadowapi/api`: passed (`tsc -p tsconfig.json` with 0 errors).
   - `@shadowapi/web`: passed (`tsc -p tsconfig.json` with 0 errors).
@@ -873,6 +908,10 @@ Executed and observed during the latest inspection:
   - APPROVE: Dual finish/close listeners registered immediately after quota admission, single-invocation boolean guard prevents duplicate insertion, metadata-only schema strictly excludes bodies/headers/cookies, fire-and-forget async insert catches and logs write errors without blocking response, monotonic duration measurement, and 19 unit and integration tests verified.
 - **Independent Built-in Request Tester Stage 1 Code Review:**
   - APPROVE: Safe upstream URL construction preventing traversal and double percent-encoding (`%25`), streaming pre-parse envelope cap (8 MiB), decoded body cap (1 MiB), streamed response cap (2 MiB) with stream cancellation, header sanitization excluding cookies and hop-by-hop headers, client cancellation propagation with structured HTTP 499 response, untimed `ETIMEDOUT` classified as `network_error`, timed out requests classified as `timeout`, and 51 automated tests verified.
+- **Backend Completion Audit — Task 1 (API Test Runner Concurrency Fix):**
+  - VERIFIED: Configured `apps/api/vitest.config.ts` with `fileParallelism: false`. API test files execute sequentially against the shared local PostgreSQL test database (`shadowapi_test`), preventing the identified cross-file cleanup race caused by parallel execution. Verified 996 API tests pass, 110 Web tests pass, 1,106 monorepo tests pass, and `npm run typecheck` passes across workspaces with 0 errors.
+- **Backend Completion Audit — Task 2 (Next.js Management API Proxy):**
+  - VERIFIED: Implemented same-origin Next.js management API proxy in `apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts`. Validates origin, safe path traversal defense, 8 MiB streaming request body limit, direct response streaming, individual `Set-Cookie` preservation, browser-disconnect cancellation, 30s timeout, and error mapping (400, 405, 413, 500, 502, 504). Verified 43 proxy unit tests and 8 route tests pass, Web suite passes 161 tests across 10 files, monorepo passes 1,157 tests across 33 files, and `npm run typecheck` passes with 0 errors.
 
 ## Implementation status classification
 
@@ -898,6 +937,8 @@ Executed and observed during the latest inspection:
    - Frontend pages (`/sign-up`, `/sign-in`, `/dashboard`).
    - Next.js built-in request tester execution route (`apps/web/src/app/api/test-mock/route.ts`).
    - Built-in request tester execution runner (`apps/web/src/lib/test-runner.ts`).
+   - Next.js same-origin management API proxy route (`apps/web/src/app/api/projects/[[...path]]/route.ts`).
+   - Management API proxy forwarding handler (`apps/web/src/lib/management-proxy.ts`).
 2. **Covered by automated tests:**
    - Backend database and auth integration tests (including real PostgreSQL session flows).
    - Backend project management integration tests (39 tests in `apps/api/src/projects/projects.integration.test.ts` verifying all 5 endpoints, ownership isolation, and foreign-key cascades across all 8 dependent tables).
@@ -914,42 +955,40 @@ Executed and observed during the latest inspection:
    - Frontend component tests (sign-up, sign-in, dashboard).
    - Next.js request tester execution route tests (10 tests in `apps/web/src/app/api/test-mock/route.test.ts`).
    - Request tester execution runner unit tests (41 tests in `apps/web/src/lib/test-runner.test.ts`).
+   - Next.js management API proxy route tests (8 tests in `apps/web/src/app/api/projects/[[...path]]/route.test.ts`).
+   - Management API proxy unit tests (43 tests in `apps/web/src/lib/management-proxy.test.ts`).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
    - `npm test --workspace=@shadowapi/api`: 23 test files, 996 passing API tests in full API verification run.
-   - `npm test --workspace=@shadowapi/web`: 8 test files, 110 passing Web tests in full Web verification run.
-   - Full monorepo total: 1,106 passing tests across 31 test files (0 failures).
+   - `npm test --workspace=@shadowapi/web`: 10 test files, 161 passing Web tests in full Web verification run.
+   - Full monorepo total: 1,157 passing tests across 33 test files (0 failures).
    - `npm run typecheck`: passed across all workspaces (`apps/api` and `apps/web` with 0 errors).
    - `apps/api build`: passed (`tsc -p tsconfig.build.json` with 0 errors).
    - `apps/web build`: passed (`next build` with 0 errors).
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Repository HEAD is commit `18ef63e` (`feat(api): add seven-day request history retention`). Prior committed operations include `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), `853f14e` (`feat(api): implement conditional mock serving`), `0c738e4` (`feat(api): add public mock serving`), `24fd844` (`docs: document scenario condition editing`), `8bd482e` (`test(api): verify condition-only scenario updates`), `071c2fb` (`docs: document scenario deletion`), `0c6cdec` (`feat(api): add scenario deletion`), `4405571` (`docs: document scenario updating`), `6ccc467` (`feat(api): add scenario updating`), `655d9b4` (`docs: document scenario retrieval`), `17bdd8e` (`feat(api): add scenario retrieval`), `1af231f` (`feat(api): add conditional scenario creation`), `e960839` (`docs: document scenario listing`), `885051e` (`feat(api): add scenario listing`), `faf81a5` (`feat(api): add route deletion`), `df8cc88` (`docs: reconcile route updating status`), `90f23c1` (`feat(api): add route updating`), `531b283` (`docs: reconcile route retrieval status`), `66d533c` (`feat(api): add route retrieval`), `cdee81d` (`docs: reconcile route listing status`), `3cc3c75` (`feat(api): add route listing`), `6867bc0` (`docs: reconcile route creation status`), `e107333` (`feat(api): add route creation`), `4247f6e` (`feat(api): add route path normalization`), `c423b5a` (`feat(api): add endpoint deletion`), `faadc5a` (`feat(api): add endpoint updating`), `09b65e1` (`feat(api): add endpoint retrieval`), `972a65d` (`feat(api): add endpoint listing`), `b0c29d5` (`feat(api): add endpoint creation`), and project CRUD operations.
-   - The working tree contains uncommitted changes for Phase 4 Built-in Request Tester Stage 1:
-     - Implementation in:
-       - `apps/web/src/app/api/test-mock/route.ts` (Next.js server-side test execution route)
-       - `apps/web/src/app/api/test-mock/route.test.ts` (10 route handler unit tests)
-       - `apps/web/src/lib/test-runner.ts` (Request execution engine and input validation)
-       - `apps/web/src/lib/test-runner.test.ts` (41 runner unit tests)
-     - Documentation updates in authoritative project documents:
-       - `ROADMAP.md`
-       - `PROJECT_STATUS.md`
-       - `DECISIONS.md`
-       - `README.md`
-   - These changes are currently uncommitted in the local working tree; no commit or push has occurred for Phase 4 Built-in Request Tester Stage 1.
+   - Repository HEAD is commit `b644d93` (`feat(web): add secure mock request execution route`). Prior committed operations include `18ef63e` (`feat(api): add seven-day request history retention`), `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), and project CRUD operations.
+   - The working tree contains uncommitted changes for Backend Completion Audit Tasks 1 and 2:
+     - Task 1: API test runner database concurrency fix in `apps/api/vitest.config.ts`.
+     - Task 2: Next.js management API proxy implementation in:
+       - `apps/web/src/lib/management-proxy.ts` (Management proxy handler)
+       - `apps/web/src/lib/management-proxy.test.ts` (43 proxy unit tests)
+       - `apps/web/src/app/api/projects/[[...path]]/route.ts` (Next.js management API proxy route)
+       - `apps/web/src/app/api/projects/[[...path]]/route.test.ts` (8 route handler tests)
+     - Documentation updates in `PROJECT_STATUS.md`.
+   - These changes are currently uncommitted in the local working tree; no commit or push has occurred for Tasks 1 and 2.
 5. **Pushed:**
-   - Local `main` is up to date with `origin/main` at commit `18ef63e` (`feat(api): add seven-day request history retention`). All previous features are pushed to `origin/main`.
-   - The Phase 4 Built-in Request Tester Stage 1 implementation and documentation updates are uncommitted and unpushed; no commit or push has occurred.
+   - Local `main` is ahead of `origin/main` by 1 commit (`b644d93`). All previous features are pushed to `origin/main`.
+   - The Backend Completion Audit Tasks 1 and 2 implementations and documentation updates are uncommitted and unpushed; no commit or push has occurred.
 6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, and the built-in request tester runner, like all previous features, are not deployed).
+   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, the built-in request tester runner, and the management API proxy, like all previous features, are not deployed).
 
 ## Not yet done (and not claimed)
 
-- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, and Stage 1 of the built-in request tester (secure server route and execution runner) are implemented.
+- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, Stage 1 of the built-in request tester (secure server route and execution runner), and the same-origin Next.js management API proxy (`/api/projects/*`) are implemented.
 - Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), dedicated CORS preflight middleware, and path parameter extraction remain pending.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
-- No management API proxy route in Next.js.
 - No CI workflow or lint/formatting tooling configured.
 - No deployment configured or verified — **nothing is deployed**.
 - No account deletion user flow.
@@ -968,16 +1007,14 @@ Architecture / technical:
 
 ## Accepted architecture not yet implemented
 
-- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), public mock serving with conditional scenario evaluation, artificial response delay, and failure simulation (`apps/api/src/mock/`), atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording (`apps/api/src/history/`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), seven-day request history retention cleanup service & scheduler (`apps/api/src/history/history.retention.ts`), and Stage 1 of the built-in request tester (`apps/web/src/app/api/test-mock/route.ts` and `apps/web/src/lib/test-runner.ts`) are implemented. Remaining: frontend history dashboard views, built-in Request Tester UI (Stage 2), and public mock CORS preflight middleware (ADR-007, ADR-016, ADR-020, ADR-021, ADR-022).
+- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), public mock serving with conditional scenario evaluation, artificial response delay, and failure simulation (`apps/api/src/mock/`), atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording (`apps/api/src/history/`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), seven-day request history retention cleanup service & scheduler (`apps/api/src/history/history.retention.ts`), Stage 1 of the built-in request tester (`apps/web/src/app/api/test-mock/route.ts` and `apps/web/src/lib/test-runner.ts`), and the same-origin Next.js management API proxy (`apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts`) are implemented. Remaining: frontend history dashboard views, built-in Request Tester UI (Stage 2), and public mock CORS preflight middleware (ADR-007, ADR-016, ADR-020, ADR-021, ADR-022).
 - Public mock CORS policy and API key authentication runtime middleware (ADR-021).
-- 1 MiB stream-enforced request body cap on `/mock` is implemented; response body cap (1 MiB) is implemented in scenario management; 30,000 ms delay limits are implemented and verified in mock dispatch; monthly quota enforcement returning 429 is implemented and verified; history retrieval pagination limit (50 default / 100 maximum) is implemented and verified; seven-day history retention cleanup (bounded 500-item batches, transaction-level advisory locks) is implemented and verified; 8 MiB incoming envelope cap and 2 MiB upstream response streaming cap on `/api/test-mock` are implemented and verified (ADR-007, ADR-013, ADR-016, ADR-020, ADR-022).
-- Management API proxying in Next.js (ADR-004).
+- 1 MiB stream-enforced request body cap on `/mock` is implemented; response body cap (1 MiB) is implemented in scenario management; 30,000 ms delay limits are implemented and verified in mock dispatch; monthly quota enforcement returning 429 is implemented and verified; history retrieval pagination limit (50 default / 100 maximum) is implemented and verified; seven-day history retention cleanup (bounded 500-item batches, transaction-level advisory locks) is implemented and verified; 8 MiB incoming envelope cap and 2 MiB upstream response streaming cap on `/api/test-mock` are implemented and verified; 8 MiB request limit and direct response streaming on `/api/projects/*` are implemented and verified (ADR-004, ADR-007, ADR-013, ADR-016, ADR-020, ADR-022).
 - Account deletion cascading through application data (ADR-014, ADR-016).
 - Read-only Better Auth `check schema` script/CI step (ADR-016).
 
 ## Still proposed
 
-- Management API requests through the same-origin proxy; only `/api/auth/*` forwarding is implemented (ADR-004).
 - Runtime driver, pooling strategy, and migration connection strategy (ADR-003).
 - Client IP handling and rate limiting behind the same-origin proxy (ADR-016).
 - Database mechanisms implementing the approved hard-deletion semantics (ADR-014, ADR-015, and ADR-016).
@@ -996,10 +1033,16 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. Milestone **Phase 4 — Request history, failure simulation, and quotas**: Atomic monthly quota admission, quota enforcement in mock serving, asynchronous request history recording, authenticated request history retrieval, seven-day request-history retention cleanup, and Stage 1 of the built-in request tester are complete (Tasks 1–5 + Tester Stage 1). The next smallest logical task is either:
-   - Implement the **built-in request tester UI** (Stage 2) dashboard component to interactively construct, execute, and inspect mock requests, OR
+1. **Backend Completion Strategy:** Complete and verify all remaining backend functionality before starting full frontend development.
+   - **Task 1: API Test Runner Database Concurrency Fix:** Complete (`fileParallelism: false` configured in `apps/api/vitest.config.ts`; 996 API tests and 110 Web tests passing).
+   - **Task 2: Next.js Management API Proxy (`/api/projects/*`):** Complete (same-origin management proxy in `apps/web` forwarding session cookies, streaming responses, enforcing 8 MiB request limits, handling timeouts and cancellation; 43 proxy unit tests and 8 route tests passing).
+   - **Task 3: Project Monthly Usage & Quota Retrieval Endpoint (Next Backend Task):** Implement `GET /api/projects/:projectId/usage` with ownership checks.
+   - **Task 4: Per-Endpoint CORS Management & Mock Preflight Middleware (ADR-021):** Implement allowed origin management and preflight `OPTIONS` interception.
+   - **Task 5: API Key Management & Mock Key Authentication (ADR-021):** Implement hashed API key management and mock caller authentication.
+   - **Task 6: Account Deletion Cascade Endpoint (ADR-014, ADR-016):** Implement user account deletion triggering database cascade.
+   - **Task 7: CI Configuration:** Establish GitHub Actions pipeline for linting, typechecking, and tests.
+2. **Frontend Development:**
+   - Implement the **built-in request tester UI** (Stage 2) dashboard component.
    - Implement frontend **request history dashboard views**.
-2. Implement the frontend **management API proxy** or request history dashboard views.
-3. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
 
 Each task requires approval before implementation begins.
