@@ -21,6 +21,8 @@ import {
   usageRecords,
   user,
 } from "../db/schema.js";
+import { calculateMonthlyQuotaPeriod } from "../quota/quota.service.js";
+import { DEFAULT_QUOTA_LIMIT } from "../quota/quota.types.js";
 
 // Skip suite cleanly when TEST_DATABASE_URL is not configured
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -1350,6 +1352,293 @@ describeWithDatabase("Project Management Endpoints", () => {
       // Verify cascading deletion of child of scenario: scenario_conditions
       const postCondition = await connection.db.select().from(scenarioConditions).where(eq(scenarioConditions.id, condition.id));
       expect(postCondition.length).toBe(0);
+    });
+  });
+
+  describe("GET /api/projects/:projectId/usage", () => {
+    let userAId: string;
+    let userACookie = "";
+    const userAEmail = `project-usage-a-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+
+    let userBId: string;
+    let userBCookie = "";
+    const userBEmail = `project-usage-b-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+
+    let projectA: { id: string; name: string; ownerId: string };
+    let projectB: { id: string; name: string; ownerId: string };
+
+    beforeAll(async () => {
+      // Register User A
+      const signUpResA = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userAEmail,
+          password: "Password123!",
+          name: "User Usage Alpha",
+        });
+      expect(signUpResA.status).toBe(200);
+      userACookie = extractCookies(signUpResA);
+      userAId = signUpResA.body.user.id;
+
+      // Register User B
+      const signUpResB = await request(app)
+        .post("/api/auth/sign-up/email")
+        .send({
+          email: userBEmail,
+          password: "Password123!",
+          name: "User Usage Beta",
+        });
+      expect(signUpResB.status).toBe(200);
+      userBCookie = extractCookies(signUpResB);
+      userBId = signUpResB.body.user.id;
+
+      // Create Project for User A
+      const createResA = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userACookie)
+        .send({ name: "Alpha Usage Project" });
+      expect(createResA.status).toBe(201);
+      projectA = createResA.body;
+
+      // Create Project for User B
+      const createResB = await request(app)
+        .post("/api/projects")
+        .set("Cookie", userBCookie)
+        .send({ name: "Beta Usage Project" });
+      expect(createResB.status).toBe(201);
+      projectB = createResB.body;
+    });
+
+    afterAll(async () => {
+      if (connection) {
+        if (userAId) {
+          await connection.db.delete(user).where(eq(user.id, userAId));
+        }
+        if (userBId) {
+          await connection.db.delete(user).where(eq(user.id, userBId));
+        }
+      }
+    });
+
+    it("1. rejects unauthenticated requests with HTTP 401", async () => {
+      const res = await request(app).get(`/api/projects/${projectA.id}/usage`);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("2. rejects requests with invalid session cookie with HTTP 401", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA.id}/usage`)
+        .set("Cookie", "better-auth.session_token=invalid-token-12345");
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "Unauthorized",
+        message: "Authentication required",
+      });
+    });
+
+    it("3. rejects invalid UUID with HTTP 400", async () => {
+      const res = await request(app)
+        .get("/api/projects/not-a-valid-uuid/usage")
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        error: "Bad Request",
+      });
+    });
+
+    it("4. returns HTTP 404 for a non-existent project UUID", async () => {
+      const nonExistentId = "00000000-0000-4000-8000-000000000000";
+      const res = await request(app)
+        .get(`/api/projects/${nonExistentId}/usage`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("5. returns HTTP 404 when attempting to access another user's project", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectB.id}/usage`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Not Found",
+        message: "Project not found",
+      });
+    });
+
+    it("6. returns HTTP 200 with default quota and zero usage when no usage record exists", async () => {
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      const res = await request(app)
+        .get(`/api/projects/${projectA.id}/usage`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        projectId: projectA.id,
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        requestCount: 0,
+        quotaLimit: DEFAULT_QUOTA_LIMIT,
+        remainingRequests: DEFAULT_QUOTA_LIMIT,
+        percentUsed: 0,
+      });
+
+      // Verify read-only guarantee: no row created in usage_records
+      const records = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(eq(usageRecords.projectId, projectA.id));
+      expect(records).toHaveLength(0);
+    });
+
+    it("7. returns HTTP 200 with accurate usage metrics when usage record exists", async () => {
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      // Insert an active usage record for project A
+      const [record] = await connection.db
+        .insert(usageRecords)
+        .values({
+          projectId: projectA.id,
+          periodStart,
+          periodEnd,
+          requestCount: 150,
+          quotaLimit: 10_000,
+        })
+        .returning();
+
+      const res = await request(app)
+        .get(`/api/projects/${projectA.id}/usage`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        projectId: projectA.id,
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        requestCount: 150,
+        quotaLimit: 10_000,
+        remainingRequests: 9850,
+        percentUsed: 1.5,
+      });
+
+      // Verify read-only guarantee: requestCount did not change
+      const [recheck] = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(eq(usageRecords.id, record.id));
+      expect(recheck.requestCount).toBe(150);
+
+      // Clean up the record
+      await connection.db.delete(usageRecords).where(eq(usageRecords.id, record.id));
+    });
+
+    it("8. returns HTTP 200 with remainingRequests: 0 and percentUsed: 100 when quota is exhausted", async () => {
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      const [record] = await connection.db
+        .insert(usageRecords)
+        .values({
+          projectId: projectA.id,
+          periodStart,
+          periodEnd,
+          requestCount: 10_000,
+          quotaLimit: 10_000,
+        })
+        .returning();
+
+      const res = await request(app)
+        .get(`/api/projects/${projectA.id}/usage`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        projectId: projectA.id,
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        requestCount: 10_000,
+        quotaLimit: 10_000,
+        remainingRequests: 0,
+        percentUsed: 100,
+      });
+
+      await connection.db.delete(usageRecords).where(eq(usageRecords.id, record.id));
+    });
+
+    it("9. returns HTTP 200 with stored custom quotaLimit", async () => {
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      const [record] = await connection.db
+        .insert(usageRecords)
+        .values({
+          projectId: projectA.id,
+          periodStart,
+          periodEnd,
+          requestCount: 500,
+          quotaLimit: 25_000,
+        })
+        .returning();
+
+      const res = await request(app)
+        .get(`/api/projects/${projectA.id}/usage`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        projectId: projectA.id,
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        requestCount: 500,
+        quotaLimit: 25_000,
+        remainingRequests: 24_500,
+        percentUsed: 2,
+      });
+
+      await connection.db.delete(usageRecords).where(eq(usageRecords.id, record.id));
+    });
+
+    it("10. returns uncapped percentUsed when quota was reduced below current usage", async () => {
+      const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+      const [record] = await connection.db
+        .insert(usageRecords)
+        .values({
+          projectId: projectA.id,
+          periodStart,
+          periodEnd,
+          requestCount: 150,
+          quotaLimit: 100,
+        })
+        .returning();
+
+      const res = await request(app)
+        .get(`/api/projects/${projectA.id}/usage`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        projectId: projectA.id,
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        requestCount: 150,
+        quotaLimit: 100,
+        remainingRequests: 0,
+        percentUsed: 150,
+      });
+
+      await connection.db.delete(usageRecords).where(eq(usageRecords.id, record.id));
     });
   });
 });

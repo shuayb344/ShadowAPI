@@ -1,8 +1,11 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { Database } from "../db/client.js";
+import { usageRecords } from "../db/schema.js";
 import {
   DEFAULT_QUOTA_LIMIT,
+  type GetProjectUsageOptions,
+  type ProjectUsage,
   type QuotaAdmissionOptions,
   type QuotaAdmissionResult,
   type QuotaPeriod,
@@ -104,5 +107,84 @@ export async function admitProjectRequest(
     quotaLimit: row?.quotaLimit !== undefined ? Number(row.quotaLimit) : undefined,
     periodStart,
     periodEnd,
+  };
+}
+
+/**
+ * Calculates remaining requests and percentage of quota consumed for a given period.
+ *
+ * Rules:
+ * - `remainingRequests = Math.max(0, quotaLimit - requestCount)`
+ * - When `quotaLimit === 0`:
+ *   - `percentUsed = requestCount > 0 ? 100 : 0`
+ * - When `quotaLimit > 0`:
+ *   - `percentUsed = Number(((requestCount / quotaLimit) * 100).toFixed(2))`
+ * - `percentUsed` is NOT artificially capped at 100 when usage exceeds quota.
+ */
+export function calculateUsageMetrics(
+  requestCount: number,
+  quotaLimit: number,
+): { remainingRequests: number; percentUsed: number } {
+  const remainingRequests = Math.max(0, quotaLimit - requestCount);
+
+  let percentUsed: number;
+  if (quotaLimit === 0) {
+    percentUsed = requestCount > 0 ? 100 : 0;
+  } else {
+    percentUsed = Number(((requestCount / quotaLimit) * 100).toFixed(2));
+  }
+
+  return { remainingRequests, percentUsed };
+}
+
+/**
+ * Retrieves the current billing month's request usage and quota for a project without mutating state.
+ *
+ * Guarantees:
+ * - Strictly read-only: does not increment `request_count` or create a row in `usage_records`.
+ * - Defaults to `requestCount = 0` and `quotaLimit = DEFAULT_QUOTA_LIMIT` (10,000) when no record exists.
+ * - Uses the stored `quota_limit` when an existing usage record is found.
+ */
+export async function getProjectUsage(
+  db: Database,
+  options: GetProjectUsageOptions,
+): Promise<ProjectUsage> {
+  const now = options.now ?? new Date();
+  const defaultQuotaLimit =
+    options.defaultQuotaLimit !== undefined
+      ? options.defaultQuotaLimit
+      : DEFAULT_QUOTA_LIMIT;
+
+  const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod(now);
+
+  const [row] = await db
+    .select({
+      requestCount: usageRecords.requestCount,
+      quotaLimit: usageRecords.quotaLimit,
+    })
+    .from(usageRecords)
+    .where(
+      and(
+        eq(usageRecords.projectId, options.projectId),
+        eq(usageRecords.periodStart, periodStart),
+      ),
+    );
+
+  const requestCount = row ? row.requestCount : 0;
+  const quotaLimit = row ? row.quotaLimit : defaultQuotaLimit;
+
+  const { remainingRequests, percentUsed } = calculateUsageMetrics(
+    requestCount,
+    quotaLimit,
+  );
+
+  return {
+    projectId: options.projectId,
+    periodStart,
+    periodEnd,
+    requestCount,
+    quotaLimit,
+    remainingRequests,
+    percentUsed,
   };
 }

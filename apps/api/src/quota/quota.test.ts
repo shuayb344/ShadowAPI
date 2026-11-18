@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { calculateMonthlyQuotaPeriod } from "./quota.service.js";
+import type { Database } from "../db/client.js";
+import {
+  calculateMonthlyQuotaPeriod,
+  calculateUsageMetrics,
+  getProjectUsage,
+} from "./quota.service.js";
 import { DEFAULT_QUOTA_LIMIT } from "./quota.types.js";
 
 describe("Monthly Quota Calculation Unit Tests", () => {
@@ -85,6 +90,188 @@ describe("Monthly Quota Calculation Unit Tests", () => {
       expect(periodStart.getUTCMinutes()).toBe(0);
       expect(periodStart.getUTCSeconds()).toBe(0);
       expect(periodStart.getUTCMilliseconds()).toBe(0);
+    });
+  });
+
+  describe("calculateUsageMetrics", () => {
+    it("returns 0% and full remaining requests when requestCount is 0", () => {
+      const metrics = calculateUsageMetrics(0, 10_000);
+      expect(metrics).toEqual({
+        remainingRequests: 10_000,
+        percentUsed: 0,
+      });
+    });
+
+    it("returns accurate percentUsed and remainingRequests for normal usage", () => {
+      const metrics = calculateUsageMetrics(150, 10_000);
+      expect(metrics).toEqual({
+        remainingRequests: 9850,
+        percentUsed: 1.5,
+      });
+    });
+
+    it("returns 100% and 0 remaining when usage exactly matches quotaLimit", () => {
+      const metrics = calculateUsageMetrics(10_000, 10_000);
+      expect(metrics).toEqual({
+        remainingRequests: 0,
+        percentUsed: 100,
+      });
+    });
+
+    it("does not artificially cap percentUsed at 100 when usage exceeds quota", () => {
+      const metrics = calculateUsageMetrics(150, 100);
+      expect(metrics).toEqual({
+        remainingRequests: 0,
+        percentUsed: 150,
+      });
+
+      const metricsLarge = calculateUsageMetrics(10_500, 10_000);
+      expect(metricsLarge).toEqual({
+        remainingRequests: 0,
+        percentUsed: 105,
+      });
+    });
+
+    it("handles zero quotaLimit with zero requests", () => {
+      const metrics = calculateUsageMetrics(0, 0);
+      expect(metrics).toEqual({
+        remainingRequests: 0,
+        percentUsed: 0,
+      });
+    });
+
+    it("handles zero quotaLimit with positive requests", () => {
+      const metrics = calculateUsageMetrics(5, 0);
+      expect(metrics).toEqual({
+        remainingRequests: 0,
+        percentUsed: 100,
+      });
+    });
+
+    it("rounds percentUsed to two decimal places", () => {
+      expect(calculateUsageMetrics(1, 3)).toEqual({
+        remainingRequests: 2,
+        percentUsed: 33.33,
+      });
+
+      expect(calculateUsageMetrics(2, 3)).toEqual({
+        remainingRequests: 1,
+        percentUsed: 66.67,
+      });
+
+      expect(calculateUsageMetrics(1, 7)).toEqual({
+        remainingRequests: 6,
+        percentUsed: 14.29,
+      });
+    });
+  });
+
+  describe("getProjectUsage", () => {
+    it("returns default zero usage and DEFAULT_QUOTA_LIMIT when no row exists", async () => {
+      const mockDb = {
+        select: () => ({
+          from: () => ({
+            where: async () => [],
+          }),
+        }),
+      } as unknown as Database;
+
+      const projectId = "123e4567-e89b-12d3-a456-426614174000";
+      const now = new Date("2026-11-18T10:00:00.000Z");
+
+      const usage = await getProjectUsage(mockDb, { projectId, now });
+
+      expect(usage).toEqual({
+        projectId,
+        periodStart: new Date("2026-11-01T00:00:00.000Z"),
+        periodEnd: new Date("2026-12-01T00:00:00.000Z"),
+        requestCount: 0,
+        quotaLimit: DEFAULT_QUOTA_LIMIT,
+        remainingRequests: 10_000,
+        percentUsed: 0,
+      });
+    });
+
+    it("respects custom defaultQuotaLimit when no row exists", async () => {
+      const mockDb = {
+        select: () => ({
+          from: () => ({
+            where: async () => [],
+          }),
+        }),
+      } as unknown as Database;
+
+      const projectId = "123e4567-e89b-12d3-a456-426614174000";
+      const now = new Date("2026-11-18T10:00:00.000Z");
+
+      const usage = await getProjectUsage(mockDb, {
+        projectId,
+        now,
+        defaultQuotaLimit: 5000,
+      });
+
+      expect(usage).toEqual({
+        projectId,
+        periodStart: new Date("2026-11-01T00:00:00.000Z"),
+        periodEnd: new Date("2026-12-01T00:00:00.000Z"),
+        requestCount: 0,
+        quotaLimit: 5000,
+        remainingRequests: 5000,
+        percentUsed: 0,
+      });
+    });
+
+    it("returns stored requestCount and quotaLimit when a row exists", async () => {
+      const mockDb = {
+        select: () => ({
+          from: () => ({
+            where: async () => [
+              { requestCount: 150, quotaLimit: 10_000 },
+            ],
+          }),
+        }),
+      } as unknown as Database;
+
+      const projectId = "123e4567-e89b-12d3-a456-426614174000";
+      const now = new Date("2026-11-18T10:00:00.000Z");
+
+      const usage = await getProjectUsage(mockDb, { projectId, now });
+
+      expect(usage).toEqual({
+        projectId,
+        periodStart: new Date("2026-11-01T00:00:00.000Z"),
+        periodEnd: new Date("2026-12-01T00:00:00.000Z"),
+        requestCount: 150,
+        quotaLimit: 10_000,
+        remainingRequests: 9850,
+        percentUsed: 1.5,
+      });
+    });
+
+    it("preserves stored quotaLimit even if defaultQuotaLimit differs", async () => {
+      const mockDb = {
+        select: () => ({
+          from: () => ({
+            where: async () => [
+              { requestCount: 500, quotaLimit: 25_000 },
+            ],
+          }),
+        }),
+      } as unknown as Database;
+
+      const projectId = "123e4567-e89b-12d3-a456-426614174000";
+      const now = new Date("2026-11-18T10:00:00.000Z");
+
+      const usage = await getProjectUsage(mockDb, {
+        projectId,
+        now,
+        defaultQuotaLimit: 10_000,
+      });
+
+      expect(usage.quotaLimit).toBe(25_000);
+      expect(usage.requestCount).toBe(500);
+      expect(usage.remainingRequests).toBe(24_500);
+      expect(usage.percentUsed).toBe(2);
     });
   });
 });

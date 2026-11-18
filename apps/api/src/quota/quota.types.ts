@@ -71,6 +71,41 @@ export interface QuotaAdmissionResult {
 }
 
 /**
+ * Options for querying project monthly quota usage without admission or increment.
+ */
+export interface GetProjectUsageOptions {
+  /**
+   * Internal UUID of the project.
+   */
+  projectId: string;
+
+  /**
+   * Optional reference timestamp for determining the billing period.
+   * Defaults to `new Date()`.
+   */
+  now?: Date;
+
+  /**
+   * Default quota limit applied when no monthly usage record exists yet for the project.
+   * Defaults to `DEFAULT_QUOTA_LIMIT` (10,000).
+   */
+  defaultQuotaLimit?: number;
+}
+
+/**
+ * Calculated project monthly quota usage representation for retrieval APIs.
+ */
+export interface ProjectUsage {
+  projectId: string;
+  periodStart: Date;
+  periodEnd: Date;
+  requestCount: number;
+  quotaLimit: number;
+  remainingRequests: number;
+  percentUsed: number;
+}
+
+/**
  * System-wide default monthly request quota limit per project.
  */
 export const DEFAULT_QUOTA_LIMIT = 10_000;
