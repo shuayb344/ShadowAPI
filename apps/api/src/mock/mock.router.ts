@@ -1,8 +1,15 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { and, eq, inArray } from "drizzle-orm";
 
-import { endpoints, routes, scenarios, scenarioConditions } from "../db/app-schema.js";
+import { endpoints, endpointCors, routes, scenarios, scenarioConditions } from "../db/app-schema.js";
 import type { Database } from "../db/client.js";
+import {
+  appendVaryOrigin,
+  matchCorsOrigin,
+  mergeVaryHeaders,
+  parseAndValidateAccessControlRequestHeaders,
+} from "../cors/cors.utils.js";
+import type { CorsMatchResult } from "../cors/cors.types.js";
 import { recordMockRequestHistory } from "../history/history.service.js";
 import { admitProjectRequest } from "../quota/quota.service.js";
 import { normalizeRoutePath, RoutePathError } from "../routes/routes.utils.js";
@@ -253,6 +260,17 @@ export async function defaultMockDispatchHandler(
     typeof scenario.responseHeaders === "object"
   ) {
     for (const [key, value] of Object.entries(scenario.responseHeaders)) {
+      const lowerKey = key.toLowerCase();
+      // Scenario responseHeaders must never override authoritative system CORS headers
+      if (lowerKey.startsWith("access-control-")) {
+        continue;
+      }
+      // Merge scenario Vary tokens with any existing Vary header, preserving Origin
+      if (lowerKey === "vary") {
+        const currentVary = res.getHeader("vary") as string | undefined;
+        res.setHeader("Vary", mergeVaryHeaders(currentVary, String(value)));
+        continue;
+      }
       res.setHeader(key, value);
     }
   }
@@ -356,6 +374,79 @@ export function createMockRouter(options: MockRouterOptions): Router {
           message: "Endpoint not found",
         });
         return;
+      }
+
+      // 3.5. CORS Processing & Preflight Handling (ADR-021)
+      const originHeader = req.headers.origin;
+      let matchedCors: CorsMatchResult | null = null;
+
+      if (originHeader) {
+        const corsRules = await options.db
+          .select({
+            origin: endpointCors.origin,
+            allowCredentials: endpointCors.allowCredentials,
+          })
+          .from(endpointCors)
+          .where(eq(endpointCors.endpointId, endpoint.id));
+
+        matchedCors = matchCorsOrigin(corsRules, originHeader);
+
+        if (matchedCors) {
+          res.setHeader("Access-Control-Allow-Origin", matchedCors.origin);
+          if (matchedCors.allowCredentials && matchedCors.origin !== "*") {
+            res.setHeader("Access-Control-Allow-Credentials", "true");
+          }
+          res.setHeader(
+            "Vary",
+            appendVaryOrigin(res.getHeader("vary") as string | undefined),
+          );
+        }
+      }
+
+      // Check for CORS preflight request: OPTIONS + Origin + Access-Control-Request-Method
+      const requestMethodHeader = req.headers["access-control-request-method"];
+      const hasValidRequestMethod = Array.isArray(requestMethodHeader)
+        ? requestMethodHeader.some((m) => typeof m === "string" && m.trim().length > 0)
+        : typeof requestMethodHeader === "string" && requestMethodHeader.trim().length > 0;
+
+      const isPreflight =
+        req.method.toUpperCase() === "OPTIONS" &&
+        Boolean(originHeader) &&
+        hasValidRequestMethod;
+
+      if (isPreflight) {
+        if (matchedCors) {
+          // Preflight matched an allowed origin
+          const requestHeaders = req.headers["access-control-request-headers"];
+          const validatedHeaders =
+            parseAndValidateAccessControlRequestHeaders(requestHeaders);
+
+          if (validatedHeaders === null) {
+            // Malformed Access-Control-Request-Headers returns HTTP 400 Bad Request with CORS headers attached
+            res.status(400).json({
+              error: "Bad Request",
+              message: "Malformed Access-Control-Request-Headers",
+            });
+            return;
+          }
+
+          if (validatedHeaders.length > 0) {
+            res.setHeader(
+              "Access-Control-Allow-Headers",
+              validatedHeaders.join(", "),
+            );
+          }
+
+          res.setHeader(
+            "Access-Control-Allow-Methods",
+            ALLOWED_METHODS_ORDER.join(", "),
+          );
+          res.setHeader("Access-Control-Max-Age", "86400");
+          res.status(204).end();
+          return;
+        }
+
+        // Unmatched or malformed origin preflight: do not return CORS headers, fall through to normal mock routing
       }
 
       // 4. Query enabled routes for this endpoint and normalized path, joined with their default scenario

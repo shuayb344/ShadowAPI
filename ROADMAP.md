@@ -316,8 +316,9 @@ Tasks:
 - Implement API key authentication for mock endpoints (cryptographic generation, hash-only storage,
   optional UTC expiration, immediate revocation).
 - Implement per-endpoint CORS configuration:
-  - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: implemented and verified with 68 unit and integration tests; uncommitted).
-  - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (outstanding; next backend task).
+  - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: committed in `e614e2c`).
+  - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (complete: origin matching, preflight 204 short-circuit before quota/history, malformed header 400s, Vary merging, and scenario header protection verified with 23 integration and 43 unit tests; uncommitted in local working tree).
+  - Next backend task: Task 5 (API Key Management & Mock Key Authentication).
 - Review security limits (stream-enforced body caps, rate limits, headers).
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
@@ -328,8 +329,8 @@ Tasks:
 
 - [ ] API keys are securely hashed, validated, and revocable; expired/invalid keys are rejected
       without consuming quota (test observed).
-- [ ] CORS preflight requests are intercepted by middleware without consuming quota or creating
-      execution history (test observed).
+- [x] CORS preflight requests are intercepted by middleware without consuming quota or creating
+      execution history (test observed: verified in Suite 13 of `apps/api/src/mock/mock.integration.test.ts`).
 - [ ] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed).
 - [ ] Rate limiting behavior is implemented and tested.
 - [ ] Invalid routes (404) and unsupported methods (405) return consistent errors.

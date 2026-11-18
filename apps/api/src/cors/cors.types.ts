@@ -8,3 +8,11 @@ export interface CorsRule {
   allowCredentials: boolean;
   createdAt: Date;
 }
+
+/**
+ * Result of matching an incoming Origin header against an endpoint's configured CORS rules.
+ */
+export interface CorsMatchResult {
+  origin: string;
+  allowCredentials: boolean;
+}

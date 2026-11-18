@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { canonicalizeOrigin, tryCanonicalizeOrigin } from "./cors.utils.js";
+import {
+  appendVaryOrigin,
+  canonicalizeOrigin,
+  isValidHttpHeaderToken,
+  matchCorsOrigin,
+  mergeVaryHeaders,
+  parseAndValidateAccessControlRequestHeaders,
+  tryCanonicalizeOrigin,
+} from "./cors.utils.js";
 
 describe("CORS Origin Canonicalization & Validation Unit Tests", () => {
   describe("Valid Origins & Canonicalization", () => {
@@ -129,6 +137,187 @@ describe("CORS Origin Canonicalization & Validation Unit Tests", () => {
       expect(tryCanonicalizeOrigin("https://@example.com")).toBeNull();
       expect(tryCanonicalizeOrigin(undefined)).toBeNull();
       expect(tryCanonicalizeOrigin("")).toBeNull();
+    });
+  });
+
+  describe("isValidHttpHeaderToken", () => {
+    it("accepts valid RFC 9110 HTTP header tokens", () => {
+      expect(isValidHttpHeaderToken("authorization")).toBe(true);
+      expect(isValidHttpHeaderToken("Authorization")).toBe(true);
+      expect(isValidHttpHeaderToken("x-api-key")).toBe(true);
+      expect(isValidHttpHeaderToken("content-type")).toBe(true);
+      expect(isValidHttpHeaderToken("x_custom-header.1")).toBe(true);
+      expect(isValidHttpHeaderToken("!#$%&'*+-.^_`|~")).toBe(true);
+    });
+
+    it("rejects tokens with whitespace, control characters, or non-token characters", () => {
+      expect(isValidHttpHeaderToken("")).toBe(false);
+      expect(isValidHttpHeaderToken(" ")).toBe(false);
+      expect(isValidHttpHeaderToken("foo bar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo:bar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo/bar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo;bar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo,bar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo?bar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo@bar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo\rbar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo\nbar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo\tbar")).toBe(false);
+      expect(isValidHttpHeaderToken("foo\x00bar")).toBe(false);
+    });
+  });
+
+  describe("parseAndValidateAccessControlRequestHeaders", () => {
+    it("returns empty array for absent, null, or empty string values", () => {
+      expect(parseAndValidateAccessControlRequestHeaders(undefined)).toEqual([]);
+      // @ts-expect-error testing null input
+      expect(parseAndValidateAccessControlRequestHeaders(null)).toEqual([]);
+      expect(parseAndValidateAccessControlRequestHeaders("")).toEqual([]);
+      expect(parseAndValidateAccessControlRequestHeaders("   ")).toEqual([]);
+    });
+
+    it("parses single and multiple valid requested header names", () => {
+      expect(parseAndValidateAccessControlRequestHeaders("authorization")).toEqual([
+        "authorization",
+      ]);
+      expect(
+        parseAndValidateAccessControlRequestHeaders("authorization, x-api-key, Content-Type"),
+      ).toEqual(["authorization", "x-api-key", "Content-Type"]);
+      expect(
+        parseAndValidateAccessControlRequestHeaders(["authorization", "x-api-key"]),
+      ).toEqual(["authorization", "x-api-key"]);
+    });
+
+    it("rejects malformed header lists with null", () => {
+      expect(parseAndValidateAccessControlRequestHeaders("foo,,bar")).toBeNull();
+      expect(parseAndValidateAccessControlRequestHeaders("foo,")).toBeNull();
+      expect(parseAndValidateAccessControlRequestHeaders(",foo")).toBeNull();
+      expect(parseAndValidateAccessControlRequestHeaders("foo;bar")).toBeNull();
+      expect(parseAndValidateAccessControlRequestHeaders("foo bar")).toBeNull();
+      expect(parseAndValidateAccessControlRequestHeaders("foo\r\nbar")).toBeNull();
+    });
+  });
+
+  describe("appendVaryOrigin", () => {
+    it("returns 'Origin' when existing Vary is empty, undefined, or null", () => {
+      expect(appendVaryOrigin(undefined)).toBe("Origin");
+      expect(appendVaryOrigin(null)).toBe("Origin");
+      expect(appendVaryOrigin("")).toBe("Origin");
+    });
+
+    it("appends 'Origin' when other tokens exist", () => {
+      expect(appendVaryOrigin("Accept-Encoding")).toBe("Accept-Encoding, Origin");
+      expect(appendVaryOrigin("Accept-Encoding, User-Agent")).toBe(
+        "Accept-Encoding, User-Agent, Origin",
+      );
+    });
+
+    it("preserves '*' without appending 'Origin'", () => {
+      expect(appendVaryOrigin("*")).toBe("*");
+      expect(appendVaryOrigin("*, Accept-Encoding")).toBe("*, Accept-Encoding");
+    });
+
+    it("does not duplicate 'Origin' if already present (case-insensitive)", () => {
+      expect(appendVaryOrigin("Origin")).toBe("Origin");
+      expect(appendVaryOrigin("origin")).toBe("origin");
+      expect(appendVaryOrigin("Accept-Encoding, Origin")).toBe("Accept-Encoding, Origin");
+      expect(appendVaryOrigin("Accept-Encoding, origin")).toBe("Accept-Encoding, origin");
+    });
+  });
+
+  describe("mergeVaryHeaders", () => {
+    it("returns scenario value when current Vary is empty", () => {
+      expect(mergeVaryHeaders(undefined, "User-Agent")).toBe("User-Agent");
+      expect(mergeVaryHeaders("", "User-Agent")).toBe("User-Agent");
+    });
+
+    it("preserves '*' if either current or scenario value contains '*'", () => {
+      expect(mergeVaryHeaders("*", "User-Agent")).toBe("*");
+      expect(mergeVaryHeaders("Origin", "*")).toBe("*");
+      expect(mergeVaryHeaders("Origin", "User-Agent, *")).toBe("*");
+    });
+
+    it("detects '*' among all parsed existing Vary tokens and normalizes to '*'", () => {
+      expect(mergeVaryHeaders("*, Accept-Encoding", "User-Agent")).toBe("*");
+      expect(mergeVaryHeaders("Accept-Encoding, *", "User-Agent")).toBe("*");
+      expect(mergeVaryHeaders("*, Origin", "User-Agent")).toBe("*");
+    });
+
+    it("normalizes to '*' when scenario Vary contains wildcard alongside other tokens", () => {
+      expect(mergeVaryHeaders("Origin", "*, Accept-Encoding")).toBe("*");
+      expect(mergeVaryHeaders("Accept-Encoding", "User-Agent, *")).toBe("*");
+      expect(mergeVaryHeaders(undefined, "*, Accept-Encoding")).toBe("*");
+    });
+
+    it("never appends Origin when existing Vary contains wildcard token", () => {
+      expect(mergeVaryHeaders("*, Accept-Encoding", "Origin")).toBe("*");
+      expect(mergeVaryHeaders("Accept-Encoding, *", "origin")).toBe("*");
+    });
+
+    it("merges scenario tokens with current tokens without duplicating", () => {
+      expect(mergeVaryHeaders("Origin", "User-Agent")).toBe("Origin, User-Agent");
+      expect(mergeVaryHeaders("Origin", "origin, User-Agent")).toBe("Origin, User-Agent");
+      expect(mergeVaryHeaders("Accept-Encoding, Origin", "User-Agent, accept-encoding")).toBe(
+        "Accept-Encoding, Origin, User-Agent",
+      );
+    });
+  });
+
+  describe("matchCorsOrigin", () => {
+    const rules = [
+      { origin: "https://app.example.com", allowCredentials: true },
+      { origin: "http://localhost:3000", allowCredentials: false },
+      { origin: "*", allowCredentials: false },
+    ];
+
+    it("returns null when origin header is absent or empty", () => {
+      expect(matchCorsOrigin(rules, undefined)).toBeNull();
+      expect(matchCorsOrigin(rules, "")).toBeNull();
+    });
+
+    it("returns null when origin is malformed", () => {
+      expect(matchCorsOrigin(rules, "not-a-valid-origin")).toBeNull();
+      expect(matchCorsOrigin(rules, "https://@evil.com")).toBeNull();
+      expect(matchCorsOrigin(rules, "http://example.com/subpath")).toBeNull();
+    });
+
+    it("matches exact origin with credentials if configured", () => {
+      const match = matchCorsOrigin(rules, "https://app.example.com");
+      expect(match).toEqual({
+        origin: "https://app.example.com",
+        allowCredentials: true,
+      });
+    });
+
+    it("exact match takes precedence over wildcard rule", () => {
+      const match = matchCorsOrigin(rules, "https://APP.EXAMPLE.COM:443");
+      expect(match).toEqual({
+        origin: "https://app.example.com",
+        allowCredentials: true,
+      });
+    });
+
+    it("falls back to wildcard '*' when exact origin is not configured", () => {
+      const match = matchCorsOrigin(rules, "https://other-domain.org");
+      expect(match).toEqual({
+        origin: "*",
+        allowCredentials: false,
+      });
+    });
+
+    it("wildcard fallback never enables credentials", () => {
+      const match = matchCorsOrigin(rules, "http://unknown.com:8080");
+      expect(match).toEqual({
+        origin: "*",
+        allowCredentials: false,
+      });
+    });
+
+    it("returns null when origin is not configured and no wildcard rule exists", () => {
+      const exactOnlyRules = [
+        { origin: "https://app.example.com", allowCredentials: true },
+      ];
+      expect(matchCorsOrigin(exactOnlyRules, "https://unauthorized.com")).toBeNull();
     });
   });
 });

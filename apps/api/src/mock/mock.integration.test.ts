@@ -13,6 +13,7 @@ import {
 } from "../db/client.js";
 import { getTestDatabaseUrl } from "../db/config.js";
 import {
+  endpointCors,
   endpoints,
   projects,
   requestHistory,
@@ -3434,6 +3435,598 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
 
       // Strictly exactly one row created
       expect(records).toHaveLength(1);
+    });
+  });
+
+  describe("13. Per-Endpoint CORS Runtime Middleware & Preflight Handling", () => {
+    async function createIsolatedEndpointWithCors({
+      prefix = "cors-iso",
+      corsRules = [],
+    }: {
+      prefix?: string;
+      corsRules?: Array<{ origin: string; allowCredentials?: boolean }>;
+    } = {}) {
+      const [project] = await connection.db
+        .insert(projects)
+        .values({
+          ownerId: testUserId,
+          name: `${prefix}-project-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        })
+        .returning();
+
+      const publicId = `ep_cors_${crypto.randomBytes(12).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: project.id,
+          name: `${prefix}-endpoint`,
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+
+      if (corsRules.length > 0) {
+        await connection.db.insert(endpointCors).values(
+          corsRules.map((rule) => ({
+            endpointId: endpoint.id,
+            origin: rule.origin,
+            allowCredentials: rule.allowCredentials ?? false,
+          })),
+        );
+      }
+
+      return { project, endpoint, publicId };
+    }
+
+    describe("Preflight OPTIONS Handling", () => {
+      it("responds 204 No Content with CORS preflight headers and terminates early without matching routes", async () => {
+        const { publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-basic",
+          corsRules: [{ origin: "https://app.example.com", allowCredentials: false }],
+        });
+
+        // No routes exist for /unconfigured/path
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/unconfigured/path`)
+          .set("Origin", "https://app.example.com")
+          .set("Access-Control-Request-Method", "POST");
+
+        expect(res.status).toBe(204);
+        expect(res.text).toBe("");
+        expect(res.headers["access-control-allow-origin"]).toBe("https://app.example.com");
+        expect(res.headers["access-control-allow-methods"]).toBe("GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS");
+        expect(res.headers["access-control-max-age"]).toBe("86400");
+        expect(res.headers["vary"]).toBe("Origin");
+        expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+        expect(res.headers["access-control-allow-headers"]).toBeUndefined();
+      });
+
+      it("bypasses quota admission and history recording on preflight requests", async () => {
+        const { project, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-no-quota",
+          corsRules: [{ origin: "https://app.example.com" }],
+        });
+
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/some/route`)
+          .set("Origin", "https://app.example.com")
+          .set("Access-Control-Request-Method", "GET");
+
+        expect(res.status).toBe(204);
+
+        // Verify quota usage record was NOT created or incremented
+        const usage = await connection.db
+          .select()
+          .from(usageRecords)
+          .where(eq(usageRecords.projectId, project.id));
+        expect(usage).toHaveLength(0);
+
+        // Wait to verify no async history record was created
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const history = await connection.db
+          .select()
+          .from(requestHistory)
+          .where(eq(requestHistory.projectId, project.id));
+        expect(history).toHaveLength(0);
+      });
+
+      it("preflight succeeds with 204 even when monthly quota is exhausted", async () => {
+        const { project, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-exhausted",
+          corsRules: [{ origin: "https://app.example.com" }],
+        });
+        const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+        // Pre-insert an exhausted usage record (limit: 5, count: 5)
+        await connection.db.insert(usageRecords).values({
+          id: crypto.randomUUID(),
+          projectId: project.id,
+          periodStart,
+          periodEnd,
+          requestCount: 5,
+          quotaLimit: 5,
+        });
+
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/exhausted-check`)
+          .set("Origin", "https://app.example.com")
+          .set("Access-Control-Request-Method", "POST");
+
+        expect(res.status).toBe(204);
+        expect(res.headers["access-control-allow-origin"]).toBe("https://app.example.com");
+      });
+
+      it("reflects validated requested headers in Access-Control-Allow-Headers", async () => {
+        const { publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-headers",
+          corsRules: [{ origin: "https://app.example.com" }],
+        });
+
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/headers-check`)
+          .set("Origin", "https://app.example.com")
+          .set("Access-Control-Request-Method", "PUT")
+          .set("Access-Control-Request-Headers", "authorization, X-Api-Key, Content-Type");
+
+        expect(res.status).toBe(204);
+        expect(res.headers["access-control-allow-headers"]).toBe("authorization, X-Api-Key, Content-Type");
+      });
+
+      it("returns HTTP 400 Bad Request with CORS headers retained when Access-Control-Request-Headers is malformed", async () => {
+        const { publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-malformed-hdr",
+          corsRules: [{ origin: "https://app.example.com" }],
+        });
+
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/malformed-hdr`)
+          .set("Origin", "https://app.example.com")
+          .set("Access-Control-Request-Method", "POST")
+          .set("Access-Control-Request-Headers", "valid-header, bad header with spaces");
+
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: "Bad Request",
+          message: "Malformed Access-Control-Request-Headers",
+        });
+        // CORS origin and Vary headers must still be present on 400 error
+        expect(res.headers["access-control-allow-origin"]).toBe("https://app.example.com");
+        expect(res.headers["vary"]).toBe("Origin");
+      });
+
+      it("sets Access-Control-Allow-Credentials: true on preflight when exact rule enables credentials", async () => {
+        const { publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-creds",
+          corsRules: [{ origin: "https://app.example.com", allowCredentials: true }],
+        });
+
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/creds-check`)
+          .set("Origin", "https://app.example.com")
+          .set("Access-Control-Request-Method", "DELETE");
+
+        expect(res.status).toBe(204);
+        expect(res.headers["access-control-allow-origin"]).toBe("https://app.example.com");
+        expect(res.headers["access-control-allow-credentials"]).toBe("true");
+      });
+
+      it("prioritizes exact origin over wildcard rule on preflight", async () => {
+        const { publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-precedence",
+          corsRules: [
+            { origin: "*", allowCredentials: false },
+            { origin: "https://trusted.example.com", allowCredentials: true },
+          ],
+        });
+
+        // Exact match should get its credentials enabled
+        const resExact = await request(defaultApp)
+          .options(`/mock/${publicId}/precedence-check`)
+          .set("Origin", "https://trusted.example.com")
+          .set("Access-Control-Request-Method", "POST");
+
+        expect(resExact.status).toBe(204);
+        expect(resExact.headers["access-control-allow-origin"]).toBe("https://trusted.example.com");
+        expect(resExact.headers["access-control-allow-credentials"]).toBe("true");
+
+        // Other origins match wildcard without credentials
+        const resOther = await request(defaultApp)
+          .options(`/mock/${publicId}/precedence-check`)
+          .set("Origin", "https://other.example.com")
+          .set("Access-Control-Request-Method", "POST");
+
+        expect(resOther.status).toBe(204);
+        expect(resOther.headers["access-control-allow-origin"]).toBe("*");
+        expect(resOther.headers["access-control-allow-credentials"]).toBeUndefined();
+      });
+
+      it("handles wildcard preflight matching any valid origin without credentials", async () => {
+        const { publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-wildcard",
+          corsRules: [{ origin: "*", allowCredentials: false }],
+        });
+
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/wildcard-test`)
+          .set("Origin", "https://any-site.net")
+          .set("Access-Control-Request-Method", "GET");
+
+        expect(res.status).toBe(204);
+        expect(res.headers["access-control-allow-origin"]).toBe("*");
+        expect(res.headers["vary"]).toBe("Origin");
+        expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+      });
+
+      it("falls through to normal routing without CORS headers when preflight origin does not match", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-unmatched",
+          corsRules: [{ origin: "https://allowed.com" }],
+        });
+
+        // Create a GET route so endpoint has routes
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/items",
+          scenario: { statusCode: 200, responseBody: "items" },
+        });
+
+        // OPTIONS request with unmatched origin: falls through to route matching
+        // Since no OPTIONS route exists for /items, returns 405 Method Not Allowed
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/items`)
+          .set("Origin", "https://unmatched.com")
+          .set("Access-Control-Request-Method", "GET");
+
+        expect(res.status).toBe(405);
+        expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+      });
+
+      it("does not treat whitespace-only Access-Control-Request-Method as a valid preflight request", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "preflight-whitespace-method",
+          corsRules: [{ origin: "https://app.example.com" }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/test-path",
+          scenario: { statusCode: 200, responseBody: "ok" },
+        });
+
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/test-path`)
+          .set("Origin", "https://app.example.com")
+          .set("Access-Control-Request-Method", "   ");
+
+        // Must NOT intercept as preflight (which would return 204).
+        // Instead falls through to mock routing and returns 405 (Method Not Allowed) because route only has GET.
+        expect(res.status).toBe(405);
+        expect(res.headers["access-control-allow-methods"]).toBeUndefined();
+        expect(res.headers["access-control-max-age"]).toBeUndefined();
+      });
+    });
+
+    describe("Actual Request CORS Processing", () => {
+      it("attaches CORS headers to successful actual mock requests for matched exact origin with credentials", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "actual-exact",
+          corsRules: [{ origin: "https://client.example.com", allowCredentials: true }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/data",
+          scenario: {
+            statusCode: 200,
+            responseHeaders: { "Content-Type": "application/json" },
+            responseBody: JSON.stringify({ ok: true }),
+          },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/data`)
+          .set("Origin", "https://client.example.com");
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ ok: true });
+        expect(res.headers["access-control-allow-origin"]).toBe("https://client.example.com");
+        expect(res.headers["access-control-allow-credentials"]).toBe("true");
+        expect(res.headers["vary"]).toBe("Origin");
+      });
+
+      it("attaches CORS headers for wildcard match on actual requests without credentials", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "actual-wildcard",
+          corsRules: [{ origin: "*", allowCredentials: false }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/data",
+          scenario: { statusCode: 200, responseBody: "hello" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/data`)
+          .set("Origin", "https://random-frontend.org");
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("hello");
+        expect(res.headers["access-control-allow-origin"]).toBe("*");
+        expect(res.headers["vary"]).toBe("Origin");
+        expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+      });
+
+      it("skips CORS rule evaluation and sets no CORS headers when request has no Origin header", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "actual-no-origin",
+          corsRules: [{ origin: "https://client.example.com" }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/data",
+          scenario: { statusCode: 200, responseBody: "ok" },
+        });
+
+        const res = await request(defaultApp).get(`/mock/${publicId}/data`);
+
+        expect(res.status).toBe(200);
+        expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+        expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+      });
+
+      it("returns mock response without CORS headers when actual request origin does not match", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "actual-unmatched",
+          corsRules: [{ origin: "https://allowed.example.com" }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/data",
+          scenario: { statusCode: 200, responseBody: "data" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/data`)
+          .set("Origin", "https://unauthorized.org");
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("data");
+        expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+      });
+
+      it("returns mock response without CORS headers when actual request origin is malformed", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "actual-malformed-origin",
+          corsRules: [{ origin: "https://allowed.example.com" }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/data",
+          scenario: { statusCode: 200, responseBody: "data" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/data`)
+          .set("Origin", "not-a-valid-origin-string");
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("data");
+        expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+      });
+    });
+
+    describe("CORS Headers on Error Responses", () => {
+      it("attaches CORS headers on 404 Route Not Found error responses when origin matches", async () => {
+        const { publicId } = await createIsolatedEndpointWithCors({
+          prefix: "err-404",
+          corsRules: [{ origin: "https://client.example.com" }],
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/non-existent-route`)
+          .set("Origin", "https://client.example.com");
+
+        expect(res.status).toBe(404);
+        expect(res.body.error).toBe("Not Found");
+        expect(res.headers["access-control-allow-origin"]).toBe("https://client.example.com");
+        expect(res.headers["vary"]).toBe("Origin");
+      });
+
+      it("attaches CORS headers on 405 Method Not Allowed error responses when origin matches", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "err-405",
+          corsRules: [{ origin: "https://client.example.com" }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "POST",
+          path: "/post-only",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/post-only`)
+          .set("Origin", "https://client.example.com");
+
+        expect(res.status).toBe(405);
+        expect(res.body.error).toBe("Method Not Allowed");
+        expect(res.headers["access-control-allow-origin"]).toBe("https://client.example.com");
+        expect(res.headers["vary"]).toBe("Origin");
+        expect(res.headers["allow"]).toBe("POST");
+      });
+
+      it("attaches CORS headers on 429 Quota Exhausted error responses when origin matches", async () => {
+        const { project, endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "err-429",
+          corsRules: [{ origin: "https://client.example.com" }],
+        });
+        const { periodStart, periodEnd } = calculateMonthlyQuotaPeriod();
+
+        await connection.db.insert(usageRecords).values({
+          id: crypto.randomUUID(),
+          projectId: project.id,
+          periodStart,
+          periodEnd,
+          requestCount: 10,
+          quotaLimit: 10,
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/quota-test",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/quota-test`)
+          .set("Origin", "https://client.example.com");
+
+        expect(res.status).toBe(429);
+        expect(res.body.error).toBe("Too Many Requests");
+        expect(res.headers["access-control-allow-origin"]).toBe("https://client.example.com");
+        expect(res.headers["vary"]).toBe("Origin");
+      });
+
+      it("attaches CORS headers on 500 Internal Server Error responses when origin matches", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "err-500",
+          corsRules: [{ origin: "https://client.example.com" }],
+        });
+
+        const { route } = await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/orphan-500",
+        });
+
+        // Remove default scenario to trigger internal 500 invariant violation
+        await connection.db.delete(scenarios).where(eq(scenarios.routeId, route.id));
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/orphan-500`)
+          .set("Origin", "https://client.example.com");
+
+        expect(res.status).toBe(500);
+        expect(res.body.error).toBe("Internal Server Error");
+        expect(res.headers["access-control-allow-origin"]).toBe("https://client.example.com");
+        expect(res.headers["vary"]).toBe("Origin");
+      });
+
+      it("returns 404 with no CORS headers when endpoint does not exist or is disabled", async () => {
+        const nonExistentPublicId = `ep_missing_${crypto.randomBytes(12).toString("base64url")}`;
+
+        const res = await request(defaultApp)
+          .get(`/mock/${nonExistentPublicId}/any`)
+          .set("Origin", "https://client.example.com");
+
+        expect(res.status).toBe(404);
+        expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+      });
+    });
+
+    describe("Scenario Response Headers Protection & Vary Merging", () => {
+      it("prevents scenario responseHeaders from overriding system Access-Control-* headers", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "override-protect",
+          corsRules: [{ origin: "https://legit.example.com", allowCredentials: true }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-cors",
+          scenario: {
+            statusCode: 200,
+            responseBody: "protected",
+            responseHeaders: {
+              "Access-Control-Allow-Origin": "https://malicious-override.com",
+              "Access-Control-Allow-Credentials": "false",
+              "access-control-allow-methods": "DELETE",
+              "X-Custom-Scenario-Header": "legit-custom",
+            },
+          },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-cors`)
+          .set("Origin", "https://legit.example.com");
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("protected");
+        // System CORS headers must remain intact
+        expect(res.headers["access-control-allow-origin"]).toBe("https://legit.example.com");
+        expect(res.headers["access-control-allow-credentials"]).toBe("true");
+        // Custom scenario headers must be preserved
+        expect(res.headers["x-custom-scenario-header"]).toBe("legit-custom");
+      });
+
+      it("merges scenario Vary header tokens with system Vary: Origin without duplicates", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "vary-merge",
+          corsRules: [{ origin: "https://legit.example.com" }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/vary-test",
+          scenario: {
+            statusCode: 200,
+            responseBody: "vary-merged",
+            responseHeaders: {
+              Vary: "User-Agent, Accept-Encoding, origin", // contains lowercase origin duplicate
+            },
+          },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/vary-test`)
+          .set("Origin", "https://legit.example.com");
+
+        expect(res.status).toBe(200);
+        expect(res.headers["access-control-allow-origin"]).toBe("https://legit.example.com");
+        // Should preserve Origin, User-Agent, Accept-Encoding without duplicate origin
+        expect(res.headers["vary"]).toBe("Origin, User-Agent, Accept-Encoding");
+      });
+
+      it("preserves wildcard Vary: * from scenario without producing duplicate or invalid Vary", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithCors({
+          prefix: "vary-wildcard",
+          corsRules: [{ origin: "https://legit.example.com" }],
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/vary-wildcard-test",
+          scenario: {
+            statusCode: 200,
+            responseBody: "vary-star",
+            responseHeaders: {
+              Vary: "*",
+            },
+          },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/vary-wildcard-test`)
+          .set("Origin", "https://legit.example.com");
+
+        expect(res.status).toBe(200);
+        expect(res.headers["access-control-allow-origin"]).toBe("https://legit.example.com");
+        expect(res.headers["vary"]).toBe("*");
+      });
     });
   });
 });
