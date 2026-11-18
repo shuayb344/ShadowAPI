@@ -962,6 +962,48 @@ deployment (Phase 6).
 
 ---
 
+## ADR-022 — Built-in request tester execution runner and server route
+
+- **Status:** Accepted (Stage 1 implemented and verified; Stage 2 UI pending)
+- **Context:** The built-in request tester needs to safely execute HTTP requests from the Next.js frontend against the Express mock engine on behalf of developers inspecting mock behaviors. Running requests directly from the user's browser would subject tester requests to browser CORS restrictions, prevent inspection of forbidden headers, and risk SSRF or path traversal if not strictly mediated.
+- **Decision:**
+  - **Architecture:** Browser client communicates with a secure Next.js server route (`POST /api/test-mock`), which executes upstream requests against the Express mock engine (`/mock/:publicId/:path`) via a dedicated server-side execution runner (`apps/web/src/lib/test-runner.ts`).
+  - **Server-Only API Base URL:** Resolves upstream destination exclusively from server environment variable `API_BASE_URL` (`resolveApiBaseUrl`). Must be a valid `http:` or `https:` URL without subpaths, query strings, fragments, or embedded credentials.
+  - **Safe URL & Path Construction:**
+    - Validates target `endpointPublicId` against `/^ep_[A-Za-z0-9_-]{16,64}$/`.
+    - Path UTF-8 byte length is limited to 2,048 bytes (`MAX_PATH_BYTES`).
+    - Rejects literal `?` and `#` (query parameters must be passed via the `query` object).
+    - Rejects backslashes `\` and raw control characters.
+    - Rejects encoded percent signs (`%25`) in path segments to prevent nested/double percent-encoding traversal.
+    - Decodes remaining segments once and rejects decoded `.` and `..` traversal segments, slashes (`/`), backslashes (`\`), and control characters.
+    - Normalizes consecutive slashes into a single slash.
+    - Target URL is pinned strictly to `${origin}/mock/${endpointPublicId}${normalizedPath}`.
+  - **Streaming Size Limits:**
+    - **Incoming envelope:** `POST /api/test-mock` reads the incoming request body stream chunk-by-chunk with an active 8 MiB byte budget (`MAX_INCOMING_ENVELOPE_BYTES = 8_388_608`), aborting with HTTP 413 before `JSON.parse` if the payload exceeds 8 MiB.
+    - **Decoded request body:** Maximum 1 MiB (`MAX_REQUEST_BODY_BYTES = 1_048_576`), matching Express `/mock`'s 1 MiB limit. Request bodies are prohibited on `GET` and `HEAD` requests.
+    - **Upstream response stream:** Streams upstream response chunks with an active 2 MiB ceiling (`MAX_UPSTREAM_RESPONSE_BYTES = 2_097_152`). If exceeded, cancels the stream immediately (`reader.cancel()`) and returns `outcome: "response_too_large"`.
+  - **Request Headers & Query:**
+    - Excludes cookies (`cookie`, `set-cookie`) and hop-by-hop headers (`host`, `connection`, `content-length`, `transfer-encoding`, `keep-alive`, `upgrade`, `proxy-authorization`, `proxy-authenticate`). Note that `te` is not in this filtered list and is not stripped.
+    - Validates header names against RFC 7230 token rules and header values against safe character sets, strictly rejecting CR/LF injection (`/[\r\n]/`).
+    - Enforces 50 headers maximum, max 256 bytes per name, max 8 KiB (8,192 bytes) per value, and a 256 KiB aggregate headers limit.
+    - Enforces 50 query parameters maximum, max 256 bytes per key, max 4,096 bytes (4 KiB) per value, and a 64 KiB aggregate query limit.
+  - **Repeated Response Headers & Set-Cookie:**
+    - Formatted via WHATWG Fetch `headers.entries()` in `formatResponseHeaders`. In Node Fetch, `headers.entries()` yields separate entries for each `Set-Cookie` header, so repeated `Set-Cookie` headers are preserved as individual `{ name: "set-cookie", value }` entries. All other multi-value response headers of the same name are combined by Node Fetch into a single comma-delimited string per RFC 9110 / Fetch Standard.
+  - **Cancellation & Timeouts:**
+    - Upstream requests default to a 35-second timeout (`DEFAULT_UPSTREAM_TIMEOUT_MS = 35_000`).
+    - Client cancellation via `AbortSignal` is propagated upstream to terminate in-flight requests.
+    - Aborted executions return structured `TestMockExecutionResult` with HTTP 499, preserving execution duration and error details.
+    - Socket hangups and connection resets (`ECONNRESET`, `UND_ERR_SOCKET`, `EPIPE`) are classified as `outcome: "connection_reset"`, preserving any status code and headers received before the reset occurred.
+    - OS socket `ETIMEDOUT` errors are classified as `outcome: "network_error"` unless the runner's own timeout timer has fired (which yields `outcome: "timeout"`).
+    - Upstream HTTP 429 and HTTP 504 are classified as `outcome: "http_error"`.
+  - **Next.js Route Configuration:**
+    - `export const runtime = "nodejs"`
+    - `export const dynamic = "force-dynamic"`
+    - `export const maxDuration = 60`
+  - **Implementation Status:** Stage 1 (server route and execution runner) is implemented and verified with 51 automated tests (10 route handler tests and 41 runner unit tests). Stage 2 (the frontend Request Tester UI) is not yet implemented. **Nothing is deployed.**
+
+---
+
 ## Decision status summary
 
 | ADR | Topic | Status |
@@ -987,3 +1029,4 @@ deployment (Phase 6).
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD, route path normalization, route CRUD, and public mock routing with HEAD/GET fallback implemented and verified |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted — atomic monthly quota admission service, failure simulation, and mock serving integration implemented and verified (429 Too Many Requests, HEAD suppression, fail closed) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
+| 022 | Built-in request tester execution runner and server route | Accepted — Stage 1 server execution route and runner implemented and tested; Request Tester UI pending |

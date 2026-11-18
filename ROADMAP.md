@@ -273,7 +273,11 @@ quotas are enforced; the built-in tester executes and displays mock requests.
 > and 8 PostgreSQL integration tests, executing out-of-band via background scheduler with initial startup delay (10s) and hourly recurring runs,
 > bounded batching (500 records per batch, max 10 batches per run), transaction-level PostgreSQL advisory locks (`pg_try_advisory_xact_lock`),
 > graceful shutdown integration in `apps/api/src/shutdown.ts`, and exact boundary enforcement.
-> Frontend history dashboard views and the built-in request tester remain outstanding. Phase 4 is not complete.
+> Stage 1 of the built-in request tester (secure Next.js server-side request execution route `POST /api/test-mock` and runner engine `apps/web/src/lib/test-runner.ts`)
+> is implemented and verified with 51 tests (10 route tests and 41 runner unit tests), enforcing server-side `API_BASE_URL` validation, streaming size
+> bounds (8 MiB envelope, 1 MiB body, 2 MiB response), safe path normalization preventing traversal and double percent-encoding, header filtering,
+> client cancellation propagation with structured HTTP 499 responses, and high-resolution duration measurement.
+> Stage 2 (the frontend Request Tester UI) and frontend history dashboard views remain outstanding. Phase 4 is not complete.
 
 Tasks:
 
@@ -282,7 +286,7 @@ Tasks:
 - Implement bounded, best-effort asynchronous history recording (complete: implemented in `apps/api/src/history/` and integrated into `/mock` with dual finish/close listener and error logging).
 - Implement authenticated request-history retrieval endpoint (complete: implemented in `apps/api/src/history/` and mounted at `GET /api/projects/:projectId/endpoints/:endpointId/history`, verified with 37 integration tests).
 - Implement seven-day retention cleanup (complete: implemented in `apps/api/src/history/history.retention.ts` with bounded batch deletion, transaction-level advisory locking, and background scheduler; verified with 18 tests).
-- Implement the built-in request tester.
+- Implement the built-in request tester (Stage 1 complete: secure Next.js server-side request execution route and runner in `apps/web/src/app/api/test-mock` and `apps/web/src/lib/test-runner.ts` implemented and verified with 51 tests; Stage 2 Request Tester UI pending).
 - Add frontend history dashboard views.
 - Test history failures, failure simulations, and quota correctness (complete: verified across unit, integration, and router suites; 66 tests in `src/history/`, 21 in `src/quota/`, and 101 in `src/mock/`).
 

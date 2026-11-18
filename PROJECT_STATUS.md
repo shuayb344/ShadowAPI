@@ -47,7 +47,7 @@
   are implemented in a dedicated module (`apps/api/src/scenarios/`) and locally verified with 207 scenario tests: 175 PostgreSQL integration tests plus 32 schema unit tests.
   Mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, and response dispatch are implemented in `apps/api/src/mock/`
   and locally verified with 43 evaluator unit tests (`mock.evaluator.test.ts`) and 87 integration tests against PostgreSQL (`mock.integration.test.ts`) (130 mock tests). All 10 Phase 3 exit criteria are satisfied.
-- **Phase 4:** Atomic monthly quota admission (`apps/api/src/quota/`) is implemented in `quota.service.ts` and verified with 21 tests (10 unit tests in `quota.test.ts` and 11 PostgreSQL integration tests in `quota.integration.test.ts`), handling UTC calendar months, stored `quota_limit` preservation on conflict, zero-quota rejection, and concurrency safety. Quota admission is integrated into public mock serving (`apps/api/src/mock/mock.router.ts`), executing after HTTP method matching and returning HTTP 429 Too Many Requests (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`) with HEAD response body suppression, verified with 6 integration tests in Suite 11 of `mock.integration.test.ts`. Best-effort asynchronous metadata-only request history recording (`apps/api/src/history/`) is implemented in `history.service.ts` and verified with 11 tests (6 unit tests in `history.test.ts` and 5 PostgreSQL integration tests in `history.integration.test.ts`), registering monotonic high-resolution timing (`process.hrtime.bigint()`) and dual `finish`/`close` single-invocation response listeners immediately after quota admission, recording metadata only without request/response bodies, query strings, headers, or cookies, and logging database write failures to stderr without blocking or altering responses, verified with 8 integration tests in Suite 12 of `mock.integration.test.ts`. Authenticated request-history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`) is implemented in `history.router.ts` and `history.service.ts`, enforcing Better Auth session authentication, verifying endpoint ownership and parent project membership in a single join query, masking missing or unauthorized resources with generic HTTP 404s (`Project not found`), enforcing strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking, and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests in `history.router.integration.test.ts`. Seven-day request-history retention cleanup (`apps/api/src/history/history.retention.ts`) is implemented and verified with 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`), executing out-of-band on a background scheduler with bounded batching (500 records per batch, max 10 batches per run), transaction-level advisory locks (`pg_try_advisory_xact_lock`), exact cutoff boundary math, and graceful server shutdown integration in `apps/api/src/shutdown.ts`. Frontend history dashboard views and the built-in tester remain outstanding. Phase 4 is in progress.
+- **Phase 4:** Atomic monthly quota admission (`apps/api/src/quota/`) is implemented in `quota.service.ts` and verified with 21 tests (10 unit tests in `quota.test.ts` and 11 PostgreSQL integration tests in `quota.integration.test.ts`), handling UTC calendar months, stored `quota_limit` preservation on conflict, zero-quota rejection, and concurrency safety. Quota admission is integrated into public mock serving (`apps/api/src/mock/mock.router.ts`), executing after HTTP method matching and returning HTTP 429 Too Many Requests (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`) with HEAD response body suppression, verified with 6 integration tests in Suite 11 of `mock.integration.test.ts`. Best-effort asynchronous metadata-only request history recording (`apps/api/src/history/`) is implemented in `history.service.ts` and verified with 11 tests (6 unit tests in `history.test.ts` and 5 PostgreSQL integration tests in `history.integration.test.ts`), registering monotonic high-resolution timing (`process.hrtime.bigint()`) and dual `finish`/`close` single-invocation response listeners immediately after quota admission, recording metadata only without request/response bodies, query strings, headers, or cookies, and logging database write failures to stderr without blocking or altering responses, verified with 8 integration tests in Suite 12 of `mock.integration.test.ts`. Authenticated request-history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`) is implemented in `history.router.ts` and `history.service.ts`, enforcing Better Auth session authentication, verifying endpoint ownership and parent project membership in a single join query, masking missing or unauthorized resources with generic HTTP 404s (`Project not found`), enforcing strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking, and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests in `history.router.integration.test.ts`. Seven-day request-history retention cleanup (`apps/api/src/history/history.retention.ts`) is implemented and verified with 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`), executing out-of-band on a background scheduler with bounded batching (500 records per batch, max 10 batches per run), transaction-level advisory locks (`pg_try_advisory_xact_lock`), exact cutoff boundary math, and graceful server shutdown integration in `apps/api/src/shutdown.ts`. Stage 1 of the built-in request tester (secure Next.js server-side request execution route `POST /api/test-mock` and runner engine `apps/web/src/lib/test-runner.ts`) is implemented and verified with 51 tests (10 route tests and 41 runner unit tests). Frontend history dashboard views and the Request Tester UI remain outstanding. Phase 4 is in progress.
 
 ## Verified accomplishments
 
@@ -715,7 +715,54 @@
   - `history.retention.test.ts` (10 unit tests): exact 7-day cutoff calculation, custom retention days (1, 30), invalid date rejection, non-positive retention days rejection, default constants export, disabled scheduler timer bypass, start idempotency, stop timer cancellation, in-process overlap skipping, and error catching/logging.
   - `history.retention.integration.test.ts` (8 PostgreSQL integration tests): exact 7-day boundary verification (1ms before cutoff deleted, 8 days old deleted, exact cutoff preserved, 1ms after cutoff preserved, 1 hour old preserved), explicit cutoffDate support, multi-batch deletion (12 stale records in 3 batches of 5), maxBatches execution cap with `hasMore: true`, zero stale records handling, concurrent advisory lock contention (verifying clean skip while secondary connection holds lock, and successful subsequent run after lock release), preservation of unrelated tables (`projects`, `endpoints`, `routes`, `scenarios`, `usage_records`), and live scheduler background execution with clean stop.
 
-### 15. Relevant commit history
+### 15. Built-in request tester — Stage 1 server execution route (Next.js + Test Runner)
+- **Architecture:** Browser client communicates with a secure Next.js server route (`POST /api/test-mock`), which delegates execution to an isolated server-side runner (`executeTestRequest` in `apps/web/src/lib/test-runner.ts`) forwarding requests to the Express mock API (`/mock/:publicId/:path`).
+- **Server-only origin validation:** Resolves upstream destination exclusively from server environment variable `API_BASE_URL` (`resolveApiBaseUrl`). Rejects missing URL, unsupported protocols (must be `http:` or `https:`), embedded user credentials, subpaths, query strings, and fragments.
+- **Strict path traversal & encoding safety:**
+  - `validateEndpointPublicId` strictly validates format: `/^ep_[A-Za-z0-9_-]{16,64}$/`.
+  - `validateAndNormalizePath` bounds path size to 2,048 UTF-8 bytes (`MAX_PATH_BYTES`).
+  - Rejects literal `?` and `#` (query parameters must be supplied exclusively through the `query` object).
+  - Rejects literal backslashes `\` and control characters (ASCII 0x00–0x1F, 0x7F).
+  - Rejects encoded percent signs (`%25`) in path segments to prevent nested/double percent-encoding traversal attacks.
+  - Rejects malformed percent-encoding (`%(?![0-9a-fA-F]{2})`).
+  - Decodes remaining path segments exactly once via `decodeURIComponent`.
+  - Rejects decoded `.` and `..` traversal segments, decoded slashes (`/`), decoded backslashes (`\`), and decoded control characters.
+  - Normalizes multiple consecutive slashes into a single slash and normalizes percent-hex sequences to uppercase.
+  - Pins destination URL strictly to `${baseUrl.origin}/mock/${publicId}${normalizedPath}`.
+- **Request forwarding & header sanitization:**
+  - `validateAndFilterHeaders` automatically strips cookies (`cookie`, `set-cookie`) and hop-by-hop headers (`host`, `connection`, `content-length`, `transfer-encoding`, `keep-alive`, `upgrade`, `proxy-authorization`, `proxy-authenticate`). Note that `te` is not in this list and is not filtered.
+  - Validates header names against RFC 7230 token rules and values against safe character sets, strictly rejecting CR/LF injection (`/[\r\n]/`).
+  - Enforces entry and aggregate size limits (max 50 headers, max 256 bytes per name, max 8 KiB per value, max 256 KiB total).
+  - Validates query parameters (`validateAndBuildQuery`): max 50 entries, max 256 bytes per key, max 4,096 bytes (4 KiB) per value, max 64 KiB total, serializing arrays safely via `URLSearchParams`.
+  - Ambient session cookies and incoming browser headers are not forwarded; only explicit user-configured headers are transmitted.
+- **HTTP method and request body bounds:**
+  - `validateMethodAndBody` disallows bodies on `GET` and `HEAD` requests.
+  - Permitted methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `HEAD`.
+  - Request body payload is limited to 1 MiB (`MAX_REQUEST_BODY_BYTES = 1_048_576`), matching Express `/mock`'s 1 MiB streaming limit.
+- **Streaming size limits & early rejection:**
+  - `POST /api/test-mock` streams the incoming HTTP request stream chunk-by-chunk with an active 8 MiB byte budget (`MAX_INCOMING_ENVELOPE_BYTES = 8_388_608`), cancelling the reader and returning HTTP 413 Payload Too Large before `JSON.parse` if exceeded.
+  - Upstream response body is streamed chunk-by-chunk with an active 2 MiB ceiling (`MAX_UPSTREAM_RESPONSE_BYTES = 2_097_152`). If exceeded, cancels the stream immediately (`reader.cancel()`) and returns `outcome: "response_too_large"`.
+  - `HEAD` requests and bodyless status codes (204, 205, 304, or null body) return `body: null` immediately without streaming.
+- **Repeated response headers & Set-Cookie:**
+  - Iterates over WHATWG Fetch `headers.entries()` in `formatResponseHeaders`. In Node Fetch, `headers.entries()` yields separate entries for each `Set-Cookie` header, so repeated `Set-Cookie` headers are preserved as individual `{ name: "set-cookie", value }` objects. All other multi-value response headers of the same name are combined by Node Fetch into a single comma-delimited string per RFC 9110 / Fetch Standard.
+- **Cancellation, timeouts & outcome classification:**
+  - High-resolution execution duration is measured via `performance.now()`.
+  - Upstream request timeout defaults to 35 seconds (`DEFAULT_UPSTREAM_TIMEOUT_MS = 35_000`).
+  - Client cancellation via incoming `request.signal` propagates upstream to cancel in-flight requests, and returns structured `TestMockExecutionResult` with HTTP 499 preserving duration and cancellation error details.
+  - Connection resets and socket hangups (`ECONNRESET`, `UND_ERR_SOCKET`, `EPIPE`) are classified as `outcome: "connection_reset"`, preserving any status code and headers received before reset.
+  - OS-level `ETIMEDOUT` errors are classified as `outcome: "network_error"` unless the runner's own timeout timer has fired (which yields `outcome: "timeout"`).
+  - Upstream HTTP 429 and HTTP 504 status codes are classified as `outcome: "http_error"`.
+- **Next.js Route Configuration:**
+  - `export const runtime = "nodejs"`
+  - `export const dynamic = "force-dynamic"`
+  - `export const maxDuration = 60`
+- **Frontend UI status:** Stage 2 (the frontend Request Tester UI) is not yet implemented. **Nothing is deployed.**
+- **Test coverage (51 tests in `apps/web`):**
+  - `apps/web/src/app/api/test-mock/route.test.ts` (10 tests): exports validation (`nodejs`, `force-dynamic`, `maxDuration = 60`, `POST` only), empty body (400), envelope limit (413), malformed JSON (400), non-object JSON (400), validation errors (400), decoded body limit (413), unconfigured `API_BASE_URL` (500), successful execution (200), and client cancellation with structured result (499).
+  - `apps/web/src/lib/test-runner.test.ts` (41 tests): `API_BASE_URL` resolution and origin validation (5 tests), public ID validation (2 tests), path safety and traversal (9 tests), method and body compatibility (4 tests), headers filtering and size limits (4 tests), query parameters validation and serialization (3 tests), connection reset detection (2 tests), and upstream execution (12 tests covering duration, 429 as http_error, 504 as http_error, bodyless status codes, oversized response streaming cap with cancellation, pre-header reset, mid-stream reset with header preservation, runner timeout, client cancellation propagation, generic network errors, untimed `ETIMEDOUT` as network error, and timed `ETIMEDOUT` as timeout).
+
+### 16. Relevant commit history
+- `18ef63e` `feat(api): add seven-day request history retention`
 - `e8dafaa` `feat(api): add quota enforcement and request history`
 - `69edb13` `feat(api): add mock failure simulation`
 - `fa658d8` `feat(api): add artificial mock response delay`
@@ -769,7 +816,7 @@
 - `34cd4ab` `feat: add local PostgreSQL development setup`
 - `d04dfd3` `feat: establish initial application foundation`
 
-### 16. Verification and test execution results
+### 17. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test --workspace=@shadowapi/api` (full API test suite):
   - **API:** 23 test files, 996 passed in full API verification run (0 failures):
@@ -798,9 +845,17 @@ Executed and observed during the latest inspection:
     - `src/db/client.test.ts` (1 test)
   - **Note on worker execution:** Executed under Node 22 LTS with `ulimit -n 4096` to avoid container child-process SIGSEGV and worker file-descriptor contention, passing all 996 tests across 23 test files with 0 worker errors.
 - **Command:** `npm test --workspace=@shadowapi/web` (full Web test suite):
-  - **Web:** 6 test files, 59 passed in full Web verification run (0 failures).
+  - **Web:** 8 test files, 110 passed in full Web verification run (0 failures):
+    - `src/lib/test-runner.test.ts` (41 tests)
+    - `src/lib/auth-proxy.test.ts` (26 tests)
+    - `src/app/api/test-mock/route.test.ts` (10 tests)
+    - `src/app/sign-up/page.test.tsx` (9 tests)
+    - `src/app/sign-in/page.test.tsx` (9 tests)
+    - `src/app/dashboard/page.test.tsx` (8 tests)
+    - `src/app/api/auth/[...path]/route.test.ts` (4 tests)
+    - `src/lib/auth-client.test.ts` (3 tests)
 - **Monorepo test baseline:**
-  - The monorepo passed 1,055 tests total across 29 test files (996 API tests across 23 test files + 59 Web tests across 6 test files) with 0 failures.
+  - The monorepo passed 1,106 tests total across 31 test files (996 API tests across 23 test files + 110 Web tests across 8 test files) with 0 failures.
 - **Command:** `npm run typecheck` (complete TypeScript typecheck across workspaces):
   - `@shadowapi/api`: passed (`tsc -p tsconfig.json` with 0 errors).
   - `@shadowapi/web`: passed (`tsc -p tsconfig.json` with 0 errors).
@@ -816,6 +871,8 @@ Executed and observed during the latest inspection:
   - APPROVE: Quota admission correctly placed after HTTP method matching and before scenario extraction, 429 response with HEAD body suppression, rejected requests bypass execution/delay and leave usage unmodified, admitted failure simulations consume quota, fail-closed handling on DB error, and 6 authentic PostgreSQL integration tests verified.
 - **Independent Task 3 (Request History Recording) Code Review:**
   - APPROVE: Dual finish/close listeners registered immediately after quota admission, single-invocation boolean guard prevents duplicate insertion, metadata-only schema strictly excludes bodies/headers/cookies, fire-and-forget async insert catches and logs write errors without blocking response, monotonic duration measurement, and 19 unit and integration tests verified.
+- **Independent Built-in Request Tester Stage 1 Code Review:**
+  - APPROVE: Safe upstream URL construction preventing traversal and double percent-encoding (`%25`), streaming pre-parse envelope cap (8 MiB), decoded body cap (1 MiB), streamed response cap (2 MiB) with stream cancellation, header sanitization excluding cookies and hop-by-hop headers, client cancellation propagation with structured HTTP 499 response, untimed `ETIMEDOUT` classified as `network_error`, timed out requests classified as `timeout`, and 51 automated tests verified.
 
 ## Implementation status classification
 
@@ -832,12 +889,15 @@ Executed and observed during the latest inspection:
    - Backend atomic monthly quota admission service (`apps/api/src/quota/quota.service.ts`) and types (`apps/api/src/quota/quota.types.ts`).
    - Backend best-effort request history recording service (`apps/api/src/history/history.service.ts`) and types (`apps/api/src/history/history.types.ts`).
    - Backend authenticated request history retrieval router (`apps/api/src/history/history.router.ts`), schema (`apps/api/src/history/history.schema.ts`), and service (`apps/api/src/history/history.service.ts`), mounted at `/api/projects/:projectId/endpoints/:endpointId/history` in `apps/api/src/app.ts`.
+   - Backend seven-day request-history retention cleanup service and scheduler (`apps/api/src/history/history.retention.ts`) and types (`apps/api/src/history/history.types.ts`).
    - Dedicated streaming JSON request-body parser (`express.json({ limit: "1mb", strict: false })`) mounted ahead of mock router in `apps/api/src/app.ts`.
    - Drizzle application schema definitions (`apps/api/src/db/app-schema.ts`) and root re-export (`apps/api/src/db/schema.ts`).
    - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
    - Next.js `/api/auth/*` proxy route.
    - Frontend auth client (`apps/web/src/lib/auth-client.ts`).
    - Frontend pages (`/sign-up`, `/sign-in`, `/dashboard`).
+   - Next.js built-in request tester execution route (`apps/web/src/app/api/test-mock/route.ts`).
+   - Built-in request tester execution runner (`apps/web/src/lib/test-runner.ts`).
 2. **Covered by automated tests:**
    - Backend database and auth integration tests (including real PostgreSQL session flows).
    - Backend project management integration tests (39 tests in `apps/api/src/projects/projects.integration.test.ts` verifying all 5 endpoints, ownership isolation, and foreign-key cascades across all 8 dependent tables).
@@ -852,43 +912,41 @@ Executed and observed during the latest inspection:
    - Backend unit tests for configuration, shutdown, and validation (7 tests in `shutdown.test.ts`).
    - Frontend proxy unit and route tests.
    - Frontend component tests (sign-up, sign-in, dashboard).
+   - Next.js request tester execution route tests (10 tests in `apps/web/src/app/api/test-mock/route.test.ts`).
+   - Request tester execution runner unit tests (41 tests in `apps/web/src/lib/test-runner.test.ts`).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
    - `npm test --workspace=@shadowapi/api`: 23 test files, 996 passing API tests in full API verification run.
-   - `npm test --workspace=@shadowapi/web`: 6 test files, 59 passing Web tests in full Web verification run.
-   - Full monorepo total: 1,055 passing tests across 29 test files (0 failures).
+   - `npm test --workspace=@shadowapi/web`: 8 test files, 110 passing Web tests in full Web verification run.
+   - Full monorepo total: 1,106 passing tests across 31 test files (0 failures).
    - `npm run typecheck`: passed across all workspaces (`apps/api` and `apps/web` with 0 errors).
    - `apps/api build`: passed (`tsc -p tsconfig.build.json` with 0 errors).
    - `apps/web build`: passed (`next build` with 0 errors).
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Repository HEAD is commit `e8dafaa` (`feat(api): add quota enforcement and request history`). Prior committed operations include `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), `853f14e` (`feat(api): implement conditional mock serving`), `0c738e4` (`feat(api): add public mock serving`), `24fd844` (`docs: document scenario condition editing`), `8bd482e` (`test(api): verify condition-only scenario updates`), `071c2fb` (`docs: document scenario deletion`), `0c6cdec` (`feat(api): add scenario deletion`), `4405571` (`docs: document scenario updating`), `6ccc467` (`feat(api): add scenario updating`), `655d9b4` (`docs: document scenario retrieval`), `17bdd8e` (`feat(api): add scenario retrieval`), `1af231f` (`feat(api): add conditional scenario creation`), `e960839` (`docs: document scenario listing`), `885051e` (`feat(api): add scenario listing`), `faf81a5` (`feat(api): add route deletion`), `df8cc88` (`docs: reconcile route updating status`), `90f23c1` (`feat(api): add route updating`), `531b283` (`docs: reconcile route retrieval status`), `66d533c` (`feat(api): add route retrieval`), `cdee81d` (`docs: reconcile route listing status`), `3cc3c75` (`feat(api): add route listing`), `6867bc0` (`docs: reconcile route creation status`), `e107333` (`feat(api): add route creation`), `4247f6e` (`feat(api): add route path normalization`), `c423b5a` (`feat(api): add endpoint deletion`), `faadc5a` (`feat(api): add endpoint updating`), `09b65e1` (`feat(api): add endpoint retrieval`), `972a65d` (`feat(api): add endpoint listing`), `b0c29d5` (`feat(api): add endpoint creation`), and project CRUD operations.
-   - The working tree contains uncommitted changes for Phase 4 Task 5 (Seven-day request-history retention cleanup):
+   - Repository HEAD is commit `18ef63e` (`feat(api): add seven-day request history retention`). Prior committed operations include `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), `853f14e` (`feat(api): implement conditional mock serving`), `0c738e4` (`feat(api): add public mock serving`), `24fd844` (`docs: document scenario condition editing`), `8bd482e` (`test(api): verify condition-only scenario updates`), `071c2fb` (`docs: document scenario deletion`), `0c6cdec` (`feat(api): add scenario deletion`), `4405571` (`docs: document scenario updating`), `6ccc467` (`feat(api): add scenario updating`), `655d9b4` (`docs: document scenario retrieval`), `17bdd8e` (`feat(api): add scenario retrieval`), `1af231f` (`feat(api): add conditional scenario creation`), `e960839` (`docs: document scenario listing`), `885051e` (`feat(api): add scenario listing`), `faf81a5` (`feat(api): add route deletion`), `df8cc88` (`docs: reconcile route updating status`), `90f23c1` (`feat(api): add route updating`), `531b283` (`docs: reconcile route retrieval status`), `66d533c` (`feat(api): add route retrieval`), `cdee81d` (`docs: reconcile route listing status`), `3cc3c75` (`feat(api): add route listing`), `6867bc0` (`docs: reconcile route creation status`), `e107333` (`feat(api): add route creation`), `4247f6e` (`feat(api): add route path normalization`), `c423b5a` (`feat(api): add endpoint deletion`), `faadc5a` (`feat(api): add endpoint updating`), `09b65e1` (`feat(api): add endpoint retrieval`), `972a65d` (`feat(api): add endpoint listing`), `b0c29d5` (`feat(api): add endpoint creation`), and project CRUD operations.
+   - The working tree contains uncommitted changes for Phase 4 Built-in Request Tester Stage 1:
      - Implementation in:
-       - `apps/api/src/history/history.types.ts` (PruneHistoryOptions and PruneHistoryResult type definitions)
-       - `apps/api/src/history/history.retention.ts` (Seven-day request history retention pruning service and in-process scheduler)
-       - `apps/api/src/history/history.retention.test.ts` (10 retention unit tests)
-       - `apps/api/src/history/history.retention.integration.test.ts` (8 retention PostgreSQL integration tests)
-       - `apps/api/src/shutdown.ts` (Added optional `stopBackgroundJobs` to shutdown lifecycle)
-       - `apps/api/src/shutdown.test.ts` (7 shutdown unit tests verifying background job teardown)
-       - `apps/api/src/server.ts` (Retention scheduler instantiation, startup on server listening, shutdown wiring)
-     - Documentation updates in all five authoritative project documents:
-       - `PRODUCT_BRIEF.md`
+       - `apps/web/src/app/api/test-mock/route.ts` (Next.js server-side test execution route)
+       - `apps/web/src/app/api/test-mock/route.test.ts` (10 route handler unit tests)
+       - `apps/web/src/lib/test-runner.ts` (Request execution engine and input validation)
+       - `apps/web/src/lib/test-runner.test.ts` (41 runner unit tests)
+     - Documentation updates in authoritative project documents:
        - `ROADMAP.md`
        - `PROJECT_STATUS.md`
        - `DECISIONS.md`
        - `README.md`
-   - These changes are currently uncommitted in the local working tree; no commit or push has occurred for Phase 4 Task 5.
+   - These changes are currently uncommitted in the local working tree; no commit or push has occurred for Phase 4 Built-in Request Tester Stage 1.
 5. **Pushed:**
-   - Local `main` is up to date with `origin/main` at commit `e8dafaa` (`feat(api): add quota enforcement and request history`). All previous features, including Quota Admission & Enforcement, Request History Recording, and Authenticated Request History Retrieval (`e8dafaa`), Mock Failure Simulation (`69edb13`), and Artificial Mock Response Delay (`fa658d8`), are pushed to `origin/main`.
-   - The Phase 4 Task 5 implementation and documentation updates are uncommitted and unpushed; no commit or push has occurred.
+   - Local `main` is up to date with `origin/main` at commit `18ef63e` (`feat(api): add seven-day request history retention`). All previous features are pushed to `origin/main`.
+   - The Phase 4 Built-in Request Tester Stage 1 implementation and documentation updates are uncommitted and unpushed; no commit or push has occurred.
 6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario deletion, updating, retrieval, creation, and listing, like all previous features, are not deployed).
+   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, and the built-in request tester runner, like all previous features, are not deployed).
 
 ## Not yet done (and not claimed)
 
-- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, and seven-day request history retention cleanup are implemented.
-- Frontend request history dashboard views, the built-in request tester, dedicated CORS preflight middleware, and path parameter extraction remain pending.
+- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, and Stage 1 of the built-in request tester (secure server route and execution runner) are implemented.
+- Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), dedicated CORS preflight middleware, and path parameter extraction remain pending.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No management API proxy route in Next.js.
@@ -910,9 +968,9 @@ Architecture / technical:
 
 ## Accepted architecture not yet implemented
 
-- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), public mock serving with conditional scenario evaluation, artificial response delay, and failure simulation (`apps/api/src/mock/`), atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording (`apps/api/src/history/`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), and seven-day request history retention cleanup service & scheduler (`apps/api/src/history/history.retention.ts`) are implemented. Remaining: frontend history dashboard views, built-in tester, and public mock CORS preflight middleware (ADR-007, ADR-016, ADR-020, ADR-021).
+- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), public mock serving with conditional scenario evaluation, artificial response delay, and failure simulation (`apps/api/src/mock/`), atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording (`apps/api/src/history/`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), seven-day request history retention cleanup service & scheduler (`apps/api/src/history/history.retention.ts`), and Stage 1 of the built-in request tester (`apps/web/src/app/api/test-mock/route.ts` and `apps/web/src/lib/test-runner.ts`) are implemented. Remaining: frontend history dashboard views, built-in Request Tester UI (Stage 2), and public mock CORS preflight middleware (ADR-007, ADR-016, ADR-020, ADR-021, ADR-022).
 - Public mock CORS policy and API key authentication runtime middleware (ADR-021).
-- 1 MiB stream-enforced request body cap on `/mock` is implemented; response body cap (1 MiB) is implemented in scenario management; 30,000 ms delay limits are implemented and verified in mock dispatch; monthly quota enforcement returning 429 is implemented and verified; history retrieval pagination limit (50 default / 100 maximum) is implemented and verified; seven-day history retention cleanup (bounded 500-item batches, transaction-level advisory locks) is implemented and verified (ADR-007, ADR-013, ADR-016, ADR-020).
+- 1 MiB stream-enforced request body cap on `/mock` is implemented; response body cap (1 MiB) is implemented in scenario management; 30,000 ms delay limits are implemented and verified in mock dispatch; monthly quota enforcement returning 429 is implemented and verified; history retrieval pagination limit (50 default / 100 maximum) is implemented and verified; seven-day history retention cleanup (bounded 500-item batches, transaction-level advisory locks) is implemented and verified; 8 MiB incoming envelope cap and 2 MiB upstream response streaming cap on `/api/test-mock` are implemented and verified (ADR-007, ADR-013, ADR-016, ADR-020, ADR-022).
 - Management API proxying in Next.js (ADR-004).
 - Account deletion cascading through application data (ADR-014, ADR-016).
 - Read-only Better Auth `check schema` script/CI step (ADR-016).
@@ -938,8 +996,8 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. Milestone **Phase 4 — Request history, failure simulation, and quotas**: Atomic monthly quota admission, quota enforcement in mock serving, asynchronous request history recording, authenticated request history retrieval, and seven-day request-history retention cleanup are complete (Tasks 1–5). The next smallest logical task is either:
-   - Implement the **built-in request tester** dashboard interface to execute and inspect mock requests, OR
+1. Milestone **Phase 4 — Request history, failure simulation, and quotas**: Atomic monthly quota admission, quota enforcement in mock serving, asynchronous request history recording, authenticated request history retrieval, seven-day request-history retention cleanup, and Stage 1 of the built-in request tester are complete (Tasks 1–5 + Tester Stage 1). The next smallest logical task is either:
+   - Implement the **built-in request tester UI** (Stage 2) dashboard component to interactively construct, execute, and inspect mock requests, OR
    - Implement frontend **request history dashboard views**.
 2. Implement the frontend **management API proxy** or request history dashboard views.
 3. Establish **CI configuration** (GitHub Actions) for typecheck, build, and test suites.
