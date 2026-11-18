@@ -313,12 +313,12 @@ user-facing errors improved, and behavior documented.
 
 Tasks:
 
-- Implement API key authentication for mock endpoints (cryptographic generation, hash-only storage,
-  optional UTC expiration, immediate revocation).
+- Implement API key authentication for mock endpoints:
+  - Task 5A: Per-endpoint API key management API (`POST`, `GET`, `POST /:apiKeyId/revoke`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/api-keys`) with 256-bit CSPRNG key generation (`sh_live_...`), SHA-256 hash storage, display prefixes, one-time raw key disclosure, optional future expiration validation, idempotent revocation, atomic deletion, and multi-tenant isolation (complete: verified with 53 tests; uncommitted in local working tree).
+  - Task 5B: Mock API key authentication runtime middleware (cryptographic hash lookup, optional UTC expiration validation, revoked key rejection, public mock request authentication) (Next backend task; not yet implemented).
 - Implement per-endpoint CORS configuration:
   - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: committed in `e614e2c`).
-  - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (complete: origin matching, preflight 204 short-circuit before quota/history, malformed header 400s, Vary merging, and scenario header protection verified with 23 integration and 43 unit tests; uncommitted in local working tree).
-  - Next backend task: Task 5 (API Key Management & Mock Key Authentication).
+  - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (complete: origin matching, preflight 204 short-circuit before quota/history, malformed header 400s, Vary merging, and scenario header protection verified with 23 integration and 43 unit tests; committed in `5e0b14b`).
 - Review security limits (stream-enforced body caps, rate limits, headers).
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
