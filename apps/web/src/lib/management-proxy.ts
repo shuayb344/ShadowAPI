@@ -81,6 +81,8 @@ export interface ManagementProxyOptions {
   upstreamTimeoutMs?: number;
   /** Overrides the default max request body bytes. Intended for tests. */
   maxRequestBodyBytes?: number;
+  /** Base path for upstream routing. Defaults to "/api/projects". */
+  basePath?: string;
 }
 
 class ManagementProxyConfigError extends Error {}
@@ -136,6 +138,7 @@ function buildUpstreamUrl(
   baseUrl: URL,
   segments: readonly string[],
   search: string,
+  basePath: string = "/api/projects",
 ): URL {
   for (const segment of segments) {
     if (
@@ -148,8 +151,9 @@ function buildUpstreamUrl(
   }
 
   const url = new URL(baseUrl.href);
+  const normalizedBasePath = basePath.replace(/\/+$/, "");
   const suffix = segments.join("/");
-  url.pathname = suffix ? `/api/projects/${suffix}` : "/api/projects";
+  url.pathname = suffix ? `${normalizedBasePath}/${suffix}` : normalizedBasePath;
   url.search = search;
   return url;
 }
@@ -275,6 +279,7 @@ export function createManagementProxyHandler(
     options.upstreamTimeoutMs ?? MANAGEMENT_PROXY_UPSTREAM_TIMEOUT_MS;
   const maxRequestBodyBytes =
     options.maxRequestBodyBytes ?? MANAGEMENT_PROXY_MAX_REQUEST_BODY_BYTES;
+  const basePath = options.basePath ?? "/api/projects";
 
   return async function handleManagementProxyRequest(request, context) {
     if (request.signal.aborted) {
@@ -312,6 +317,7 @@ export function createManagementProxyHandler(
         baseUrl,
         segments,
         new URL(request.url).search,
+        basePath,
       );
     } catch {
       return errorResponse(400, "invalid management path");

@@ -733,3 +733,101 @@ describe("management proxy configuration", () => {
     );
   });
 });
+
+describe("management proxy with custom basePath (e.g. /api/account)", () => {
+  const env = (name: string) =>
+    name === "API_BASE_URL" ? "http://127.0.0.1:3001" : undefined;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("routes to custom basePath when path is empty (e.g. DELETE /api/account)", async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }));
+    const handler = createManagementProxyHandler(env, {
+      basePath: "/api/account",
+    });
+
+    const request = new Request("http://localhost:3000/api/account", {
+      method: "DELETE",
+      headers: { cookie: "better-auth.session_token=test-token" },
+    });
+    const response = await handler(request);
+
+    expect(response.status).toBe(204);
+    expect(response.body).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe("http://127.0.0.1:3001/api/account");
+    expect(init?.method).toBe("DELETE");
+    expect(new Headers(init?.headers).get("cookie")).toBe(
+      "better-auth.session_token=test-token",
+    );
+  });
+
+  it("preserves query parameters on custom basePath", async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }));
+    const handler = createManagementProxyHandler(env, {
+      basePath: "/api/account",
+    });
+
+    const request = new Request(
+      "http://localhost:3000/api/account?dryRun=true&reason=cleanup",
+      { method: "DELETE" },
+    );
+    const response = await handler(request);
+
+    expect(response.status).toBe(204);
+    const [url] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(
+      "http://127.0.0.1:3001/api/account?dryRun=true&reason=cleanup",
+    );
+  });
+
+  it("forwards upstream 401 Unauthorized for unauthenticated requests", async () => {
+    const fetchMock = stubFetch(
+      Response.json(
+        { error: "Unauthorized", message: "Authentication required" },
+        { status: 401 },
+      ),
+    );
+    const handler = createManagementProxyHandler(env, {
+      basePath: "/api/account",
+    });
+
+    const request = new Request("http://localhost:3000/api/account", {
+      method: "DELETE",
+    });
+    const response = await handler(request);
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toEqual({
+      error: "Unauthorized",
+      message: "Authentication required",
+    });
+  });
+
+  it("forwards upstream Set-Cookie headers on account deletion", async () => {
+    const headers = new Headers();
+    headers.append(
+      "set-cookie",
+      "better-auth.session_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    );
+    const fetchMock = stubFetch(new Response(null, { status: 204, headers }));
+    const handler = createManagementProxyHandler(env, {
+      basePath: "/api/account",
+    });
+
+    const request = new Request("http://localhost:3000/api/account", {
+      method: "DELETE",
+      headers: { cookie: "better-auth.session_token=active" },
+    });
+    const response = await handler(request);
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("set-cookie")).toContain(
+      "better-auth.session_token=",
+    );
+  });
+});
