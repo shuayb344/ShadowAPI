@@ -97,8 +97,10 @@ ownership isolation.
 > foreign key referencing `auth.user.id` (`ON DELETE cascade`) are implemented and applied via migration 0001.
 > Backend project management CRUD (`POST /api/projects`, `GET /api/projects`, `GET /api/projects/:projectId`,
 > `PATCH /api/projects/:projectId`, `DELETE /api/projects/:projectId`) is implemented and verified with 39
-> integration tests covering ownership isolation and full cascading deletions. Google OAuth end-to-end flow
-> and management API proxying remain outstanding. Phase 2 is not complete.
+> integration tests covering ownership isolation and full cascading deletions. Backend account deletion cascade
+> (`DELETE /api/account`) is implemented and verified with 8 integration tests against PostgreSQL covering cascade
+> deletion across all 11 dependent tables, multi-user isolation, immediate session invalidation, and parameter immunity.
+> Google OAuth end-to-end flow and management API proxying remain outstanding. Phase 2 is not complete.
 
 Tasks:
 
@@ -116,6 +118,7 @@ Tasks:
   ownership checks complete and verified in integration tests).
 - Implement project management (create/list/view/rename/delete) (complete: POST, GET, GET /:id, PATCH, DELETE implemented and tested).
 - Test ownership isolation (complete: verified across project endpoints in PostgreSQL integration tests).
+- Implement authenticated account deletion cascade (`DELETE /api/account`) (complete: verified with 8 PostgreSQL integration tests in `apps/api/src/account/account.integration.test.ts`).
 
 **Exit criteria**
 
@@ -125,6 +128,7 @@ Tasks:
 - [ ] Email/password and Google sign-in flows are verified end to end.
 - [ ] Better Auth is verified behind the same-origin proxy (session cookie and Google callback).
 - [x] Project deletion behavior for related records is implemented and tested.
+- [x] Account deletion cascade behavior across all user-dependent tables is implemented and tested (test observed: verified in `apps/api/src/account/account.integration.test.ts`).
 
 ## Phase 3 — Endpoints and scenarios
 
@@ -315,7 +319,9 @@ Tasks:
 
 - Implement API key authentication for mock endpoints:
   - Task 5A: Per-endpoint API key management API (`POST`, `GET`, `POST /:apiKeyId/revoke`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/api-keys`) with 256-bit CSPRNG key generation (`sh_live_...`), SHA-256 hash storage, display prefixes, one-time raw key disclosure, optional future expiration validation, idempotent revocation, atomic deletion, and multi-tenant isolation (complete: verified with 53 tests; committed in `e03390e`).
-  - Task 5B: Mock API key authentication runtime middleware (complete: Step 3.6 runtime authentication, raw header extraction via `req.rawHeaders` to prevent duplicate header merging/dropping, single-statement PostgreSQL snapshot evaluation, public endpoint immunity for zero-key endpoints, protected endpoint rejection matrix [401 missing/invalid/revoked/expired, 400 conflicting/duplicates], revocation precedence over expiration, cross-endpoint key isolation, CORS header preservation, and pre-quota / pre-history execution; verified with 44 tests [14 utils unit + 30 mock integration in Suite 14]; uncommitted in local working tree).
+  - Task 5B: Mock API key authentication runtime middleware (complete: Step 3.6 runtime authentication, raw header extraction via `req.rawHeaders` to prevent duplicate header merging/dropping, single-statement PostgreSQL snapshot evaluation, public endpoint immunity for zero-key endpoints, protected endpoint rejection matrix [401 missing/invalid/revoked/expired, 400 conflicting/duplicates], revocation precedence over expiration, cross-endpoint key isolation, CORS header preservation, and pre-quota / pre-history execution; verified with 44 tests [14 utils unit + 30 mock integration in Suite 14]; committed in `acc7f2f`).
+- Implement account deletion:
+  - Task 6: Account deletion cascade endpoint (complete: `DELETE /api/account` with 204 No Content empty responses, strict `req.user.id` scoping, atomic cascading deletion across all 11 user-dependent database tables, immediate session invalidation, and multi-user isolation; verified with 8 integration tests in `apps/api/src/account/account.integration.test.ts`; uncommitted in local working tree).
 - Implement per-endpoint CORS configuration:
   - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: committed in `e614e2c`).
   - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (complete: origin matching, preflight 204 short-circuit before quota/history, malformed header 400s, Vary merging, and scenario header protection verified with 23 integration and 43 unit tests; committed in `5e0b14b`).

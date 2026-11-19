@@ -2,6 +2,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { toNodeHandler } from "better-auth/node";
 
 import type { Auth } from "./auth/auth.js";
+import { createAccountRouter } from "./account/account.router.js";
 import { createApiKeysRouter } from "./api-keys/api-keys.router.js";
 import { createCorsRouter } from "./cors/cors.router.js";
 import type { Database } from "./db/client.js";
@@ -65,6 +66,10 @@ export function createApp(options: AppOptions): Express {
   app.use(express.json({ limit: "1mb" }));
 
   if (options.db) {
+    app.use(
+      "/api/account",
+      createAccountRouter({ db: options.db, auth: options.auth }),
+    );
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/api-keys",
       createApiKeysRouter({ db: options.db, auth: options.auth }),

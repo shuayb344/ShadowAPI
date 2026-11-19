@@ -21,11 +21,13 @@
   sign-up, sign-in, and protected dashboard with sign-out), the complete application database
   schema (projects, endpoints, routes, scenarios, scenario_conditions, api_keys, endpoint_cors,
   usage_records, request_history) with the cross-schema `projects.owner_id -> auth.user.id` foreign
-  key, and backend project management CRUD (`POST /api/projects`, `GET /api/projects`,
+  key, backend project management CRUD (`POST /api/projects`, `GET /api/projects`,
   `GET /api/projects/:projectId`, `PATCH /api/projects/:projectId`, `DELETE /api/projects/:projectId`)
-  with strict session authentication, parameter validation, and user ownership isolation are implemented
-  and locally verified with 39 integration tests against PostgreSQL. Google OAuth end-to-end, live
-  browser-to-proxy-to-Express testing, and frontend management API proxying remain outstanding.
+  with strict session authentication, parameter validation, and user ownership isolation (39 integration tests),
+  and backend account deletion cascade (`DELETE /api/account`) with strict session authentication, scoping
+  exclusively to `req.user.id`, PostgreSQL foreign-key cascades across all 11 user-dependent tables, and
+  immediate session invalidation, verified with 8 integration tests against PostgreSQL. Google OAuth end-to-end,
+  live browser-to-proxy-to-Express testing, and frontend management API proxying remain outstanding.
 - **Phase 3:** Backend endpoint creation (`POST /api/projects/:projectId/endpoints`), endpoint listing
   (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval
   (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint updating
@@ -47,7 +49,7 @@
   are implemented in a dedicated module (`apps/api/src/scenarios/`) and locally verified with 207 scenario tests: 175 PostgreSQL integration tests plus 32 schema unit tests.
   Mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, and response dispatch are implemented in `apps/api/src/mock/`
   and locally verified with 43 evaluator unit tests (`mock.evaluator.test.ts`) and 87 integration tests against PostgreSQL (`mock.integration.test.ts`) (130 mock tests). All 10 Phase 3 exit criteria are satisfied.
-- **Phase 4:** Atomic monthly quota admission (`apps/api/src/quota/`) is implemented in `quota.service.ts` and verified with 21 tests (10 unit tests in `quota.test.ts` and 11 PostgreSQL integration tests in `quota.integration.test.ts`), handling UTC calendar months, stored `quota_limit` preservation on conflict, zero-quota rejection, and concurrency safety. Quota admission is integrated into public mock serving (`apps/api/src/mock/mock.router.ts`), executing after HTTP method matching and returning HTTP 429 Too Many Requests (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`) with HEAD response body suppression, verified with 6 integration tests in Suite 11 of `mock.integration.test.ts`. Best-effort asynchronous metadata-only request history recording (`apps/api/src/history/`) is implemented in `history.service.ts` and verified with 11 tests (6 unit tests in `history.test.ts` and 5 PostgreSQL integration tests in `history.integration.test.ts`), registering monotonic high-resolution timing (`process.hrtime.bigint()`) and dual `finish`/`close` single-invocation response listeners immediately after quota admission, recording metadata only without request/response bodies, query strings, headers, or cookies, and logging database write failures to stderr without blocking or altering responses, verified with 8 integration tests in Suite 12 of `mock.integration.test.ts`. Authenticated request-history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`) is implemented in `history.router.ts` and `history.service.ts`, enforcing Better Auth session authentication, verifying endpoint ownership and parent project membership in a single join query, masking missing or unauthorized resources with generic HTTP 404s (`Project not found`), enforcing strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking, and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests in `history.router.integration.test.ts`. Seven-day request-history retention cleanup (`apps/api/src/history/history.retention.ts`) is implemented and verified with 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`), executing out-of-band on a background scheduler with bounded batching (500 records per batch, max 10 batches per run), transaction-level advisory locks (`pg_try_advisory_xact_lock`), exact cutoff boundary math, and graceful server shutdown integration in `apps/api/src/shutdown.ts`. Stage 1 of the built-in request tester (secure Next.js server-side request execution route `POST /api/test-mock` and runner engine `apps/web/src/lib/test-runner.ts`) is implemented and verified with 51 tests (10 route tests and 41 runner unit tests). Authenticated project monthly usage and quota retrieval (`GET /api/projects/:projectId/usage`) is implemented in `apps/api/src/quota/` and `apps/api/src/projects/` (committed in `9fe0897`). Per-endpoint CORS rule management (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) is implemented in `apps/api/src/cors/` (committed in `e614e2c`), verified with 68 dedicated tests. Per-endpoint CORS runtime middleware and mock preflight handling (`/mock`) is implemented in `apps/api/src/mock/mock.router.ts` and `apps/api/src/cors/cors.utils.ts` (Task 4B, committed in `5e0b14b`), verified with 23 PostgreSQL integration tests in Suite 13 of `mock.integration.test.ts` and 43 unit tests in `cors.utils.test.ts`. Per-endpoint API key management (`POST /`, `GET /`, `POST /:apiKeyId/revoke`, `DELETE /:apiKeyId` under `/api/projects/:projectId/endpoints/:endpointId/api-keys`) is implemented in `apps/api/src/api-keys/` (Task 5A, committed in `e03390e`), verified with 53 dedicated tests (13 utils unit tests, 19 schema unit tests, and 21 PostgreSQL integration tests), featuring 256-bit CSPRNG key generation (`sh_live_...`), SHA-256 hash-only storage, display prefixing, one-time raw key disclosure, optional future expiration validation, idempotent revocation, atomic deletion, and multi-tenant isolation. Public mock API key authentication runtime middleware (`apps/api/src/mock/mock.router.ts` and `apps/api/src/api-keys/api-keys.utils.ts`) is implemented (Task 5B, uncommitted in working tree), verified with 44 dedicated tests (14 unit tests in `api-keys.utils.test.ts` and 30 integration tests in Suite 14 of `mock.integration.test.ts`), featuring raw HTTP header inspection (`rawHeaders`) preventing duplicate header merging or dropping, single-statement PostgreSQL snapshot evaluation of endpoint protection and credential match, complete public endpoint immunity for zero-key endpoints, strict rejection of missing, invalid, revoked, and expired credentials, revocation precedence over expiration, duplicate header handling (identical accepted, conflicting rejected with 400), cross-endpoint key isolation, pre-route / pre-quota / pre-history execution (zero quota consumed and zero history written on rejection), and CORS header preservation on authentication failures. Frontend history dashboard views and the Request Tester UI remain outstanding. Phase 4 is in progress.
+- **Phase 4:** Atomic monthly quota admission (`apps/api/src/quota/`) is implemented in `quota.service.ts` and verified with 21 tests (10 unit tests in `quota.test.ts` and 11 PostgreSQL integration tests in `quota.integration.test.ts`), handling UTC calendar months, stored `quota_limit` preservation on conflict, zero-quota rejection, and concurrency safety. Quota admission is integrated into public mock serving (`apps/api/src/mock/mock.router.ts`), executing after HTTP method matching and returning HTTP 429 Too Many Requests (`{ error: "Too Many Requests", message: "Monthly request quota exhausted" }`) with HEAD response body suppression, verified with 6 integration tests in Suite 11 of `mock.integration.test.ts`. Best-effort asynchronous metadata-only request history recording (`apps/api/src/history/`) is implemented in `history.service.ts` and verified with 11 tests (6 unit tests in `history.test.ts` and 5 PostgreSQL integration tests in `history.integration.test.ts`), registering monotonic high-resolution timing (`process.hrtime.bigint()`) and dual `finish`/`close` single-invocation response listeners immediately after quota admission, recording metadata only without request/response bodies, query strings, headers, or cookies, and logging database write failures to stderr without blocking or altering responses, verified with 8 integration tests in Suite 12 of `mock.integration.test.ts`. Authenticated request-history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`) is implemented in `history.router.ts` and `history.service.ts`, enforcing Better Auth session authentication, verifying endpoint ownership and parent project membership in a single join query, masking missing or unauthorized resources with generic HTTP 404s (`Project not found`), enforcing strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking, and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests in `history.router.integration.test.ts`. Seven-day request-history retention cleanup (`apps/api/src/history/history.retention.ts`) is implemented and verified with 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`), executing out-of-band on a background scheduler with bounded batching (500 records per batch, max 10 batches per run), transaction-level advisory locks (`pg_try_advisory_xact_lock`), exact cutoff boundary math, and graceful server shutdown integration in `apps/api/src/shutdown.ts`. Stage 1 of the built-in request tester (secure Next.js server-side request execution route `POST /api/test-mock` and runner engine `apps/web/src/lib/test-runner.ts`) is implemented and verified with 51 tests (10 route tests and 41 runner unit tests). Authenticated project monthly usage and quota retrieval (`GET /api/projects/:projectId/usage`) is implemented in `apps/api/src/quota/` and `apps/api/src/projects/` (committed in `9fe0897`). Per-endpoint CORS rule management (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) is implemented in `apps/api/src/cors/` (committed in `e614e2c`), verified with 68 dedicated tests. Per-endpoint CORS runtime middleware and mock preflight handling (`/mock`) is implemented in `apps/api/src/mock/mock.router.ts` and `apps/api/src/cors/cors.utils.ts` (Task 4B, committed in `5e0b14b`), verified with 23 PostgreSQL integration tests in Suite 13 of `mock.integration.test.ts` and 43 unit tests in `cors.utils.test.ts`. Per-endpoint API key management (`POST /`, `GET /`, `POST /:apiKeyId/revoke`, `DELETE /:apiKeyId` under `/api/projects/:projectId/endpoints/:endpointId/api-keys`) is implemented in `apps/api/src/api-keys/` (Task 5A, committed in `e03390e`), verified with 53 dedicated tests (13 utils unit tests, 19 schema unit tests, and 21 PostgreSQL integration tests), featuring 256-bit CSPRNG key generation (`sh_live_...`), SHA-256 hash-only storage, display prefixing, one-time raw key disclosure, optional future expiration validation, idempotent revocation, atomic deletion, and multi-tenant isolation. Public mock API key authentication runtime middleware (`apps/api/src/mock/mock.router.ts` and `apps/api/src/api-keys/api-keys.utils.ts`) is implemented (Task 5B, committed in `acc7f2f`), verified with 44 dedicated tests (14 unit tests in `api-keys.utils.test.ts` and 30 integration tests in Suite 14 of `mock.integration.test.ts`), featuring raw HTTP header inspection (`rawHeaders`) preventing duplicate header merging or dropping, single-statement PostgreSQL snapshot evaluation of endpoint protection and credential match, complete public endpoint immunity for zero-key endpoints, strict rejection of missing, invalid, revoked, and expired credentials, revocation precedence over expiration, duplicate header handling (identical accepted, conflicting rejected with 400), cross-endpoint key isolation, pre-route / pre-quota / pre-history execution (zero quota consumed and zero history written on rejection), and CORS header preservation on authentication failures. Backend account deletion cascade (`DELETE /api/account`) is implemented (Task 6, uncommitted in working tree), verified with 8 dedicated integration tests in `apps/api/src/account/account.integration.test.ts`, featuring strict `req.user.id` scoping, 204 No Content empty responses, atomic deletion cascading across all 11 user-dependent database tables, immediate session invalidation, multi-user isolation, and client-supplied parameter immunity. Frontend history dashboard views and the Request Tester UI remain outstanding. Phase 4 is in progress.
 
 ## Verified accomplishments
 
@@ -947,9 +949,55 @@
 - **Dedicated Task 5B tests (44 tests):**
   - `apps/api/src/api-keys/api-keys.utils.test.ts` (14 new unit tests; 27 unit tests total): verifies pairwise extraction, case-insensitivity, whitespace trimming, whitespace-only ignoring, identical duplicate acceptance, conflicting duplicate rejection, Bearer token extraction, multi-token rejection, unsupported scheme rejection, cross-header conflict detection, matching cross-header resolution, and zero credential leakage on error variants.
   - `apps/api/src/mock/mock.integration.test.ts` Suite 14 (30 integration tests; 154 integration tests total): public endpoint immunity across all 7 malformed/conflicting scenarios, protected endpoint rejection matrix, identical duplicate header acceptance, Bearer authorization, cross-endpoint isolation, revocation precedence over expiration, quota and history recording bypass, CORS preflight functionality, and CORS header preservation on 400/401 responses.
+- **Status:** Implemented, tested, independently code-reviewed, and approved (Verdict: APPROVE, 0 findings). Committed in `acc7f2f`.
+
+### 22. Backend Account Deletion Cascade Endpoint (Backend Completion Audit — Task 6)
+- **Module & mounting:**
+  - `createAccountRouter` implemented in dedicated module `apps/api/src/account/account.router.ts`.
+  - Mounted under `/api/account` in `apps/api/src/app.ts` when database is available.
+- **Authentication & identity scoping:**
+  - Protected by `requireAuth(auth)` middleware.
+  - Target user identity is derived strictly and exclusively from the authenticated session (`req.user.id`).
+  - Never accepts client-supplied user IDs from request body, query parameters, or URL path parameters.
+- **Deletion mechanics & response:**
+  - Single atomic statement executes `DELETE FROM auth.user WHERE id = req.user.id RETURNING id`.
+  - Missing or already deleted accounts return HTTP 404 Not Found (`{"error": "Not Found", "message": "Account not found"}`).
+  - Successful deletion returns HTTP 204 No Content with an empty response body (`res.status(204).end()`).
+- **PostgreSQL cascade across all 11 dependent tables:**
+  - Relies entirely on database-level `ON DELETE CASCADE` foreign keys across all 11 user-dependent tables:
+    1. `auth.user` (deleted directly by statement)
+    2. `auth.account` (`user_id -> auth.user.id ON DELETE CASCADE`)
+    3. `auth.session` (`user_id -> auth.user.id ON DELETE CASCADE`)
+    4. `public.projects` (`owner_id -> auth.user.id ON DELETE CASCADE`)
+    5. `public.endpoints` (`project_id -> projects.id ON DELETE CASCADE`)
+    6. `public.routes` (`endpoint_id -> endpoints.id ON DELETE CASCADE`)
+    7. `public.scenarios` (`route_id -> routes.id ON DELETE CASCADE`)
+    8. `public.scenario_conditions` (`scenario_id -> scenarios.id ON DELETE CASCADE`)
+    9. `public.api_keys` (`endpoint_id -> endpoints.id ON DELETE CASCADE`)
+    10. `public.endpoint_cors` (`endpoint_id -> endpoints.id ON DELETE CASCADE`)
+    11. `public.usage_records` (`project_id -> projects.id ON DELETE CASCADE`)
+    12. `public.request_history` (`project_id -> projects.id ON DELETE CASCADE`, `endpoint_id -> endpoints.id ON DELETE CASCADE`)
+- **Immediate session invalidation:**
+  - Deleting `auth.user` immediately cascade-deletes all active session records in `auth.session`.
+  - Per ADR-016, session cookie caching is disabled; subsequent requests using the deleted session token query PostgreSQL and immediately receive HTTP 401 Unauthorized.
+- **Dedicated Task 6 integration tests (8 tests in `apps/api/src/account/account.integration.test.ts`):**
+  - **Suite 1: Authentication and Session Rejection (401):**
+    - `1.1`: Rejects unauthenticated deletion request with HTTP 401.
+    - `1.2`: Rejects deletion request with non-existent session cookie with HTTP 401.
+    - `1.3`: Rejects deletion request with expired session timestamp with HTTP 401, verifying user data is not deleted.
+  - **Suite 2: Complete Account Deletion and Cascade Verification (204 + empty response):**
+    - `2.1`: Deletes account returning HTTP 204 with empty body, and verifies targeted primary key removal across all 11 dependent tables.
+  - **Suite 3: Multi-User Data Isolation:**
+    - `3.1`: Deletes User A while leaving User B and all User B's resources across all 11 tables completely intact, and confirms User B can still successfully make authenticated requests.
+  - **Suite 4: Immediate Session Invalidation After Account Deletion:**
+    - `4.1`: Reusing User A's previously valid session cookie after deletion fails immediately with HTTP 401 across both `DELETE /api/account` and `GET /api/projects`.
+  - **Suite 5: Client-Supplied Parameter Immunity:**
+    - `5.1`: Ignores client-supplied `userId` in request body and only deletes the authenticated caller.
+    - `5.2`: Ignores client-supplied `userId` in query parameters and only deletes the authenticated caller.
 - **Status:** Implemented, tested, independently code-reviewed, and approved (Verdict: APPROVE, 0 findings). Uncommitted in local working tree.
 
-### 22. Relevant commit history
+### 23. Relevant commit history
+- `acc7f2f` `feat(api): enforce mock endpoint API key authentication`
 - `e03390e` `feat(api): add per-endpoint API key management`
 - `5e0b14b` `feat(api): enforce per-endpoint CORS at runtime`
 - `e614e2c` `feat(api): add per-endpoint CORS management`
@@ -1010,10 +1058,11 @@
 - `34cd4ab` `feat: add local PostgreSQL development setup`
 - `d04dfd3` `feat: establish initial application foundation`
 
-### 23. Verification and test execution results
+### 24. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test --workspace=@shadowapi/api` (full API test suite):
-  - **API:** 29 test files, 1,227 passed in full API verification run (0 failures):
+  - **API:** 30 test files, 1,235 passed in full API verification run (0 failures):
+    - `src/account/account.integration.test.ts` (8 tests)
     - `src/api-keys/api-keys.integration.test.ts` (21 tests)
     - `src/api-keys/api-keys.schema.test.ts` (19 tests)
     - `src/api-keys/api-keys.utils.test.ts` (27 tests: 13 for Task 5A + 14 for Task 5B)
@@ -1043,7 +1092,7 @@ Executed and observed during the latest inspection:
     - `src/shutdown.test.ts` (7 tests)
     - `src/app.test.ts` (3 tests)
     - `src/db/client.test.ts` (1 test)
-  - **Sequential execution & database concurrency fix:** Configured with `fileParallelism: false` in `apps/api/vitest.config.ts`. API test files execute sequentially against the shared local PostgreSQL test database (`shadowapi_test`), preventing the identified cross-file cleanup race caused by parallel execution. Executed under Node 22 LTS, passing all 1,227 tests across 29 test files with 0 worker errors and 0 failures.
+  - **Sequential execution & database concurrency fix:** Configured with `fileParallelism: false` in `apps/api/vitest.config.ts`. API test files execute sequentially against the shared local PostgreSQL test database (`shadowapi_test`), preventing the identified cross-file cleanup race caused by parallel execution. Executed under Node 22 LTS, passing all 1,235 tests across 30 test files with 0 worker errors and 0 failures.
 - **Command:** `npm test --workspace=@shadowapi/web` (full Web test suite):
   - **Web:** 10 test files, 161 passed in full Web verification run (0 failures):
     - `src/lib/management-proxy.test.ts` (43 tests)
@@ -1057,7 +1106,7 @@ Executed and observed during the latest inspection:
     - `src/app/api/auth/[...path]/route.test.ts` (4 tests)
     - `src/lib/auth-client.test.ts` (3 tests)
 - **Monorepo test baseline:**
-  - The monorepo passed 1,388 tests total across 39 test files (1,227 API tests across 29 test files + 161 Web tests across 10 test files) with 0 failures.
+  - The monorepo passed 1,396 tests total across 40 test files (1,235 API tests across 30 test files + 161 Web tests across 10 test files) with 0 failures.
 - **Command:** `npm run typecheck` (complete TypeScript typecheck across workspaces):
   - `@shadowapi/api`: passed (`tsc -p tsconfig.json` with 0 errors).
   - `@shadowapi/web`: passed (`tsc -p tsconfig.json` with 0 errors).
@@ -1143,37 +1192,36 @@ Executed and observed during the latest inspection:
    - Management API proxy unit tests (43 tests in `apps/web/src/lib/management-proxy.test.ts`).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified during this inspection:**
-   - `npm test --workspace=@shadowapi/api`: 29 test files, 1,227 passing API tests in full API verification run.
+   - `npm test --workspace=@shadowapi/api`: 30 test files, 1,235 passing API tests in full API verification run.
    - `npm test --workspace=@shadowapi/web`: 10 test files, 161 passing Web tests in full Web verification run.
-   - Full monorepo total: 1,388 passing tests across 39 test files (0 failures).
+   - Full monorepo total: 1,396 passing tests across 40 test files (0 failures).
    - `npm run typecheck`: passed across all workspaces (`apps/api` and `apps/web` with 0 errors).
    - `apps/api build`: passed (`tsc -p tsconfig.build.json` with 0 errors).
    - `apps/web build`: passed (`next build` with 0 errors).
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Repository HEAD is commit `e03390e` (`feat(api): add per-endpoint API key management`). Prior committed operations include `5e0b14b` (`feat(api): enforce per-endpoint CORS at runtime`), `e614e2c` (`feat(api): add per-endpoint CORS management`), `9fe0897` (`feat(api): add project usage retrieval`), `37d297f` (`feat(web): add management API proxy`), `b644d93` (`feat(web): add secure mock request execution route`), `18ef63e` (`feat(api): add seven-day request history retention`), `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), and project CRUD operations.
-   - Backend Completion Audit Tasks 1, 2, 3, 4A, 4B, and 5A are committed.
-   - Task 5B (Mock Runtime API Key Authentication) is implemented, tested (14 utils unit tests, 30 integration tests in Suite 14), independently reviewed, and approved. It is currently uncommitted in the local working tree; no commit or push has occurred for Task 5B.
+   - Repository HEAD is commit `acc7f2f` (`feat(api): enforce mock endpoint API key authentication`). Prior committed operations include `e03390e` (`feat(api): add per-endpoint API key management`), `5e0b14b` (`feat(api): enforce per-endpoint CORS at runtime`), `e614e2c` (`feat(api): add per-endpoint CORS management`), `9fe0897` (`feat(api): add project usage retrieval`), `37d297f` (`feat(web): add management API proxy`), `b644d93` (`feat(web): add secure mock request execution route`), `18ef63e` (`feat(api): add seven-day request history retention`), `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), and project CRUD operations.
+   - Backend Completion Audit Tasks 1, 2, 3, 4A, 4B, 5A, and 5B are committed.
+   - Task 6 (Account Deletion Cascade Endpoint) is implemented, tested (8 integration tests in `apps/api/src/account/account.integration.test.ts`), independently reviewed, and approved. It is currently uncommitted in the local working tree; no commit or push has occurred for Task 6.
 5. **Pushed:**
-   - Local `main` is at `e03390e` matching `origin/main`.
-   - Task 5B implementation changes and documentation updates are uncommitted and unpushed.
+   - Local `main` is ahead of `origin/main` by 1 commit (`acc7f2f`).
+   - Task 6 implementation changes and documentation updates are uncommitted and unpushed.
 6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, CORS management API, CORS runtime middleware, API key management API, mock runtime API key authentication, the built-in request tester runner, and the management API proxy, like all previous features, are not deployed).
+   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, CORS management API, CORS runtime middleware, API key management API, mock runtime API key authentication, account deletion cascade endpoint, the built-in request tester runner, and the management API proxy, like all previous features, are not deployed).
 
 ## Not yet done (and not claimed)
 
-- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, Stage 1 of the built-in request tester (secure server route and execution runner), the same-origin Next.js management API proxy (`/api/projects/*`), authenticated project usage retrieval (`/api/projects/:projectId/usage`), per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint CORS runtime middleware & preflight handling (`/mock`), per-endpoint API key management (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), and public mock runtime API key authentication (`/mock`) are implemented.
-- Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), and path parameter extraction remain pending.
+- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, Stage 1 of the built-in request tester (secure server route and execution runner), the same-origin Next.js management API proxy (`/api/projects/*`), authenticated project usage retrieval (`/api/projects/:projectId/usage`), per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint CORS runtime middleware & preflight handling (`/mock`), per-endpoint API key management (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), public mock runtime API key authentication (`/mock`), and backend account deletion cascade endpoint (`DELETE /api/account`) are implemented.
+- Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), frontend account deletion user flow, and path parameter extraction remain pending.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No CI workflow or lint/formatting tooling configured.
 - No deployment configured or verified — **nothing is deployed**.
-- No account deletion user flow.
 
 ## Unresolved questions and items requiring validation
 
 Product / design:
-- Verification of Better Auth's actual session/account cascade behavior on user deletion (ADR-016).
+- None. (Verification of Better Auth's actual session/account cascade behavior on user deletion under ADR-016 has been verified in `apps/api/src/account/account.integration.test.ts`).
 
 Architecture / technical:
 - Live browser-to-proxy-to-Express integration validation with cookies, `trustedOrigins`, and Google callback (ADR-004).
@@ -1184,16 +1232,14 @@ Architecture / technical:
 
 ## Accepted architecture not yet implemented
 
-- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), public mock serving with conditional scenario evaluation, artificial response delay, and failure simulation (`apps/api/src/mock/`), atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording (`apps/api/src/history/`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), seven-day request history retention cleanup service & scheduler (`apps/api/src/history/history.retention.ts`), Stage 1 of the built-in request tester (`apps/web/src/app/api/test-mock/route.ts` and `apps/web/src/lib/test-runner.ts`), the same-origin Next.js management API proxy (`apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts`), authenticated project usage retrieval (`GET /api/projects/:projectId/usage`), per-endpoint CORS management API (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint CORS runtime middleware & preflight handling (`/mock`), per-endpoint API key management API (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), and public mock runtime API key authentication (`/mock`) are implemented. Remaining: frontend history dashboard views and built-in Request Tester UI (Stage 2) (ADR-007, ADR-016, ADR-020, ADR-021, ADR-022).
+- Route path normalization (`apps/api/src/routes/routes.utils.ts`), route CRUD management (`apps/api/src/routes/routes.router.ts`), scenario CRUD management (`apps/api/src/scenarios/scenarios.router.ts`), public mock serving with conditional scenario evaluation, artificial response delay, and failure simulation (`apps/api/src/mock/`), atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording (`apps/api/src/history/`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), seven-day request history retention cleanup service & scheduler (`apps/api/src/history/history.retention.ts`), Stage 1 of the built-in request tester (`apps/web/src/app/api/test-mock/route.ts` and `apps/web/src/lib/test-runner.ts`), the same-origin Next.js management API proxy (`apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts`), authenticated project usage retrieval (`GET /api/projects/:projectId/usage`), per-endpoint CORS management API (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint CORS runtime middleware & preflight handling (`/mock`), per-endpoint API key management API (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), public mock runtime API key authentication (`/mock`), and backend account deletion cascade (`DELETE /api/account`) are implemented. Remaining: frontend history dashboard views, built-in Request Tester UI (Stage 2), and frontend account deletion flow (ADR-007, ADR-014, ADR-016, ADR-020, ADR-021, ADR-022).
 - 1 MiB stream-enforced request body cap on `/mock` is implemented; response body cap (1 MiB) is implemented in scenario management; 30,000 ms delay limits are implemented and verified in mock dispatch; monthly quota enforcement returning 429 is implemented and verified; history retrieval pagination limit (50 default / 100 maximum) is implemented and verified; seven-day history retention cleanup (bounded 500-item batches, transaction-level advisory locks) is implemented and verified; 8 MiB incoming envelope cap and 2 MiB upstream response streaming cap on `/api/test-mock` are implemented and verified; 8 MiB request limit and direct response streaming on `/api/projects/*` are implemented and verified (ADR-004, ADR-007, ADR-013, ADR-016, ADR-020, ADR-022).
-- Account deletion cascading through application data (ADR-014, ADR-016).
 - Read-only Better Auth `check schema` script/CI step (ADR-016).
 
 ## Still proposed
 
 - Runtime driver, pooling strategy, and migration connection strategy (ADR-003).
 - Client IP handling and rate limiting behind the same-origin proxy (ADR-016).
-- Database mechanisms implementing the approved hard-deletion semantics (ADR-014, ADR-015, and ADR-016).
 
 ## Risks
 
@@ -1216,9 +1262,9 @@ Architecture / technical:
    - **Task 4A: Per-Endpoint CORS Management API (ADR-021):** Complete (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`, strict origin canonicalization, 68 tests passing; committed in `e614e2c`).
    - **Task 4B: Per-Endpoint CORS Runtime Middleware & Mock Preflight Handling:** Complete (mock runtime CORS middleware, origin precedence, preflight OPTIONS 204 short-circuit, RFC 9110 token validation, scenario header protection, error persistence; verified with 23 integration and 43 utils tests; committed in `5e0b14b`).
    - **Task 5A: Per-Endpoint API Key Management API (ADR-021):** Complete (per-endpoint API key CRUD management endpoints, CSPRNG 256-bit key generation, SHA-256 hash storage, display prefixes, one-time raw key disclosure, future expiration validation, idempotent revocation, atomic deletion, and multi-tenant isolation; verified with 53 tests; committed in `e03390e`).
-   - **Task 5B: Mock API Key Authentication Runtime Middleware (ADR-021):** Complete (mock runtime authentication middleware, raw HTTP header extraction, single PostgreSQL snapshot query, public endpoint immunity, protected endpoint rejection matrix, revocation precedence over expiration, CORS preservation, zero quota/history on auth errors; verified with 44 tests [14 utils unit + 30 mock integration]; uncommitted in local working tree).
-   - **Task 6: Account Deletion Cascade Endpoint (ADR-014, ADR-016, Next Backend Task):** Implement user account deletion triggering database cascade.
-   - **Task 7: CI Configuration:** Establish GitHub Actions pipeline for linting, typechecking, and tests.
+   - **Task 5B: Mock API Key Authentication Runtime Middleware (ADR-021):** Complete (mock runtime authentication middleware, raw HTTP header extraction, single PostgreSQL snapshot query, public endpoint immunity, protected endpoint rejection matrix, revocation precedence over expiration, CORS preservation, zero quota/history on auth errors; verified with 44 tests [14 utils unit + 30 mock integration]; committed in `acc7f2f`).
+   - **Task 6: Account Deletion Cascade Endpoint (ADR-014, ADR-016):** Complete (authenticated `DELETE /api/account` endpoint, strict `req.user.id` scoping, HTTP 204 empty response body, atomic cascade across all 11 dependent tables, immediate session invalidation, multi-user isolation; verified with 8 integration tests in `account.integration.test.ts`; uncommitted in local working tree).
+   - **Task 7: CI Configuration (Next Backend Task):** Establish GitHub Actions pipeline for linting, typechecking, and tests.
 2. **Frontend Development:**
    - Implement the **built-in request tester UI** (Stage 2) dashboard component.
    - Implement frontend **request history dashboard views**.

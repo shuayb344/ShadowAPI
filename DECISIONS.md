@@ -377,6 +377,14 @@ deployment (Phase 6).
   also removes related history.
 - **Consequences:** Foreign-key actions or explicit transactional cleanup must implement these
   outcomes and be tested. See ADR-015 and ADR-016.
+- **Implementation status (Account deletion):** Account deletion (`DELETE /api/account`) is implemented
+  in Express (`apps/api/src/account/account.router.ts`) and verified in PostgreSQL integration tests
+  (`apps/api/src/account/account.integration.test.ts`), confirming strict authentication enforcement via
+  `requireAuth`, identity derivation exclusively from `req.user.id`, HTTP 204 No Content response with
+  an empty body, automatic PostgreSQL foreign-key cascades across all 11 dependent tables (`auth.user`,
+  `auth.account`, `auth.session`, `projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`,
+  `api_keys`, `endpoint_cors`, `usage_records`, `request_history`), immediate session invalidation,
+  multi-user resource isolation, and client-supplied parameter immunity.
 - **Implementation status (Project CRUD):** Project deletion (`DELETE /api/projects/:projectId`) is implemented
   in Express (`apps/api/src/projects/projects.router.ts`) and verified in PostgreSQL integration tests
   (`apps/api/src/projects/projects.integration.test.ts`), confirming atomic row deletion and automatic database
@@ -510,8 +518,8 @@ deployment (Phase 6).
   - **Account deletion:** Deleting an authentication user hard-deletes the user and cascades
     through that user's projects, endpoints, scenarios, and request history. This is the approved
     initial data-deletion policy; it does not add soft deletion or an audit-retention exception.
-    The intended behavior is that sessions and linked authentication accounts are invalidated
-    with the user, but Better Auth's actual deletion and cascade behavior remains unverified.
+    Sessions and linked authentication accounts are invalidated immediately with the user, verified
+    in PostgreSQL integration tests (`apps/api/src/account/account.integration.test.ts`).
   - **Session validation:** Do not enable Better Auth session cookie caching initially. Validate
     sessions against PostgreSQL so deletion and revocation are not delayed by cookie caching.
     Enabling cookie caching later requires a decision about the acceptable revocation delay.
@@ -602,9 +610,13 @@ deployment (Phase 6).
     `auth.user.id` (`ON DELETE cascade`). All 9 tables, 12 foreign keys, unique constraints, partial unique
     index (`scenarios_route_default_idx`), 17 check constraints, and 11 supporting indexes were confirmed in
     PostgreSQL.
-  - **Unverified items remaining:** Google OAuth callback execution, full application account deletion
-    cascade through projects/endpoints/history, client IP handling and rate limiting behind the proxy,
-    and live deployment.
+  - **Unverified items remaining:** Google OAuth callback execution, client IP handling and rate
+    limiting behind the proxy, and live deployment.
+  - **Account deletion cascade verification:** Verified via `apps/api/src/account/account.integration.test.ts`
+    (8 integration tests), confirming atomic deletion of `auth.user` cascades across all 11 user-dependent
+    tables (`auth.account`, `auth.session`, `projects`, `endpoints`, `routes`, `scenarios`,
+    `scenario_conditions`, `api_keys`, `endpoint_cors`, `usage_records`, `request_history`) and invalidates
+    active sessions immediately.
 - **Consequences / pending verification:**
   - Confirm the generated `auth` schema uses `pgSchema("auth")` and creates the schema, tables,
     indexes, and foreign keys expected by Better Auth (verified on `shadowapi_dev`).
