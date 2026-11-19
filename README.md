@@ -93,7 +93,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | Authentication | Better Auth 1.7.15 (self-hosted in Express) | Implemented backend mounting, `requireAuth` middleware, PostgreSQL integration tests, and frontend client |
 | Deployment | Vercel (frontend), Render (backend), Neon (database) | Planned — not configured or verified; **nothing is deployed** |
 | Testing | Vitest, Supertest, React Testing Library | Implemented — 30 API test files with 1,235 passing API tests and 10 Web test files with 161 passing Web tests (including 10 route tests and 41 test-runner tests); combined total is 1,396 passing tests across 40 test files |
-| CI | GitHub Actions | Planned — not yet configured |
+| CI | GitHub Actions | Workflow authored (`.github/workflows/ci.yml`) with parallel API (PostgreSQL 17 service) and Web jobs; locally validated (remote GitHub execution unverified) |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
 See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-022).
@@ -262,7 +262,7 @@ The repository maintains automated test suites across both workspaces:
 - `PRODUCT_BRIEF.md` — Product requirements, workflow, and limits.
 - `ROADMAP.md` — Phased implementation plan and exit criteria.
 - `PROJECT_STATUS.md` — Evidence-based implementation status and verified accomplishments.
-- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-021).
+- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-022).
 
 ## License
 

@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  api:
+    name: API (Express & PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: shadowapi
+          POSTGRES_PASSWORD: shadowapi_test_password
+          POSTGRES_DB: shadowapi_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_OPTIONS: "--max-old-space-size=4096"
+      DATABASE_URL: "postgresql://shadowapi:shadowapi_test_password@127.0.0.1:5432/shadowapi_test"
+      TEST_DATABASE_URL: "postgresql://shadowapi:shadowapi_test_password@127.0.0.1:5432/shadowapi_test"
+      BETTER_AUTH_SECRET: "ci-test-auth-secret-do-not-use-in-production-32chars"
+      BETTER_AUTH_URL: "http://localhost:3000"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check whitespace
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check "origin/${{ github.base_ref }}...HEAD"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            git diff --check "${{ github.event.before }}..${{ github.sha }}"
+          fi
+
+      - name: Run API typecheck
+        run: npm run typecheck --workspace=@shadowapi/api
+
+      - name: Run API production build
+        run: npm run build --workspace=@shadowapi/api
+
+      - name: Apply database migrations
+        run: npm run db:migrate --workspace=@shadowapi/api
+
+      - name: Run API test suite
+        run: npm test --workspace=@shadowapi/api
+
+  web:
+    name: Web (Next.js)
+    runs-on: ubuntu-latest
+    env:
+      API_BASE_URL: "http://127.0.0.1:3001"
+      BETTER_AUTH_URL: "http://localhost:3000"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Web typecheck
+        run: npm run typecheck --workspace=@shadowapi/web
+
+      - name: Run Web test suite
+        run: npm test --workspace=@shadowapi/web
+
+      - name: Run Web production build
+        run: npm run build --workspace=@shadowapi/web

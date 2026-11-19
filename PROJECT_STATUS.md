@@ -15,7 +15,9 @@
   host proxy behavior for connection resets, and production Neon pooling.
 - **Phase 1:** Core application foundation, local PostgreSQL setup, Drizzle ORM connectivity, and
   migration step 1 (`auth` schema applied to `shadowapi_dev`) and migration step 2 (`public` schema
-  applied to `shadowapi_dev`) are complete. CI configuration and linting/formatting tooling remain outstanding.
+  applied to `shadowapi_dev`) are complete. CI workflow is authored at `.github/workflows/ci.yml` with parallel
+  API and Web jobs and locally validated; remote execution on GitHub Actions and actionlint validation remain outstanding;
+  linting/formatting tooling remains outstanding.
 - **Phase 2:** Backend authentication integration (Better Auth mounted on Express, session
   middleware, PostgreSQL integration tests), frontend authentication flows (Better Auth client,
   sign-up, sign-in, and protected dashboard with sign-out), the complete application database
@@ -994,9 +996,38 @@
   - **Suite 5: Client-Supplied Parameter Immunity:**
     - `5.1`: Ignores client-supplied `userId` in request body and only deletes the authenticated caller.
     - `5.2`: Ignores client-supplied `userId` in query parameters and only deletes the authenticated caller.
-- **Status:** Implemented, tested, independently code-reviewed, and approved (Verdict: APPROVE, 0 findings). Uncommitted in local working tree.
+- **Status:** Implemented, tested, independently code-reviewed, and approved (Verdict: APPROVE, 0 findings). Committed in `9bc947e`.
 
-### 23. Relevant commit history
+### 23. Continuous Integration Pipeline (Backend Completion Audit — Task 7)
+- **Workflow configuration:**
+  - Authored at `.github/workflows/ci.yml`.
+  - Configured with top-level `permissions: contents: read`.
+  - Triggers on `push` to `main`, `pull_request` targeting `main`, and manual dispatch (`workflow_dispatch`).
+  - Concurrency control via `group: ${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` cancels redundant PR runs while preserving main branch pushes.
+- **Two independent parallel jobs (`api` and `web`):**
+  - **API job (`jobs.api`):**
+    - Runs on `ubuntu-latest` with Node.js 22 (`actions/setup-node@v4` with `cache: "npm"`) and clean installation (`npm ci`).
+    - Uses full git history checkout (`fetch-depth: 0`).
+    - Validates commit range whitespace via `git diff --check` (`origin/${{ github.base_ref }}...HEAD` for PRs, `${{ github.event.before }}..${{ github.sha }}` for pushes).
+    - Prevents V8 GC SIGSEGV under Node 22 via `NODE_OPTIONS: "--max-old-space-size=4096"`.
+    - Provisions a dedicated PostgreSQL 17 service container (`postgres:17-alpine`) with health checks (`pg_isready`) on host port `5432:5432`.
+    - Configures `DATABASE_URL` and `TEST_DATABASE_URL` both pointing to local `shadowapi_test`, satisfying database safety checks in `apps/api/src/db/config.ts`.
+    - Applies reviewed Drizzle migrations (`npm run db:migrate --workspace=@shadowapi/api`) before running tests.
+    - Executes API typecheck (`npm run typecheck --workspace=@shadowapi/api`), API production build (`npm run build --workspace=@shadowapi/api`), and the full API test suite (`npm test --workspace=@shadowapi/api`, 30 test files, 1,235 tests).
+  - **Web job (`jobs.web`):**
+    - Runs on `ubuntu-latest` with Node.js 22 (`actions/setup-node@v4` with `cache: "npm"`).
+    - Configures `API_BASE_URL: "http://127.0.0.1:3001"` and `BETTER_AUTH_URL: "http://localhost:3000"`.
+    - Executes Web typecheck (`npm run typecheck --workspace=@shadowapi/web`), Web test suite (`npm test --workspace=@shadowapi/web`, 10 test files, 161 tests), and Web production build (`npm run build --workspace=@shadowapi/web`, `next build`).
+- **Validation status & limitations:**
+  - Workflow YAML syntax, structure, step order, and expressions validated locally via Python YAML parser (`yaml.safe_load`).
+  - Whitespace check validated with `git add -N .github/workflows/ci.yml && git diff --check` (clean, 0 errors).
+  - Database safety check validated directly against `apps/api/src/db/config.ts`.
+  - **Remote GitHub Actions execution has not yet been verified on GitHub.**
+  - **actionlint was not installed on the system, so actionlint validation remains outstanding.**
+- **Status:** Implemented and locally validated. Uncommitted in local working tree.
+
+### 24. Relevant commit history
+- `9bc947e` `feat(api): add authenticated account deletion cascade`
 - `acc7f2f` `feat(api): enforce mock endpoint API key authentication`
 - `e03390e` `feat(api): add per-endpoint API key management`
 - `5e0b14b` `feat(api): enforce per-endpoint CORS at runtime`
@@ -1058,7 +1089,7 @@
 - `34cd4ab` `feat: add local PostgreSQL development setup`
 - `d04dfd3` `feat: establish initial application foundation`
 
-### 24. Verification and test execution results
+### 25. Verification and test execution results
 Executed and observed during the latest inspection:
 - **Command:** `npm test --workspace=@shadowapi/api` (full API test suite):
   - **API:** 30 test files, 1,235 passed in full API verification run (0 failures):
@@ -1200,12 +1231,12 @@ Executed and observed during the latest inspection:
    - `apps/web build`: passed (`next build` with 0 errors).
    - `git diff --check`: clean (0 errors).
 4. **Committed:**
-   - Repository HEAD is commit `acc7f2f` (`feat(api): enforce mock endpoint API key authentication`). Prior committed operations include `e03390e` (`feat(api): add per-endpoint API key management`), `5e0b14b` (`feat(api): enforce per-endpoint CORS at runtime`), `e614e2c` (`feat(api): add per-endpoint CORS management`), `9fe0897` (`feat(api): add project usage retrieval`), `37d297f` (`feat(web): add management API proxy`), `b644d93` (`feat(web): add secure mock request execution route`), `18ef63e` (`feat(api): add seven-day request history retention`), `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), and project CRUD operations.
-   - Backend Completion Audit Tasks 1, 2, 3, 4A, 4B, 5A, and 5B are committed.
-   - Task 6 (Account Deletion Cascade Endpoint) is implemented, tested (8 integration tests in `apps/api/src/account/account.integration.test.ts`), independently reviewed, and approved. It is currently uncommitted in the local working tree; no commit or push has occurred for Task 6.
+   - Repository HEAD is commit `9bc947e` (`feat(api): add authenticated account deletion cascade`). Prior committed operations include `acc7f2f` (`feat(api): enforce mock endpoint API key authentication`), `e03390e` (`feat(api): add per-endpoint API key management`), `5e0b14b` (`feat(api): enforce per-endpoint CORS at runtime`), `e614e2c` (`feat(api): add per-endpoint CORS management`), `9fe0897` (`feat(api): add project usage retrieval`), `37d297f` (`feat(web): add management API proxy`), `b644d93` (`feat(web): add secure mock request execution route`), `18ef63e` (`feat(api): add seven-day request history retention`), `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), and project CRUD operations.
+   - Backend Completion Audit Tasks 1, 2, 3, 4A, 4B, 5A, 5B, and 6 are committed.
+   - Task 7 (CI Configuration) is implemented with workflow authored at `.github/workflows/ci.yml` and locally validated across YAML structure, whitespace check, environment variables, and database safety checks; live execution on GitHub Actions and actionlint validation remain outstanding; uncommitted in local working tree.
 5. **Pushed:**
-   - Local `main` is ahead of `origin/main` by 1 commit (`acc7f2f`).
-   - Task 6 implementation changes and documentation updates are uncommitted and unpushed.
+   - Local `main` is ahead of `origin/main` by 2 commits (`acc7f2f`, `9bc947e`).
+   - Task 7 workflow file and documentation updates are uncommitted and unpushed.
 6. **Deployed:**
    - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, CORS management API, CORS runtime middleware, API key management API, mock runtime API key authentication, account deletion cascade endpoint, the built-in request tester runner, and the management API proxy, like all previous features, are not deployed).
 
@@ -1215,7 +1246,7 @@ Executed and observed during the latest inspection:
 - Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), frontend account deletion user flow, and path parameter extraction remain pending.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
-- No CI workflow or lint/formatting tooling configured.
+- No live GitHub Actions CI pipeline execution verified on GitHub remote (workflow is authored at `.github/workflows/ci.yml` and locally validated; actionlint validation remains outstanding); no lint/formatting tooling configured.
 - No deployment configured or verified — **nothing is deployed**.
 
 ## Unresolved questions and items requiring validation
@@ -1255,7 +1286,7 @@ Architecture / technical:
 
 ## Next small tasks
 
-1. **Backend Completion Strategy:** Complete and verify all remaining backend functionality before starting full frontend development.
+1. **Backend Completion Strategy:** All 7 backend completion tasks are complete.
    - **Task 1: API Test Runner Database Concurrency Fix:** Complete (`fileParallelism: false` configured in `apps/api/vitest.config.ts`; committed in `b644d93`).
    - **Task 2: Next.js Management API Proxy (`/api/projects/*`):** Complete (same-origin management proxy in `apps/web` forwarding session cookies, streaming responses, enforcing 8 MiB request limits, handling timeouts and cancellation; committed in `37d297f`).
    - **Task 3: Project Monthly Usage & Quota Retrieval Endpoint:** Complete (`GET /api/projects/:projectId/usage` strictly read-only, UTC calendar months; committed in `9fe0897`).
@@ -1263,9 +1294,9 @@ Architecture / technical:
    - **Task 4B: Per-Endpoint CORS Runtime Middleware & Mock Preflight Handling:** Complete (mock runtime CORS middleware, origin precedence, preflight OPTIONS 204 short-circuit, RFC 9110 token validation, scenario header protection, error persistence; verified with 23 integration and 43 utils tests; committed in `5e0b14b`).
    - **Task 5A: Per-Endpoint API Key Management API (ADR-021):** Complete (per-endpoint API key CRUD management endpoints, CSPRNG 256-bit key generation, SHA-256 hash storage, display prefixes, one-time raw key disclosure, future expiration validation, idempotent revocation, atomic deletion, and multi-tenant isolation; verified with 53 tests; committed in `e03390e`).
    - **Task 5B: Mock API Key Authentication Runtime Middleware (ADR-021):** Complete (mock runtime authentication middleware, raw HTTP header extraction, single PostgreSQL snapshot query, public endpoint immunity, protected endpoint rejection matrix, revocation precedence over expiration, CORS preservation, zero quota/history on auth errors; verified with 44 tests [14 utils unit + 30 mock integration]; committed in `acc7f2f`).
-   - **Task 6: Account Deletion Cascade Endpoint (ADR-014, ADR-016):** Complete (authenticated `DELETE /api/account` endpoint, strict `req.user.id` scoping, HTTP 204 empty response body, atomic cascade across all 11 dependent tables, immediate session invalidation, multi-user isolation; verified with 8 integration tests in `account.integration.test.ts`; uncommitted in local working tree).
-   - **Task 7: CI Configuration (Next Backend Task):** Establish GitHub Actions pipeline for linting, typechecking, and tests.
-2. **Frontend Development:**
+   - **Task 6: Account Deletion Cascade Endpoint (ADR-014, ADR-016):** Complete (authenticated `DELETE /api/account` endpoint, strict `req.user.id` scoping, HTTP 204 empty response body, atomic cascade across all 11 dependent tables, immediate session invalidation, multi-user isolation; verified with 8 integration tests in `account.integration.test.ts`; committed in `9bc947e`).
+   - **Task 7: CI Configuration:** Complete (GitHub Actions pipeline authored at `.github/workflows/ci.yml` with parallel API and Web jobs, PostgreSQL 17 service container, migrations, typechecks, builds, and test runs; locally validated; uncommitted in local working tree).
+2. **Frontend Development (Next Phase):**
    - Implement the **built-in request tester UI** (Stage 2) dashboard component.
    - Implement frontend **request history dashboard views**.
 

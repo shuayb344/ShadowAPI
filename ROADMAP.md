@@ -55,8 +55,8 @@ Tasks:
 > `timestamptz`, and standard Drizzle 0.x relations. Reviewed Drizzle Kit migrations
 > (`0000_wide_enchantress.sql` for `auth` schema and `0001_loving_harry_osborn.sql` for `public` schema)
 > have been generated and successfully applied to `shadowapi_dev`.
-> Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). CI and linting/formatting
-> remain outstanding. Phase 1 is not complete.
+> Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). Continuous integration
+> workflow (`.github/workflows/ci.yml`) is authored with parallel API (Node 22, PostgreSQL 17 service, Drizzle migrations, typecheck, build, Vitest) and Web (Node 22, typecheck, tests, Next.js build) jobs and locally validated, though live execution on GitHub Actions and actionlint remain pending remote push and installation. Formatting/linting tooling remains outstanding. Phase 1 is not complete.
 
 Tasks:
 
@@ -71,12 +71,12 @@ Tasks:
   sole migration workflow. Docker Compose PostgreSQL with separate development and test databases
   is already configured (`34cd4ab`).
 - Establish validation, error handling, and test infrastructure.
-- Add CI.
+- Add CI (workflow authored in `.github/workflows/ci.yml` with parallel API and Web jobs, PostgreSQL 17 service container, migration step, typechecks, builds, and test suites; locally validated; remote execution on GitHub Actions unverified).
 
 **Exit criteria**
 
-- [ ] Frontend and backend build successfully in CI.
-- [ ] Linting/formatting and type checking run in CI and pass.
+- [ ] Frontend and backend build successfully in CI (workflow authored in `.github/workflows/ci.yml`; remote execution in GitHub Actions unverified).
+- [ ] Linting/formatting and type checking run in CI and pass (type checking configured in `.github/workflows/ci.yml` and locally passing; linting/formatting tooling outstanding; remote CI unverified).
 - [x] A migration runs against a local or disposable database (migrations 0000 and 0001 applied to `shadowapi_dev`).
 - [x] A separate local PostgreSQL test database is available for integration tests (`34cd4ab`).
 - [x] Health check endpoint responds.
@@ -321,7 +321,7 @@ Tasks:
   - Task 5A: Per-endpoint API key management API (`POST`, `GET`, `POST /:apiKeyId/revoke`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/api-keys`) with 256-bit CSPRNG key generation (`sh_live_...`), SHA-256 hash storage, display prefixes, one-time raw key disclosure, optional future expiration validation, idempotent revocation, atomic deletion, and multi-tenant isolation (complete: verified with 53 tests; committed in `e03390e`).
   - Task 5B: Mock API key authentication runtime middleware (complete: Step 3.6 runtime authentication, raw header extraction via `req.rawHeaders` to prevent duplicate header merging/dropping, single-statement PostgreSQL snapshot evaluation, public endpoint immunity for zero-key endpoints, protected endpoint rejection matrix [401 missing/invalid/revoked/expired, 400 conflicting/duplicates], revocation precedence over expiration, cross-endpoint key isolation, CORS header preservation, and pre-quota / pre-history execution; verified with 44 tests [14 utils unit + 30 mock integration in Suite 14]; committed in `acc7f2f`).
 - Implement account deletion:
-  - Task 6: Account deletion cascade endpoint (complete: `DELETE /api/account` with 204 No Content empty responses, strict `req.user.id` scoping, atomic cascading deletion across all 11 user-dependent database tables, immediate session invalidation, and multi-user isolation; verified with 8 integration tests in `apps/api/src/account/account.integration.test.ts`; uncommitted in local working tree).
+  - Task 6: Account deletion cascade endpoint (complete: `DELETE /api/account` with 204 No Content empty responses, strict `req.user.id` scoping, atomic cascading deletion across all 11 user-dependent database tables, immediate session invalidation, and multi-user isolation; verified with 8 integration tests in `apps/api/src/account/account.integration.test.ts`; committed in `9bc947e`).
 - Implement per-endpoint CORS configuration:
   - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: committed in `e614e2c`).
   - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (complete: origin matching, preflight 204 short-circuit before quota/history, malformed header 400s, Vary merging, and scenario header protection verified with 23 integration and 43 unit tests; committed in `5e0b14b`).
@@ -329,7 +329,7 @@ Tasks:
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
 - Document the API and configuration behavior.
-- Verify CI.
+- Add/verify CI: Task 7 CI configuration authored (`.github/workflows/ci.yml`) with parallel `api` and `web` jobs, PostgreSQL 17 service container, Drizzle migrations, typecheck, production builds, and full test suites; locally validated (remote execution on GitHub Actions unverified).
 
 **Exit criteria**
 
@@ -342,7 +342,7 @@ Tasks:
 - [ ] Invalid routes (404) and unsupported methods (405) return consistent errors.
 - [ ] Critical end-to-end workflows are covered by automated tests.
 - [ ] API and configuration behavior is documented.
-- [ ] CI runs formatting/linting, type checking, tests, and builds successfully.
+- [ ] CI runs formatting/linting, type checking, tests, and builds successfully (workflow authored in `.github/workflows/ci.yml`; type checking, builds, migrations, and tests pass locally; formatting/linting tooling outstanding; remote GitHub execution unverified).
 
 ## Phase 6 — Deployment and portfolio presentation
 

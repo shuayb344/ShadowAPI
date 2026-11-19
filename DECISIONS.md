@@ -297,6 +297,7 @@ deployment (Phase 6).
 - **Decision (proposed):** TypeScript everywhere, with strict checking and CI type checks.
 - **Consequences / open questions:** Confirm whether any type sharing package is introduced; do
   not over-engineer build tooling.
+- **Update (2026-11-19):** Continuous integration workflow authored in `.github/workflows/ci.yml` (Backend Completion Audit — Task 7) with parallel `api` and `web` jobs running Node.js 22. Enforces `npm run typecheck --workspace=@shadowapi/api` and `npm run typecheck --workspace=@shadowapi/web` on every push to `main`, pull request targeting `main`, and manual dispatch. API typecheck allocates `NODE_OPTIONS="--max-old-space-size=4096"` to prevent V8 GC out-of-memory crashes across large ASTs. Locally validated (remote execution on GitHub Actions unverified pending initial push).
 
 ## ADR-012 — Simple npm-workspace monorepo
 
@@ -1068,7 +1069,7 @@ deployment (Phase 6).
 | 013 | Resource limits and quotas | Accepted for revised limits (1 MiB payloads, 8 MiB transport parser, 30s delay, 20 scenarios per route, 20 conditions, condition and header size limits, 7-day retention) |
 | 014 | Initial hard-deletion semantics | Accepted (cascading deletes across endpoints, routes, scenarios, API keys, history, and usage) |
 | 015 | Approved initial data-model decisions | Accepted (hierarchy: projects → endpoints → routes → scenarios → scenario_conditions; updated by ADR-018–021) |
-| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, and project CRUD implemented; Google OAuth, management proxy, and full account deletion cascade pending |
+| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, project CRUD, and full account deletion cascade (`DELETE /api/account`) implemented; Google OAuth and management proxy pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario CRUD, pure evaluator, and mock integration implemented and verified) |
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD, route path normalization, route CRUD, and public mock routing with HEAD/GET fallback implemented and verified |
