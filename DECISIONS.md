@@ -972,7 +972,26 @@ deployment (Phase 6).
       - `GET /api/projects/:projectId/endpoints/:endpointId/api-keys`: Requires authentication, verifies ownership, orders keys deterministically by `createdAt DESC, id DESC`, and returns HTTP 200 with `{ apiKeys: [...] }`. Raw keys and `keyHash` are strictly excluded from the projection.
       - `POST /api/projects/:projectId/endpoints/:endpointId/api-keys/:apiKeyId/revoke`: Requires authentication, verifies ownership via subquery, idempotently updates `revoked_at` using SQL `COALESCE(revoked_at, NOW())`, preserving the original revocation timestamp across repeated calls, and returns HTTP 200 with `{ apiKey: { ...metadata } }` (excluding raw key and `keyHash`).
       - `DELETE /api/projects/:projectId/endpoints/:endpointId/api-keys/:apiKeyId`: Requires authentication, verifies ownership via subquery, and executes an atomic single-statement DELETE, returning HTTP 204 No Content with an empty body on success and generic HTTP 404 for missing or mismatched resources. Deleting an endpoint cascades to delete all child API keys via PostgreSQL foreign key `ON DELETE cascade`.
-    - **Status:** Task 5A implemented, tested, and approved (uncommitted in local working tree). Public mock API key authentication runtime middleware (Task 5B) is not yet implemented.
+    - **Status:** Task 5A implemented, tested, and approved. Committed in `e03390e` (`feat(api): add per-endpoint API key management`).
+  - **Mock Serving Runtime Authentication Middleware (Task 5B):** Implemented in `apps/api/src/mock/mock.router.ts` and `apps/api/src/api-keys/api-keys.utils.ts`. Verified with 44 dedicated tests (14 unit tests in `api-keys.utils.test.ts` and 30 integration tests in Suite 14 of `mock.integration.test.ts`).
+    - **Pipeline Placement (Step 3.6):** Executes immediately after CORS preflight handling (Step 3.5) and before route matching (Step 4), quota admission, and request history listener registration. Early-rejection responses return immediately, guaranteeing that unauthenticated or invalid requests consume zero quota and generate zero request history log entries.
+    - **CORS Preflight Bypass:** Preflight requests (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) bypass API key authentication entirely, returning HTTP 204 No Content without credentials.
+    - **Raw HTTP Header Extraction (`extractMockApiKeyCredentials`):** Operates pairwise on Node.js `req.rawHeaders` (`i += 2`) to inspect the true incoming header stream without Node.js HTTP parser pitfalls (such as merging duplicate `x-api-key` headers into comma-separated strings or discarding duplicate `Authorization` headers). Trims whitespace and ignores whitespace-only strings. Identical duplicate header lines are accepted; conflicting duplicate header lines return `conflicting_duplicates` (HTTP 400). Parses Bearer tokens case-insensitively, rejecting missing tokens, multiple tokens, or unsupported schemes as `malformed_authorization`. Detects conflicting credentials between `x-api-key` and `Authorization` headers (HTTP 400).
+    - **Credential Safety:** All error result variants omit raw credentials, eliminating the risk of credential leakage in application logs or error response bodies.
+    - **Single-Statement Database Query:** Combines the endpoint protection check (`EXISTS (SELECT 1 FROM api_keys WHERE endpoint_id = ${endpoint.id}::uuid)`) and key lookup (`LEFT JOIN api_keys k ON k.endpoint_id = ${endpoint.id}::uuid AND k.key_hash = ${candidateKeyHash}`) into a single PostgreSQL statement. Evaluates both against the same database snapshot, with expiration evaluated using PostgreSQL `NOW()`. Repeating hash comparison in Node.js with `crypto.timingSafeEqual` was excluded because the SQL query already evaluates exact SHA-256 hash equality against the database index.
+    - **Public Endpoint Immunity:** Endpoints with zero configured API key records (`hasKeys === false`) remain public and completely ignore missing, invalid, revoked, expired, malformed, or conflicting credentials.
+    - **Protected Endpoint Decision Matrix:** Endpoints with at least one key record (`hasKeys === true`) enforce credentials:
+      - Missing credentials -> HTTP 401 Unauthorized (`{"error": "API key required"}`)
+      - Conflicting duplicate headers or conflicting credentials -> HTTP 400 Bad Request (`{"error": "Conflicting API key headers provided"}`)
+      - Malformed Authorization with `x-api-key` -> HTTP 400 Bad Request (`{"error": "Conflicting API key headers provided"}`)
+      - Malformed Authorization without `x-api-key` -> HTTP 401 Unauthorized (`{"error": "Invalid API key format"}`)
+      - Invalid/unmatched key -> HTTP 401 Unauthorized (`{"error": "Invalid API key"}`)
+      - Revoked key -> HTTP 401 Unauthorized (`{"error": "API key has been revoked"}`)
+      - Expired key -> HTTP 401 Unauthorized (`{"error": "API key has expired"}`)
+    - **Revocation Precedence:** Revocation takes precedence over expiration; keys that are both revoked and expired return HTTP 401 with `"API key has been revoked"`.
+    - **Endpoint Isolation:** Key lookup is joined strictly on `k.endpoint_id = ${endpoint.id}::uuid`, preventing keys created for one endpoint from authenticating another.
+    - **CORS Header Preservation:** System CORS headers set at Step 3.5 survive all 400 and 401 authentication rejection responses.
+    - **Status:** Task 5B implemented, tested, independently code-reviewed, and approved (uncommitted in local working tree).
 
 ---
 

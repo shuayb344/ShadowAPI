@@ -13,6 +13,7 @@ import {
 } from "../db/client.js";
 import { getTestDatabaseUrl } from "../db/config.js";
 import {
+  apiKeys,
   endpointCors,
   endpoints,
   projects,
@@ -23,6 +24,11 @@ import {
   usageRecords,
   user,
 } from "../db/schema.js";
+import {
+  createKeyPrefix,
+  generateRawApiKey,
+  hashApiKey,
+} from "../api-keys/api-keys.utils.js";
 import { waitForHistoryRecord } from "../history/history.service.js";
 import { calculateMonthlyQuotaPeriod } from "../quota/quota.service.js";
 import type { MockResolvedRequest } from "./mock.types.js";
@@ -4026,6 +4032,787 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         expect(res.status).toBe(200);
         expect(res.headers["access-control-allow-origin"]).toBe("https://legit.example.com");
         expect(res.headers["vary"]).toBe("*");
+      });
+    });
+  });
+
+  describe("14. Mock Runtime API Key Authentication (Task 5B)", () => {
+    async function createIsolatedEndpointWithAuth({
+      prefix = "auth-iso",
+      corsRules = [],
+    }: {
+      prefix?: string;
+      corsRules?: Array<{ origin: string; allowCredentials?: boolean }>;
+    } = {}) {
+      const [project] = await connection.db
+        .insert(projects)
+        .values({
+          ownerId: testUserId,
+          name: `${prefix}-project-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        })
+        .returning();
+
+      const publicId = `ep_auth_${crypto.randomBytes(12).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: project.id,
+          name: `${prefix}-endpoint`,
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+
+      if (corsRules.length > 0) {
+        await connection.db.insert(endpointCors).values(
+          corsRules.map((rule) => ({
+            endpointId: endpoint.id,
+            origin: rule.origin,
+            allowCredentials: rule.allowCredentials ?? false,
+          })),
+        );
+      }
+
+      return { project, endpoint, publicId };
+    }
+
+    async function insertApiKey({
+      endpointId,
+      name = "Test API Key",
+      rawKey,
+      revokedAt = null,
+      expiresAt = null,
+    }: {
+      endpointId: string;
+      name?: string;
+      rawKey?: string;
+      revokedAt?: Date | null;
+      expiresAt?: Date | null;
+    }) {
+      const actualRawKey = rawKey ?? generateRawApiKey();
+      const keyHash = hashApiKey(actualRawKey);
+      const keyPrefix = createKeyPrefix(actualRawKey);
+
+      const [record] = await connection.db
+        .insert(apiKeys)
+        .values({
+          endpointId,
+          name,
+          keyHash,
+          keyPrefix,
+          revokedAt,
+          expiresAt,
+        })
+        .returning();
+
+      return { record, rawKey: actualRawKey };
+    }
+
+    describe("Public Endpoint Immunity", () => {
+      it("allows unauthenticated requests to public endpoint with zero keys", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "public-no-auth",
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/public-resource",
+          scenario: { statusCode: 200, responseBody: "public-success" },
+        });
+
+        const res = await request(defaultApp).get(`/mock/${publicId}/public-resource`);
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("public-success");
+      });
+
+      it("ignores invalid API key on public endpoint", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "public-invalid-key",
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/public-resource",
+          scenario: { statusCode: 200, responseBody: "public-success" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/public-resource`)
+          .set("x-api-key", "sh_live_invalid_nonexistent_key_12345");
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("public-success");
+      });
+
+      it("ignores revoked or expired credentials on public endpoint", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "public-revoked-key",
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/public-resource",
+          scenario: { statusCode: 200, responseBody: "public-success" },
+        });
+
+        const dummyKey = generateRawApiKey();
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/public-resource`)
+          .set("Authorization", `Bearer ${dummyKey}`);
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("public-success");
+      });
+
+      it("ignores malformed Authorization header (Basic, missing token, multiple tokens) on public endpoint", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "public-malformed-auth",
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/public-resource",
+          scenario: { statusCode: 200, responseBody: "public-success" },
+        });
+
+        // 1. Basic scheme
+        const resBasic = await request(defaultApp)
+          .get(`/mock/${publicId}/public-resource`)
+          .set("Authorization", "Basic dXNlcjpwYXNz");
+        expect(resBasic.status).toBe(200);
+
+        // 2. Missing token
+        const resMissing = await request(defaultApp)
+          .get(`/mock/${publicId}/public-resource`)
+          .set("Authorization", "Bearer");
+        expect(resMissing.status).toBe(200);
+
+        // 3. Multiple tokens
+        const resMultiple = await request(defaultApp)
+          .get(`/mock/${publicId}/public-resource`)
+          .set("Authorization", "Bearer token1 token2");
+        expect(resMultiple.status).toBe(200);
+      });
+
+      it("ignores conflicting credentials between x-api-key and Authorization on public endpoint", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "public-conflict",
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/public-resource",
+          scenario: { statusCode: 200, responseBody: "public-success" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/public-resource`)
+          .set("x-api-key", "sh_live_key_a")
+          .set("Authorization", "Bearer sh_live_key_b");
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("public-success");
+      });
+
+      it("ignores conflicting duplicate x-api-key headers on public endpoint", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "public-dup-x",
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/public-resource",
+          scenario: { statusCode: 200, responseBody: "public-success" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/public-resource`)
+          .set("x-api-key", ["sh_live_dup1", "sh_live_dup2"] as unknown as string);
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("public-success");
+      });
+
+      it("ignores conflicting duplicate Authorization headers on public endpoint", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "public-dup-auth",
+        });
+
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/public-resource",
+          scenario: { statusCode: 200, responseBody: "public-success" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/public-resource`)
+          .set("Authorization", ["Bearer token_a", "Bearer token_b"] as unknown as string);
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("public-success");
+      });
+    });
+
+    describe("Protected Endpoint Authentication", () => {
+      it("rejects request without credentials with HTTP 401 'API key required'", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-missing",
+        });
+        await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+        });
+
+        const res = await request(defaultApp).get(`/mock/${publicId}/protected-resource`);
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "API key required",
+        });
+      });
+
+      it("rejects request with whitespace-only x-api-key with HTTP 401 'API key required'", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-whitespace",
+        });
+        await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-resource`)
+          .set("x-api-key", "   ");
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "API key required",
+        });
+      });
+
+      it("authenticates successfully with valid x-api-key", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-valid-x",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+          scenario: { statusCode: 200, responseBody: "authenticated" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-resource`)
+          .set("x-api-key", rawKey);
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("authenticated");
+      });
+
+      it("authenticates successfully with valid Authorization: Bearer <key>", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-valid-bearer",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+          scenario: { statusCode: 200, responseBody: "authenticated" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-resource`)
+          .set("Authorization", `Bearer ${rawKey}`);
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("authenticated");
+      });
+
+      it("authenticates successfully when both headers contain identical valid key", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-both-matching",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+          scenario: { statusCode: 200, responseBody: "authenticated" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-resource`)
+          .set("x-api-key", rawKey)
+          .set("Authorization", `Bearer ${rawKey}`);
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("authenticated");
+      });
+
+      it("rejects invalid API key with HTTP 401 'Invalid API key'", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-invalid",
+        });
+        await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-resource`)
+          .set("x-api-key", "sh_live_wrong_invalid_key_99999999999999999999");
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Invalid API key",
+        });
+      });
+
+      it("rejects revoked key with HTTP 401 'API key has been revoked'", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-revoked",
+        });
+        const { rawKey } = await insertApiKey({
+          endpointId: endpoint.id,
+          revokedAt: new Date(Date.now() - 30_000),
+        });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-resource`)
+          .set("x-api-key", rawKey);
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "API key has been revoked",
+        });
+      });
+
+      it("rejects expired key with HTTP 401 'API key has expired'", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-expired",
+        });
+        const { rawKey } = await insertApiKey({
+          endpointId: endpoint.id,
+          expiresAt: new Date(Date.now() - 30_000),
+        });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-resource`)
+          .set("x-api-key", rawKey);
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "API key has expired",
+        });
+      });
+
+      it("prioritizes revocation error when key is both revoked and expired", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "prot-revoked-and-expired",
+        });
+        const { rawKey } = await insertApiKey({
+          endpointId: endpoint.id,
+          revokedAt: new Date(Date.now() - 10_000),
+          expiresAt: new Date(Date.now() - 60_000),
+        });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/protected-resource",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/protected-resource`)
+          .set("x-api-key", rawKey);
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "API key has been revoked",
+        });
+      });
+    });
+
+    describe("Fail-Closed Invariant on Revoked/Expired-Only Endpoints", () => {
+      it("rejects unauthenticated requests with HTTP 401 on endpoint having only revoked keys", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "fail-closed-revoked",
+        });
+        await insertApiKey({
+          endpointId: endpoint.id,
+          revokedAt: new Date(Date.now() - 30_000),
+        });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/fail-closed",
+        });
+
+        const res = await request(defaultApp).get(`/mock/${publicId}/fail-closed`);
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "API key required",
+        });
+      });
+
+      it("rejects unauthenticated requests with HTTP 401 on endpoint having only expired keys", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "fail-closed-expired",
+        });
+        await insertApiKey({
+          endpointId: endpoint.id,
+          expiresAt: new Date(Date.now() - 30_000),
+        });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/fail-closed",
+        });
+
+        const res = await request(defaultApp).get(`/mock/${publicId}/fail-closed`);
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "API key required",
+        });
+      });
+    });
+
+    describe("Header Conflict and Duplicate Handling", () => {
+      it("rejects conflicting credentials between x-api-key and Bearer token with HTTP 400", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "conflict-headers",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/conflict-test",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/conflict-test`)
+          .set("x-api-key", rawKey)
+          .set("Authorization", "Bearer sh_live_different_key_22222");
+
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: "Bad Request",
+          message: "Conflicting API key headers provided",
+        });
+      });
+
+      it("rejects conflicting duplicate x-api-key headers with HTTP 400", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "conflict-dup-x",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/conflict-test",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/conflict-test`)
+          .set("x-api-key", [rawKey, "sh_live_other_key_99999"] as unknown as string);
+
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: "Bad Request",
+          message: "Conflicting API key headers provided",
+        });
+      });
+
+      it("rejects conflicting duplicate Authorization headers with HTTP 400", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "conflict-dup-auth",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/conflict-test",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/conflict-test`)
+          .set("Authorization", [`Bearer ${rawKey}`, "Bearer sh_live_other_key_88888"] as unknown as string);
+
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: "Bad Request",
+          message: "Conflicting API key headers provided",
+        });
+      });
+
+      it("accepts identical duplicate x-api-key headers", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "identical-dup-x",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/identical-test",
+          scenario: { statusCode: 200, responseBody: "identical-success" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/identical-test`)
+          .set("x-api-key", [rawKey, rawKey] as unknown as string);
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("identical-success");
+      });
+
+      it("accepts identical duplicate Authorization headers", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "identical-dup-auth",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/identical-test",
+          scenario: { statusCode: 200, responseBody: "identical-success" },
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/identical-test`)
+          .set("Authorization", [`Bearer ${rawKey}`, `bearer ${rawKey}`] as unknown as string);
+
+        expect(res.status).toBe(200);
+        expect(res.text).toBe("identical-success");
+      });
+
+      it("rejects malformed Authorization with HTTP 400 when x-api-key is also present", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "malformed-with-x",
+        });
+        const { rawKey } = await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/malformed-test",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/malformed-test`)
+          .set("x-api-key", rawKey)
+          .set("Authorization", "Basic dXNlcjpwYXNz");
+
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: "Bad Request",
+          message: "Conflicting or malformed authorization headers provided",
+        });
+      });
+
+      it("rejects malformed Authorization with HTTP 401 when x-api-key is absent", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "malformed-without-x",
+        });
+        await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/malformed-test",
+        });
+
+        const res = await request(defaultApp)
+          .get(`/mock/${publicId}/malformed-test`)
+          .set("Authorization", "Basic dXNlcjpwYXNz");
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Invalid API key",
+        });
+      });
+    });
+
+    describe("Cross-Endpoint Key Isolation", () => {
+      it("rejects a valid key from Endpoint A when used against Endpoint B with HTTP 401", async () => {
+        const endpointA = await createIsolatedEndpointWithAuth({ prefix: "ep-a" });
+        const endpointB = await createIsolatedEndpointWithAuth({ prefix: "ep-b" });
+
+        const { rawKey: keyA } = await insertApiKey({ endpointId: endpointA.endpoint.id });
+        await insertApiKey({ endpointId: endpointB.endpoint.id });
+
+        await insertRoute({
+          endpointId: endpointB.endpoint.id,
+          method: "GET",
+          path: "/isolated-b",
+          scenario: { statusCode: 200, responseBody: "endpoint-b-success" },
+        });
+
+        // Send Endpoint A's valid key to Endpoint B
+        const res = await request(defaultApp)
+          .get(`/mock/${endpointB.publicId}/isolated-b`)
+          .set("x-api-key", keyA);
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({
+          error: "Unauthorized",
+          message: "Invalid API key",
+        });
+      });
+    });
+
+    describe("CORS and Pipeline Invariants", () => {
+      it("allows CORS preflight OPTIONS on protected endpoint without credentials", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "cors-preflight-prot",
+          corsRules: [{ origin: "https://allowed.example.com", allowCredentials: true }],
+        });
+        await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/preflight-test",
+        });
+
+        const res = await request(defaultApp)
+          .options(`/mock/${publicId}/preflight-test`)
+          .set("Origin", "https://allowed.example.com")
+          .set("Access-Control-Request-Method", "GET");
+
+        expect(res.status).toBe(204);
+        expect(res.headers["access-control-allow-origin"]).toBe("https://allowed.example.com");
+        expect(res.headers["access-control-allow-credentials"]).toBe("true");
+        expect(res.headers["vary"]).toBe("Origin");
+      });
+
+      it("preserves matched CORS headers on 401 and 400 authentication rejections", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "cors-err-preserve",
+          corsRules: [{ origin: "https://allowed.example.com", allowCredentials: true }],
+        });
+        await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/cors-err-test",
+        });
+
+        // 1. Missing credentials -> 401 with CORS headers
+        const res401 = await request(defaultApp)
+          .get(`/mock/${publicId}/cors-err-test`)
+          .set("Origin", "https://allowed.example.com");
+
+        expect(res401.status).toBe(401);
+        expect(res401.headers["access-control-allow-origin"]).toBe("https://allowed.example.com");
+        expect(res401.headers["access-control-allow-credentials"]).toBe("true");
+        expect(res401.headers["vary"]).toBe("Origin");
+
+        // 2. Conflicting headers -> 400 with CORS headers
+        const res400 = await request(defaultApp)
+          .get(`/mock/${publicId}/cors-err-test`)
+          .set("Origin", "https://allowed.example.com")
+          .set("x-api-key", "sh_live_key_x")
+          .set("Authorization", "Bearer sh_live_key_y");
+
+        expect(res400.status).toBe(400);
+        expect(res400.headers["access-control-allow-origin"]).toBe("https://allowed.example.com");
+        expect(res400.headers["access-control-allow-credentials"]).toBe("true");
+        expect(res400.headers["vary"]).toBe("Origin");
+      });
+
+      it("consumes zero quota on authentication rejections", async () => {
+        const { project, endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "quota-rejection",
+        });
+        await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/quota-test",
+        });
+
+        // 1. Request with no key (401)
+        const resNoKey = await request(defaultApp).get(`/mock/${publicId}/quota-test`);
+        expect(resNoKey.status).toBe(401);
+
+        // 2. Request with invalid key (401)
+        const resInvalid = await request(defaultApp)
+          .get(`/mock/${publicId}/quota-test`)
+          .set("x-api-key", "sh_live_invalid_key_999");
+        expect(resInvalid.status).toBe(401);
+
+        // 3. Request with conflicting headers (400)
+        const resConflict = await request(defaultApp)
+          .get(`/mock/${publicId}/quota-test`)
+          .set("x-api-key", "sh_live_k1")
+          .set("Authorization", "Bearer sh_live_k2");
+        expect(resConflict.status).toBe(400);
+
+        // Verify quota record was NOT created or incremented
+        const usage = await connection.db
+          .select()
+          .from(usageRecords)
+          .where(eq(usageRecords.projectId, project.id));
+        expect(usage).toHaveLength(0);
+      });
+
+      it("creates zero request-history records on authentication rejections", async () => {
+        const { project, endpoint, publicId } = await createIsolatedEndpointWithAuth({
+          prefix: "history-rejection",
+        });
+        await insertApiKey({ endpointId: endpoint.id });
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "GET",
+          path: "/history-test",
+        });
+
+        // Make rejected requests
+        const res1 = await request(defaultApp).get(`/mock/${publicId}/history-test`);
+        expect(res1.status).toBe(401);
+
+        const res2 = await request(defaultApp)
+          .get(`/mock/${publicId}/history-test`)
+          .set("x-api-key", "sh_live_invalid_key_888");
+        expect(res2.status).toBe(401);
+
+        // Allow any background async tasks to settle
+        await new Promise((resolve) => setTimeout(resolve, 80));
+
+        const history = await connection.db
+          .select()
+          .from(requestHistory)
+          .where(eq(requestHistory.projectId, project.id));
+        expect(history).toHaveLength(0);
       });
     });
   });

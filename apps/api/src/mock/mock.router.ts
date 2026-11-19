@@ -1,8 +1,12 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { endpoints, endpointCors, routes, scenarios, scenarioConditions } from "../db/app-schema.js";
 import type { Database } from "../db/client.js";
+import {
+  extractMockApiKeyCredentials,
+  hashApiKey,
+} from "../api-keys/api-keys.utils.js";
 import {
   appendVaryOrigin,
   matchCorsOrigin,
@@ -60,6 +64,14 @@ const MALFORMED_PERCENT_REGEX = /%(?![0-9a-fA-F]{2})/;
 interface ParsedMockUrl {
   publicId: string;
   rawRemainingPath: string;
+}
+
+interface MockAuthEvaluationRow extends Record<string, unknown> {
+  hasKeys: boolean;
+  id: string | null;
+  keyHash: string | null;
+  revokedAt: Date | string | null;
+  isExpired: boolean | null;
 }
 
 /**
@@ -447,6 +459,89 @@ export function createMockRouter(options: MockRouterOptions): Router {
         }
 
         // Unmatched or malformed origin preflight: do not return CORS headers, fall through to normal mock routing
+      }
+
+      // 3.6. Mock Runtime API Key Authentication (ADR-021)
+      const extraction = extractMockApiKeyCredentials(req.rawHeaders ?? []);
+      const candidateKeyHash =
+        extraction.kind === "valid" ? hashApiKey(extraction.key) : null;
+
+      const authResult = await options.db.execute<MockAuthEvaluationRow>(sql`
+        SELECT
+          EXISTS (SELECT 1 FROM api_keys WHERE endpoint_id = ${endpoint.id}::uuid) AS "hasKeys",
+          k.id,
+          k.key_hash AS "keyHash",
+          k.revoked_at AS "revokedAt",
+          (k.expires_at IS NOT NULL AND k.expires_at <= NOW()) AS "isExpired"
+        FROM (SELECT 1) AS _d
+        LEFT JOIN api_keys k
+          ON k.endpoint_id = ${endpoint.id}::uuid AND k.key_hash = ${candidateKeyHash};
+      `);
+
+      const authRow = (authResult.rows && authResult.rows[0]) as
+        | MockAuthEvaluationRow
+        | undefined;
+      const hasKeys = Boolean(authRow?.hasKeys);
+
+      if (hasKeys) {
+        if (extraction.kind === "none") {
+          res.status(401).json({
+            error: "Unauthorized",
+            message: "API key required",
+          });
+          return;
+        }
+
+        if (
+          extraction.kind === "conflicting_headers" ||
+          extraction.kind === "conflicting_duplicates"
+        ) {
+          res.status(400).json({
+            error: "Bad Request",
+            message: "Conflicting API key headers provided",
+          });
+          return;
+        }
+
+        if (extraction.kind === "malformed_authorization") {
+          if (extraction.hasXApiKey) {
+            res.status(400).json({
+              error: "Bad Request",
+              message: "Conflicting or malformed authorization headers provided",
+            });
+            return;
+          }
+          res.status(401).json({
+            error: "Unauthorized",
+            message: "Invalid API key",
+          });
+          return;
+        }
+
+        // extraction.kind === "valid"
+        if (!authRow?.id) {
+          res.status(401).json({
+            error: "Unauthorized",
+            message: "Invalid API key",
+          });
+          return;
+        }
+
+        if (authRow.revokedAt !== null) {
+          res.status(401).json({
+            error: "Unauthorized",
+            message: "API key has been revoked",
+          });
+          return;
+        }
+
+        if (Boolean(authRow.isExpired)) {
+          res.status(401).json({
+            error: "Unauthorized",
+            message: "API key has expired",
+          });
+          return;
+        }
       }
 
       // 4. Query enabled routes for this endpoint and normalized path, joined with their default scenario
