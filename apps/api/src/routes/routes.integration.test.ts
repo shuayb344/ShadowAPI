@@ -156,7 +156,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Alpha" });
       expect(projARes.status).toBe(201);
-      projectAId = projARes.body.id;
+      projectAId = projARes.body.project.id;
 
       // Create Project A2 under User A
       const projA2Res = await request(app)
@@ -164,7 +164,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Alpha 2" });
       expect(projA2Res.status).toBe(201);
-      projectA2Id = projA2Res.body.id;
+      projectA2Id = projA2Res.body.project.id;
 
       // Create Endpoint A under Project A
       const epARes = await request(app)
@@ -172,7 +172,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha" });
       expect(epARes.status).toBe(201);
-      endpointAId = epARes.body.id;
+      endpointAId = epARes.body.endpoint.id;
 
       // Register User B
       const userBEmail = `route-user-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
@@ -193,7 +193,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Project Beta" });
       expect(projBRes.status).toBe(201);
-      projectBId = projBRes.body.id;
+      projectBId = projBRes.body.project.id;
 
       // Create Endpoint B under Project B
       const epBRes = await request(app)
@@ -201,7 +201,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Endpoint Beta" });
       expect(epBRes.status).toBe(201);
-      endpointBId = epBRes.body.id;
+      endpointBId = epBRes.body.endpoint.id;
     });
 
     afterAll(async () => {
@@ -665,7 +665,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "Endpoint Alpha 2" });
         expect(ep2Res.status).toBe(201);
-        const endpoint2Id = ep2Res.body.id;
+        const endpoint2Id = ep2Res.body.endpoint.id;
 
         const res1 = await request(app)
           .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes`)
@@ -769,7 +769,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "Concurrent Deletion Endpoint" });
         expect(freshEpRes.status).toBe(201);
-        const concurrentEpId = freshEpRes.body.id;
+        const concurrentEpId = freshEpRes.body.endpoint.id;
 
         const deleteClient = await connection.pool.connect();
         const observer = await connection.pool.connect();
@@ -846,14 +846,14 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "Concurrent Project Deletion" });
         expect(freshProjRes.status).toBe(201);
-        const concurrentProjId = freshProjRes.body.id;
+        const concurrentProjId = freshProjRes.body.project.id;
 
         const freshEpRes = await request(app)
           .post(`/api/projects/${concurrentProjId}/endpoints`)
           .set("Cookie", userACookie)
           .send({ name: "Endpoint In Project Being Deleted" });
         expect(freshEpRes.status).toBe(201);
-        const concurrentEpId = freshEpRes.body.id;
+        const concurrentEpId = freshEpRes.body.endpoint.id;
 
         const deleteClient = await connection.pool.connect();
         const observer = await connection.pool.connect();
@@ -973,7 +973,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Alpha" });
       expect(projARes.status).toBe(201);
-      projectAId = projARes.body.id;
+      projectAId = projARes.body.project.id;
 
       // Create Project A2 under User A (for cross-project mismatch tests)
       const projA2Res = await request(app)
@@ -981,7 +981,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Alpha 2" });
       expect(projA2Res.status).toBe(201);
-      projectA2Id = projA2Res.body.id;
+      projectA2Id = projA2Res.body.project.id;
 
       // Create Endpoint A1 under Project A (will have routes)
       const epA1Res = await request(app)
@@ -989,7 +989,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 1" });
       expect(epA1Res.status).toBe(201);
-      endpointA1Id = epA1Res.body.id;
+      endpointA1Id = epA1Res.body.endpoint.id;
 
       // Create Endpoint A2 under Project A (sibling endpoint for cross-endpoint isolation)
       const epA2Res = await request(app)
@@ -997,7 +997,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 2 (Sibling)" });
       expect(epA2Res.status).toBe(201);
-      endpointA2Id = epA2Res.body.id;
+      endpointA2Id = epA2Res.body.endpoint.id;
 
       // Create Endpoint A3 under Project A2 (for cross-project mismatch tests)
       const epA3Res = await request(app)
@@ -1005,7 +1005,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 3 (Other Project)" });
       expect(epA3Res.status).toBe(201);
-      endpointA3Id = epA3Res.body.id;
+      endpointA3Id = epA3Res.body.endpoint.id;
 
       // Create Endpoint Empty under Project A (will remain with 0 routes)
       const epEmptyRes = await request(app)
@@ -1013,7 +1013,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Empty" });
       expect(epEmptyRes.status).toBe(201);
-      endpointEmptyId = epEmptyRes.body.id;
+      endpointEmptyId = epEmptyRes.body.endpoint.id;
 
       // Register User B
       const userBEmail = `route-list-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
@@ -1034,7 +1034,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Project Beta" });
       expect(projBRes.status).toBe(201);
-      projectBId = projBRes.body.id;
+      projectBId = projBRes.body.project.id;
 
       // Create Endpoint B under Project B
       const epBRes = await request(app)
@@ -1042,7 +1042,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Endpoint Beta" });
       expect(epBRes.status).toBe(201);
-      endpointBId = epBRes.body.id;
+      endpointBId = epBRes.body.endpoint.id;
     });
 
     afterAll(async () => {
@@ -1286,7 +1286,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "Endpoint For Timestamp Ordering" });
         expect(orderEpRes.status).toBe(201);
-        const orderEpId = orderEpRes.body.id;
+        const orderEpId = orderEpRes.body.endpoint.id;
 
         const t1 = new Date("2026-01-01T00:00:00.000Z");
         const t2 = new Date("2026-02-01T00:00:00.000Z");
@@ -1339,7 +1339,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "Endpoint For Tie Breaking" });
         expect(tieEpRes.status).toBe(201);
-        const tieEpId = tieEpRes.body.id;
+        const tieEpId = tieEpRes.body.endpoint.id;
 
         const fixedTimestamp = new Date("2026-06-15T12:00:00.000Z");
         const inserted = await connection.db
@@ -1504,7 +1504,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Alpha 1" });
       expect(projA1Res.status).toBe(201);
-      projectA1Id = projA1Res.body.id;
+      projectA1Id = projA1Res.body.project.id;
 
       // Create Endpoint A1 under Project A1
       const epA1Res = await request(app)
@@ -1512,7 +1512,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 1" });
       expect(epA1Res.status).toBe(201);
-      endpointA1Id = epA1Res.body.id;
+      endpointA1Id = epA1Res.body.endpoint.id;
 
       // Create Route A1 under Endpoint A1
       const rA1Res = await request(app)
@@ -1528,7 +1528,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 2 (Sibling)" });
       expect(epA2Res.status).toBe(201);
-      endpointA2Id = epA2Res.body.id;
+      endpointA2Id = epA2Res.body.endpoint.id;
 
       // Create Route A2 under Endpoint A2
       const rA2Res = await request(app)
@@ -1544,7 +1544,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Alpha 2" });
       expect(projA2Res.status).toBe(201);
-      projectA2Id = projA2Res.body.id;
+      projectA2Id = projA2Res.body.project.id;
 
       // Create Endpoint A3 under Project A2
       const epA3Res = await request(app)
@@ -1552,7 +1552,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 3" });
       expect(epA3Res.status).toBe(201);
-      endpointA3Id = epA3Res.body.id;
+      endpointA3Id = epA3Res.body.endpoint.id;
 
       // Create Route A3 under Endpoint A3
       const rA3Res = await request(app)
@@ -1581,7 +1581,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Project Beta" });
       expect(projBRes.status).toBe(201);
-      projectBId = projBRes.body.id;
+      projectBId = projBRes.body.project.id;
 
       // Create Endpoint B under Project B
       const epBRes = await request(app)
@@ -1589,7 +1589,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Endpoint Beta" });
       expect(epBRes.status).toBe(201);
-      endpointBId = epBRes.body.id;
+      endpointBId = epBRes.body.endpoint.id;
 
       // Create Route B under Endpoint B
       const rBRes = await request(app)
@@ -1961,7 +1961,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Update A1" });
       expect(projA1Res.status).toBe(201);
-      projectA1Id = projA1Res.body.id;
+      projectA1Id = projA1Res.body.project.id;
 
       // Create Endpoint A1 under Project A1
       const epA1Res = await request(app)
@@ -1969,7 +1969,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Update A1" });
       expect(epA1Res.status).toBe(201);
-      endpointA1Id = epA1Res.body.id;
+      endpointA1Id = epA1Res.body.endpoint.id;
 
       // Create Route A1 (GET /api/users) under Endpoint A1
       const rA1Res = await request(app)
@@ -1993,7 +1993,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Update A2 (Sibling)" });
       expect(epA2Res.status).toBe(201);
-      endpointA2Id = epA2Res.body.id;
+      endpointA2Id = epA2Res.body.endpoint.id;
 
       // Create Route A2_sibling (GET /api/orders) under Endpoint A2
       const rA2SibRes = await request(app)
@@ -2009,7 +2009,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Update A2" });
       expect(projA2Res.status).toBe(201);
-      projectA2Id = projA2Res.body.id;
+      projectA2Id = projA2Res.body.project.id;
 
       // Create Endpoint A3 under Project A2
       const epA3Res = await request(app)
@@ -2017,7 +2017,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Update A3" });
       expect(epA3Res.status).toBe(201);
-      endpointA3Id = epA3Res.body.id;
+      endpointA3Id = epA3Res.body.endpoint.id;
 
       // Create Route A3 (GET /api/catalog) under Endpoint A3
       const rA3Res = await request(app)
@@ -2046,7 +2046,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Project Update Beta" });
       expect(projBRes.status).toBe(201);
-      projectBId = projBRes.body.id;
+      projectBId = projBRes.body.project.id;
 
       // Create Endpoint B under Project B
       const epBRes = await request(app)
@@ -2054,7 +2054,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Endpoint Update Beta" });
       expect(epBRes.status).toBe(201);
-      endpointBId = epBRes.body.id;
+      endpointBId = epBRes.body.endpoint.id;
 
       // Create Route B (GET /api/users) under Endpoint B
       const rBRes = await request(app)
@@ -2803,7 +2803,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Alpha 1" });
       expect(projA1Res.status).toBe(201);
-      projectA1Id = projA1Res.body.id;
+      projectA1Id = projA1Res.body.project.id;
 
       // Project A2 under User A
       const projA2Res = await request(app)
@@ -2811,7 +2811,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Project Alpha 2" });
       expect(projA2Res.status).toBe(201);
-      projectA2Id = projA2Res.body.id;
+      projectA2Id = projA2Res.body.project.id;
 
       // Endpoint A1 under Project A1
       const epA1Res = await request(app)
@@ -2819,7 +2819,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 1" });
       expect(epA1Res.status).toBe(201);
-      endpointA1Id = epA1Res.body.id;
+      endpointA1Id = epA1Res.body.endpoint.id;
 
       // Endpoint A2 under Project A1 (sibling endpoint)
       const epA2Res = await request(app)
@@ -2827,7 +2827,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 2" });
       expect(epA2Res.status).toBe(201);
-      endpointA2Id = epA2Res.body.id;
+      endpointA2Id = epA2Res.body.endpoint.id;
 
       // Endpoint A3 under Project A2 (cross-project endpoint)
       const epA3Res = await request(app)
@@ -2835,7 +2835,7 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ name: "Endpoint Alpha 3" });
       expect(epA3Res.status).toBe(201);
-      endpointA3Id = epA3Res.body.id;
+      endpointA3Id = epA3Res.body.endpoint.id;
 
       // Route A1 under Endpoint A1
       const rA1Res = await request(app)
@@ -2888,7 +2888,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Project Beta" });
       expect(projBRes.status).toBe(201);
-      projectBId = projBRes.body.id;
+      projectBId = projBRes.body.project.id;
 
       // Endpoint B under Project B
       const epBRes = await request(app)
@@ -2896,7 +2896,7 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Endpoint Beta" });
       expect(epBRes.status).toBe(201);
-      endpointBId = epBRes.body.id;
+      endpointBId = epBRes.body.endpoint.id;
 
       // Route B under Endpoint B
       const rBRes = await request(app)

@@ -412,7 +412,7 @@ export function createEndpointsRouter({
             return;
           }
 
-          res.status(201).json(result.endpoint);
+          res.status(201).json({ endpoint: result.endpoint });
           return;
         } catch (error) {
           lastError = error;

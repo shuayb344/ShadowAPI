@@ -93,7 +93,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
       .set("Cookie", userACookie)
       .send({ name: "User A API Key Project 1" });
     expect(projARes.status).toBe(201);
-    projectAId = projARes.body.id;
+    projectAId = projARes.body.project.id;
 
     // Create User A Project 2
     const projA2Res = await request(app)
@@ -101,7 +101,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
       .set("Cookie", userACookie)
       .send({ name: "User A API Key Project 2" });
     expect(projA2Res.status).toBe(201);
-    projectA2Id = projA2Res.body.id;
+    projectA2Id = projA2Res.body.project.id;
 
     // Create User B Project 1
     const projBRes = await request(app)
@@ -109,7 +109,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
       .set("Cookie", userBCookie)
       .send({ name: "User B API Key Project 1" });
     expect(projBRes.status).toBe(201);
-    projectBId = projBRes.body.id;
+    projectBId = projBRes.body.project.id;
 
     // Create Endpoint 1 under Project A
     const epARes = await request(app)
@@ -117,7 +117,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
       .set("Cookie", userACookie)
       .send({ name: "User A Endpoint 1" });
     expect(epARes.status).toBe(201);
-    endpointAId = epARes.body.id;
+    endpointAId = epARes.body.endpoint.id;
 
     // Create Endpoint 2 under Project A
     const epA2Res = await request(app)
@@ -125,7 +125,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
       .set("Cookie", userACookie)
       .send({ name: "User A Endpoint 2" });
     expect(epA2Res.status).toBe(201);
-    endpointA2Id = epA2Res.body.id;
+    endpointA2Id = epA2Res.body.endpoint.id;
 
     // Create Endpoint under Project A2
     const epAProj2Res = await request(app)
@@ -133,7 +133,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
       .set("Cookie", userACookie)
       .send({ name: "User A Project 2 Endpoint" });
     expect(epAProj2Res.status).toBe(201);
-    endpointAProj2Id = epAProj2Res.body.id;
+    endpointAProj2Id = epAProj2Res.body.endpoint.id;
 
     // Create Endpoint under Project B
     const epBRes = await request(app)
@@ -141,7 +141,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
       .set("Cookie", userBCookie)
       .send({ name: "User B Endpoint 1" });
     expect(epBRes.status).toBe(201);
-    endpointBId = epBRes.body.id;
+    endpointBId = epBRes.body.endpoint.id;
   });
 
   afterAll(async () => {
@@ -673,7 +673,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
         .set("Cookie", userACookie)
         .send({ name: "Cascade Test Endpoint" });
       expect(epRes.status).toBe(201);
-      const tempEpId = epRes.body.id;
+      const tempEpId = epRes.body.endpoint.id;
 
       // Create two keys under this temporary endpoint
       const key1Res = await request(app)

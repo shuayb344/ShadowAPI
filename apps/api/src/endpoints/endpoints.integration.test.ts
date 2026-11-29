@@ -92,7 +92,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
       .set("Cookie", userACookie)
       .send({ name: "Project Alpha" });
     expect(projARes.status).toBe(201);
-    projectAId = projARes.body.id;
+    projectAId = projARes.body.project.id;
 
     // Register User B
     const userBEmail = `endpoint-user-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
@@ -113,7 +113,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
       .set("Cookie", userBCookie)
       .send({ name: "Project Beta" });
     expect(projBRes.status).toBe(201);
-    projectBId = projBRes.body.id;
+    projectBId = projBRes.body.project.id;
   });
 
   afterAll(async () => {
@@ -292,7 +292,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .send({ name: exact50Name });
 
       expect(res.status).toBe(201);
-      expect(res.body.name).toBe(exact50Name);
+      expect(res.body.endpoint.name).toBe(exact50Name);
     });
 
     it("trims surrounding whitespace on valid names", async () => {
@@ -302,7 +302,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .send({ name: "   Trimmed Endpoint Name   " });
 
       expect(res.status).toBe(201);
-      expect(res.body.name).toBe("Trimmed Endpoint Name");
+      expect(res.body.endpoint.name).toBe("Trimmed Endpoint Name");
     });
 
     it("rejects additional properties with HTTP 400", async () => {
@@ -335,7 +335,8 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .send({ name: "  Checkout Service API  " });
 
       expect(res.status).toBe(201);
-      const endpoint = res.body;
+      expect(res.body).toHaveProperty("endpoint");
+      const { endpoint } = res.body;
 
       // Verify trimmed name and parent project ID
       expect(endpoint.name).toBe("Checkout Service API");
@@ -401,8 +402,8 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .send({ name: "Endpoint Two" });
       expect(res2.status).toBe(201);
 
-      expect(res1.body.publicId).not.toBe(res2.body.publicId);
-      expect(res1.body.id).not.toBe(res2.body.id);
+      expect(res1.body.endpoint.publicId).not.toBe(res2.body.endpoint.publicId);
+      expect(res1.body.endpoint.id).not.toBe(res2.body.endpoint.id);
     });
   });
 
@@ -455,7 +456,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .set("Cookie", userACookie)
         .send({ name: "Existing Colliding Endpoint" });
       expect(initialRes.status).toBe(201);
-      const existingPublicId = initialRes.body.publicId;
+      const existingPublicId = initialRes.body.endpoint.publicId;
 
       // Injected generator: attempt 1 returns existingPublicId (causing 23505 collision),
       // attempt 2 returns freshUniquePublicId
@@ -481,7 +482,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .send({ name: "Retry Succeeded Endpoint" });
 
       expect(res.status).toBe(201);
-      expect(res.body.publicId).toBe(freshUniquePublicId);
+      expect(res.body.endpoint.publicId).toBe(freshUniquePublicId);
       expect(callCount).toBe(2);
 
       // Verify the record was inserted into database with freshUniquePublicId
@@ -500,7 +501,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .set("Cookie", userACookie)
         .send({ name: "Permanent Collision Endpoint" });
       expect(initialRes.status).toBe(201);
-      const collidedPublicId = initialRes.body.publicId;
+      const collidedPublicId = initialRes.body.endpoint.publicId;
 
       let callCount = 0;
       const alwaysCollidingGenerator = () => {
@@ -636,7 +637,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .set("Cookie", userACookie)
         .send({ name: "Concurrent Project A" });
       expect(projRes.status).toBe(201);
-      const testProjId = projRes.body.id;
+      const testProjId = projRes.body.project.id;
 
       // Coordinate locks with dedicated database client connections and an independent observer
       const client1 = await connection.pool.connect();
@@ -722,7 +723,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         .set("Cookie", userACookie)
         .send({ name: "Concurrent Project B" });
       expect(projRes.status).toBe(201);
-      const testProjId = projRes.body.id;
+      const testProjId = projRes.body.project.id;
 
       const deleteClient = await connection.pool.connect();
       const observer = await connection.pool.connect();
@@ -847,7 +848,7 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
       .set("Cookie", userACookie)
       .send({ name: "Listing Alpha" });
     expect(projARes.status).toBe(201);
-    projectAId = projARes.body.id;
+    projectAId = projARes.body.project.id;
 
     // Register User B
     const userBEmail = `endpoint-list-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
@@ -868,7 +869,7 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
       .set("Cookie", userBCookie)
       .send({ name: "Listing Beta" });
     expect(projBRes.status).toBe(201);
-    projectBId = projBRes.body.id;
+    projectBId = projBRes.body.project.id;
   });
 
   afterAll(async () => {
@@ -954,7 +955,7 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
         .set("Cookie", userACookie)
         .send({ name: "Empty Project" });
       expect(emptyProjRes.status).toBe(201);
-      const emptyProjId = emptyProjRes.body.id;
+      const emptyProjId = emptyProjRes.body.project.id;
 
       const res = await request(app)
         .get(`/api/projects/${emptyProjId}/endpoints`)
@@ -970,7 +971,7 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
         .set("Cookie", userACookie)
         .send({ name: "Multi Endpoint Project" });
       expect(projRes.status).toBe(201);
-      const projId = projRes.body.id;
+      const projId = projRes.body.project.id;
 
       const ep1Res = await request(app)
         .post(`/api/projects/${projId}/endpoints`)
@@ -1032,21 +1033,21 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
         .post("/api/projects")
         .set("Cookie", userACookie)
         .send({ name: "Exclusion P1" });
-      const p1Id = p1Res.body.id;
+      const p1Id = p1Res.body.project.id;
 
       // Project 2 (User A)
       const p2Res = await request(app)
         .post("/api/projects")
         .set("Cookie", userACookie)
         .send({ name: "Exclusion P2" });
-      const p2Id = p2Res.body.id;
+      const p2Id = p2Res.body.project.id;
 
       // Project 3 (User B)
       const p3Res = await request(app)
         .post("/api/projects")
         .set("Cookie", userBCookie)
         .send({ name: "Exclusion P3" });
-      const p3Id = p3Res.body.id;
+      const p3Id = p3Res.body.project.id;
 
       // Create endpoints in each project
       const ep1 = await request(app)
@@ -1074,14 +1075,14 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
 
       expect(res.status).toBe(200);
       expect(res.body.endpoints).toHaveLength(1);
-      expect(res.body.endpoints[0].id).toBe(ep1.body.id);
+      expect(res.body.endpoints[0].id).toBe(ep1.body.endpoint.id);
       expect(res.body.endpoints[0].projectId).toBe(p1Id);
       expect(res.body.endpoints[0].name).toBe("P1 Endpoint");
 
       // Verify P2 and P3 endpoint IDs do not appear
       const returnedIds = res.body.endpoints.map((e: { id: string }) => e.id);
-      expect(returnedIds).not.toContain(ep2.body.id);
-      expect(returnedIds).not.toContain(ep3.body.id);
+      expect(returnedIds).not.toContain(ep2.body.endpoint.id);
+      expect(returnedIds).not.toContain(ep3.body.endpoint.id);
     });
 
     it("orders results deterministically by createdAt DESC, then id DESC", async () => {
@@ -1089,7 +1090,7 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
         .post("/api/projects")
         .set("Cookie", userACookie)
         .send({ name: "Ordering Project" });
-      const orderProjId = orderProjRes.body.id;
+      const orderProjId = orderProjRes.body.project.id;
 
       const tOld = new Date("2026-01-01T10:00:00.000Z");
       const tTie = new Date("2026-01-02T10:00:00.000Z");
@@ -1214,7 +1215,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       .set("Cookie", userACookie)
       .send({ name: "Project A1" });
     expect(projA1Res.status).toBe(201);
-    projectA1Id = projA1Res.body.id;
+    projectA1Id = projA1Res.body.project.id;
 
     // Create Endpoint A1 under Project A1
     const epA1Res = await request(app)
@@ -1222,8 +1223,8 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       .set("Cookie", userACookie)
       .send({ name: "Endpoint Alpha" });
     expect(epA1Res.status).toBe(201);
-    endpointA1Id = epA1Res.body.id;
-    endpointA1PublicId = epA1Res.body.publicId;
+    endpointA1Id = epA1Res.body.endpoint.id;
+    endpointA1PublicId = epA1Res.body.endpoint.publicId;
 
     // Create Project A2 for User A
     const projA2Res = await request(app)
@@ -1231,7 +1232,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       .set("Cookie", userACookie)
       .send({ name: "Project A2" });
     expect(projA2Res.status).toBe(201);
-    projectA2Id = projA2Res.body.id;
+    projectA2Id = projA2Res.body.project.id;
 
     // Create Endpoint A2 under Project A2
     const epA2Res = await request(app)
@@ -1239,7 +1240,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       .set("Cookie", userACookie)
       .send({ name: "Endpoint Secondary" });
     expect(epA2Res.status).toBe(201);
-    endpointA2Id = epA2Res.body.id;
+    endpointA2Id = epA2Res.body.endpoint.id;
 
     // Register User B
     const userBEmail = `endpoint-get-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
@@ -1260,7 +1261,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       .set("Cookie", userBCookie)
       .send({ name: "Project B" });
     expect(projBRes.status).toBe(201);
-    projectBId = projBRes.body.id;
+    projectBId = projBRes.body.project.id;
 
     // Create Endpoint B under Project B
     const epBRes = await request(app)
@@ -1268,7 +1269,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       .set("Cookie", userBCookie)
       .send({ name: "Endpoint Beta" });
     expect(epBRes.status).toBe(201);
-    endpointBId = epBRes.body.id;
+    endpointBId = epBRes.body.endpoint.id;
   });
 
   afterAll(async () => {
@@ -1485,7 +1486,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       .set("Cookie", userACookie)
       .send({ name: "Project Alpha 1" });
     expect(projA1Res.status).toBe(201);
-    projectA1Id = projA1Res.body.id;
+    projectA1Id = projA1Res.body.project.id;
 
     // Create Endpoint A1 under Project A1
     const epA1Res = await request(app)
@@ -1493,8 +1494,8 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       .set("Cookie", userACookie)
       .send({ name: "Endpoint Alpha 1" });
     expect(epA1Res.status).toBe(201);
-    endpointA1Id = epA1Res.body.id;
-    endpointA1PublicId = epA1Res.body.publicId;
+    endpointA1Id = epA1Res.body.endpoint.id;
+    endpointA1PublicId = epA1Res.body.endpoint.publicId;
 
     // Create Endpoint A2 under Project A1 (sibling endpoint)
     const epA2Res = await request(app)
@@ -1502,7 +1503,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       .set("Cookie", userACookie)
       .send({ name: "Endpoint Alpha 2" });
     expect(epA2Res.status).toBe(201);
-    endpointA2Id = epA2Res.body.id;
+    endpointA2Id = epA2Res.body.endpoint.id;
 
     // Create Project A2 for User A
     const projA2Res = await request(app)
@@ -1510,7 +1511,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       .set("Cookie", userACookie)
       .send({ name: "Project Alpha 2" });
     expect(projA2Res.status).toBe(201);
-    projectA2Id = projA2Res.body.id;
+    projectA2Id = projA2Res.body.project.id;
 
     // Create Endpoint A3 under Project A2
     const epA3Res = await request(app)
@@ -1518,7 +1519,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       .set("Cookie", userACookie)
       .send({ name: "Endpoint Alpha 3" });
     expect(epA3Res.status).toBe(201);
-    endpointA3Id = epA3Res.body.id;
+    endpointA3Id = epA3Res.body.endpoint.id;
 
     // Register User B
     const userBEmail = `endpoint-patch-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
@@ -1539,7 +1540,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       .set("Cookie", userBCookie)
       .send({ name: "Project Beta" });
     expect(projBRes.status).toBe(201);
-    projectBId = projBRes.body.id;
+    projectBId = projBRes.body.project.id;
 
     // Create Endpoint B under Project B
     const epBRes = await request(app)
@@ -1547,7 +1548,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       .set("Cookie", userBCookie)
       .send({ name: "Endpoint Beta" });
     expect(epBRes.status).toBe(201);
-    endpointBId = epBRes.body.id;
+    endpointBId = epBRes.body.endpoint.id;
   });
 
   afterAll(async () => {
@@ -1992,7 +1993,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       .set("Cookie", userACookie)
       .send({ name: "Project Alpha 1" });
     expect(projA1Res.status).toBe(201);
-    projectA1Id = projA1Res.body.id;
+    projectA1Id = projA1Res.body.project.id;
 
     // Create Endpoint A1 under Project A1 (primary deletion target)
     const epA1Res = await request(app)
@@ -2000,7 +2001,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       .set("Cookie", userACookie)
       .send({ name: "Endpoint Alpha 1" });
     expect(epA1Res.status).toBe(201);
-    endpointA1Id = epA1Res.body.id;
+    endpointA1Id = epA1Res.body.endpoint.id;
 
     // Create Endpoint A2 under Project A1 (sibling endpoint)
     const epA2Res = await request(app)
@@ -2008,7 +2009,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       .set("Cookie", userACookie)
       .send({ name: "Endpoint Alpha 2" });
     expect(epA2Res.status).toBe(201);
-    endpointA2Id = epA2Res.body.id;
+    endpointA2Id = epA2Res.body.endpoint.id;
 
     // Create Project A2 for User A
     const projA2Res = await request(app)
@@ -2016,7 +2017,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       .set("Cookie", userACookie)
       .send({ name: "Project Alpha 2" });
     expect(projA2Res.status).toBe(201);
-    projectA2Id = projA2Res.body.id;
+    projectA2Id = projA2Res.body.project.id;
 
     // Create Endpoint A3 under Project A2
     const epA3Res = await request(app)
@@ -2024,7 +2025,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       .set("Cookie", userACookie)
       .send({ name: "Endpoint Alpha 3" });
     expect(epA3Res.status).toBe(201);
-    endpointA3Id = epA3Res.body.id;
+    endpointA3Id = epA3Res.body.endpoint.id;
 
     // Register User B
     const userBEmail = `endpoint-del-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
@@ -2045,7 +2046,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       .set("Cookie", userBCookie)
       .send({ name: "Project Beta" });
     expect(projBRes.status).toBe(201);
-    projectBId = projBRes.body.id;
+    projectBId = projBRes.body.project.id;
 
     // Create Endpoint B under Project B
     const epBRes = await request(app)
@@ -2053,7 +2054,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       .set("Cookie", userBCookie)
       .send({ name: "Endpoint Beta" });
     expect(epBRes.status).toBe(201);
-    endpointBId = epBRes.body.id;
+    endpointBId = epBRes.body.endpoint.id;
   });
 
   afterAll(async () => {
@@ -2255,7 +2256,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
         .set("Cookie", userACookie)
         .send({ name: "Endpoint For Subsequent Requests" });
       expect(createRes.status).toBe(201);
-      const targetEndpointId = createRes.body.id;
+      const targetEndpointId = createRes.body.endpoint.id;
 
       // Delete the endpoint
       const deleteRes = await request(app)
@@ -2302,7 +2303,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
         .set("Cookie", userACookie)
         .send({ name: "Endpoint For Collection Exclusion" });
       expect(createRes.status).toBe(201);
-      const targetEndpointId = createRes.body.id;
+      const targetEndpointId = createRes.body.endpoint.id;
 
       // Delete the target endpoint
       const deleteRes = await request(app)
@@ -2338,7 +2339,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
         .set("Cookie", userACookie)
         .send({ name: "Cascade Test Project" });
       expect(projRes.status).toBe(201);
-      const cascadeProjectId = projRes.body.id;
+      const cascadeProjectId = projRes.body.project.id;
 
       // 2. Create the target endpoint under this project
       const targetEpRes = await request(app)
@@ -2346,7 +2347,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
         .set("Cookie", userACookie)
         .send({ name: "Cascade Target Endpoint" });
       expect(targetEpRes.status).toBe(201);
-      const targetEndpointId = targetEpRes.body.id;
+      const targetEndpointId = targetEpRes.body.endpoint.id;
 
       // 3. Create a sibling endpoint under the same project
       const siblingEpRes = await request(app)
@@ -2354,7 +2355,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
         .set("Cookie", userACookie)
         .send({ name: "Cascade Sibling Endpoint" });
       expect(siblingEpRes.status).toBe(201);
-      const siblingEndpointId = siblingEpRes.body.id;
+      const siblingEndpointId = siblingEpRes.body.endpoint.id;
 
       // 4. Seed dependent records for the target endpoint
       // Route

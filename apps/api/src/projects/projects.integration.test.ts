@@ -119,15 +119,16 @@ describeWithDatabase("Project Management Endpoints", () => {
         .send({ name: "My First Project" });
 
       expect(res.status).toBe(201);
-      expect(res.body).toMatchObject({
+      expect(res.body).toHaveProperty("project");
+      expect(res.body.project).toMatchObject({
         name: "My First Project",
         ownerId: testUserId,
       });
-      expect(res.body.id).toMatch(
+      expect(res.body.project.id).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
       );
-      expect(res.body.createdAt).toBeDefined();
-      expect(res.body.updatedAt).toBeDefined();
+      expect(res.body.project.createdAt).toBeDefined();
+      expect(res.body.project.updatedAt).toBeDefined();
     });
 
     it("4. persists the created project in PostgreSQL and 5. verifies authenticated user is ownerId", async () => {
@@ -137,7 +138,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .send({ name: "Persisted Project" });
 
       expect(res.status).toBe(201);
-      const createdId = res.body.id;
+      const createdId = res.body.project.id;
 
       // Verify row exists in PostgreSQL public.projects table
       const [dbProject] = await connection.db
@@ -214,7 +215,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", sessionCookie)
         .send({ name: "B".repeat(100) });
       expect(exact100Res.status).toBe(201);
-      expect(exact100Res.body.name).toBe("B".repeat(100));
+      expect(exact100Res.body.project.name).toBe("B".repeat(100));
     });
 
     it("7. rejects an additional ownerId property with HTTP 400", async () => {
@@ -250,13 +251,13 @@ describeWithDatabase("Project Management Endpoints", () => {
         .send({ name: "   Trimmed Name Test   " });
 
       expect(res.status).toBe(201);
-      expect(res.body.name).toBe("Trimmed Name Test");
+      expect(res.body.project.name).toBe("Trimmed Name Test");
 
       // Verify stored name in PostgreSQL is also trimmed
       const [dbProject] = await connection.db
         .select()
         .from(projects)
-        .where(eq(projects.id, res.body.id));
+        .where(eq(projects.id, res.body.project.id));
       expect(dbProject.name).toBe("Trimmed Name Test");
     });
 
@@ -268,7 +269,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .send({ name: "Cascade Cleanup Project" });
 
       expect(res.status).toBe(201);
-      const projectId = res.body.id;
+      const projectId = res.body.project.id;
 
       // Verify it exists in DB
       const beforeDelete = await connection.db
@@ -376,7 +377,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userACookie)
         .send({ name: "Alpha Project First" });
       expect(p1Res.status).toBe(201);
-      const project1 = p1Res.body;
+      const project1 = p1Res.body.project;
 
       // Small delay to ensure distinct createdAt timestamps
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -387,7 +388,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userACookie)
         .send({ name: "Alpha Project Second" });
       expect(p2Res.status).toBe(201);
-      const project2 = p2Res.body;
+      const project2 = p2Res.body.project;
 
       // Fetch projects for User A
       const listRes = await request(app)
@@ -438,7 +439,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userBCookie)
         .send({ name: "Beta Project Only" });
       expect(bRes.status).toBe(201);
-      const userBProject = bRes.body;
+      const userBProject = bRes.body.project;
 
       // User A queries their projects
       const userAList = await request(app)
@@ -510,7 +511,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userACookie)
         .send({ name: "Alpha Direct Project" });
       expect(createResA.status).toBe(201);
-      projectA = createResA.body;
+      projectA = createResA.body.project;
 
       // Create Project for User B
       const createResB = await request(app)
@@ -518,7 +519,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userBCookie)
         .send({ name: "Beta Direct Project" });
       expect(createResB.status).toBe(201);
-      projectB = createResB.body;
+      projectB = createResB.body.project;
     });
 
     afterAll(async () => {
@@ -617,27 +618,29 @@ describeWithDatabase("Project Management Endpoints", () => {
 
       expect(res.status).toBe(200);
 
-      // Verify unwrapped project object matches exactly
+      // Verify wrapped project object matches exactly
       expect(res.body).toEqual({
-        id: projectA.id,
-        name: projectA.name,
-        ownerId: userAId,
-        createdAt: projectA.createdAt,
-        updatedAt: projectA.updatedAt,
+        project: {
+          id: projectA.id,
+          name: projectA.name,
+          ownerId: userAId,
+          createdAt: projectA.createdAt,
+          updatedAt: projectA.updatedAt,
+        },
       });
 
       // Verify individual fields, formats, and types
-      expect(typeof res.body.id).toBe("string");
-      expect(res.body.id).toMatch(
+      expect(typeof res.body.project.id).toBe("string");
+      expect(res.body.project.id).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
       );
-      expect(typeof res.body.name).toBe("string");
-      expect(res.body.name).toBe("Alpha Direct Project");
-      expect(res.body.ownerId).toBe(userAId);
-      expect(typeof res.body.createdAt).toBe("string");
-      expect(!isNaN(Date.parse(res.body.createdAt))).toBe(true);
-      expect(typeof res.body.updatedAt).toBe("string");
-      expect(!isNaN(Date.parse(res.body.updatedAt))).toBe(true);
+      expect(typeof res.body.project.name).toBe("string");
+      expect(res.body.project.name).toBe("Alpha Direct Project");
+      expect(res.body.project.ownerId).toBe(userAId);
+      expect(typeof res.body.project.createdAt).toBe("string");
+      expect(!isNaN(Date.parse(res.body.project.createdAt))).toBe(true);
+      expect(typeof res.body.project.updatedAt).toBe("string");
+      expect(!isNaN(Date.parse(res.body.project.updatedAt))).toBe(true);
     });
   });
 
@@ -684,7 +687,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userACookie)
         .send({ name: "Alpha Project Initial" });
       expect(createResA.status).toBe(201);
-      projectA = createResA.body;
+      projectA = createResA.body.project;
 
       // Create Project for User B
       const createResB = await request(app)
@@ -692,7 +695,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userBCookie)
         .send({ name: "Beta Project Initial" });
       expect(createResB.status).toBe(201);
-      projectB = createResB.body;
+      projectB = createResB.body.project;
     });
 
     afterAll(async () => {
@@ -827,7 +830,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .send({ name: "   Trimmed Patch Test   " });
 
       expect(res.status).toBe(200);
-      expect(res.body.name).toBe("Trimmed Patch Test");
+      expect(res.body.project.name).toBe("Trimmed Patch Test");
 
       // Verify PostgreSQL database row has trimmed name
       const [dbRow] = await connection.db
@@ -898,29 +901,30 @@ describeWithDatabase("Project Management Endpoints", () => {
         .send({ name: "Alpha Project Updated Successfully" });
 
       expect(res.status).toBe(200);
+      expect(res.body).toHaveProperty("project");
 
       // Verify updated name
-      expect(res.body.name).toBe("Alpha Project Updated Successfully");
+      expect(res.body.project.name).toBe("Alpha Project Updated Successfully");
 
       // Verify immutable fields are preserved
-      expect(res.body.id).toBe(projectA.id);
-      expect(res.body.ownerId).toBe(userAId);
-      expect(res.body.createdAt).toBe(projectA.createdAt);
+      expect(res.body.project.id).toBe(projectA.id);
+      expect(res.body.project.ownerId).toBe(userAId);
+      expect(res.body.project.createdAt).toBe(projectA.createdAt);
 
       // Verify all 5 expected fields and valid data types
-      expect(typeof res.body.id).toBe("string");
-      expect(res.body.id).toMatch(
+      expect(typeof res.body.project.id).toBe("string");
+      expect(res.body.project.id).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
       );
-      expect(typeof res.body.name).toBe("string");
-      expect(typeof res.body.ownerId).toBe("string");
-      expect(typeof res.body.createdAt).toBe("string");
-      expect(!isNaN(Date.parse(res.body.createdAt))).toBe(true);
-      expect(typeof res.body.updatedAt).toBe("string");
-      expect(!isNaN(Date.parse(res.body.updatedAt))).toBe(true);
+      expect(typeof res.body.project.name).toBe("string");
+      expect(typeof res.body.project.ownerId).toBe("string");
+      expect(typeof res.body.project.createdAt).toBe("string");
+      expect(!isNaN(Date.parse(res.body.project.createdAt))).toBe(true);
+      expect(typeof res.body.project.updatedAt).toBe("string");
+      expect(!isNaN(Date.parse(res.body.project.updatedAt))).toBe(true);
 
       // Verify updatedAt is greater than or equal to original updatedAt
-      const updatedTime = new Date(res.body.updatedAt).getTime();
+      const updatedTime = new Date(res.body.project.updatedAt).getTime();
       const initialTime = new Date(projectA.updatedAt).getTime();
       expect(updatedTime).toBeGreaterThanOrEqual(initialTime);
     });
@@ -931,7 +935,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .get(`/api/projects/${projectA.id}`)
         .set("Cookie", userACookie);
       expect(currentRes.status).toBe(200);
-      const previousUpdatedAt = currentRes.body.updatedAt;
+      const previousUpdatedAt = currentRes.body.project.updatedAt;
 
       // Small delay to ensure measurable timestamp progression
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -940,12 +944,12 @@ describeWithDatabase("Project Management Endpoints", () => {
       const patchRes = await request(app)
         .patch(`/api/projects/${projectA.id}`)
         .set("Cookie", userACookie)
-        .send({ name: currentRes.body.name });
+        .send({ name: currentRes.body.project.name });
 
       expect(patchRes.status).toBe(200);
-      expect(patchRes.body.name).toBe(currentRes.body.name);
+      expect(patchRes.body.project.name).toBe(currentRes.body.project.name);
 
-      const newUpdatedAt = patchRes.body.updatedAt;
+      const newUpdatedAt = patchRes.body.project.updatedAt;
       expect(new Date(newUpdatedAt).getTime()).toBeGreaterThan(
         new Date(previousUpdatedAt).getTime(),
       );
@@ -996,7 +1000,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userACookie)
         .send({ name: "Alpha Delete Target" });
       expect(createResA.status).toBe(201);
-      projectA = createResA.body;
+      projectA = createResA.body.project;
 
       // Create cascade test project for User A
       const createResCascade = await request(app)
@@ -1004,7 +1008,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userACookie)
         .send({ name: "Alpha Cascade Target" });
       expect(createResCascade.status).toBe(201);
-      projectCascade = createResCascade.body;
+      projectCascade = createResCascade.body.project;
 
       // Create project for User B
       const createResB = await request(app)
@@ -1012,7 +1016,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userBCookie)
         .send({ name: "Beta Delete Target" });
       expect(createResB.status).toBe(201);
-      projectB = createResB.body;
+      projectB = createResB.body.project;
     });
 
     afterAll(async () => {
@@ -1398,7 +1402,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userACookie)
         .send({ name: "Alpha Usage Project" });
       expect(createResA.status).toBe(201);
-      projectA = createResA.body;
+      projectA = createResA.body.project;
 
       // Create Project for User B
       const createResB = await request(app)
@@ -1406,7 +1410,7 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userBCookie)
         .send({ name: "Beta Usage Project" });
       expect(createResB.status).toBe(201);
-      projectB = createResB.body;
+      projectB = createResB.body.project;
     });
 
     afterAll(async () => {

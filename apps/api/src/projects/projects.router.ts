@@ -141,7 +141,7 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
         return;
       }
 
-      res.status(200).json(project);
+      res.status(200).json({ project });
     } catch (error) {
       next(error);
     }
@@ -202,7 +202,7 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
         return;
       }
 
-      res.status(200).json(updatedProject);
+      res.status(200).json({ project: updatedProject });
     } catch (error) {
       next(error);
     }
@@ -285,7 +285,7 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
         })
         .returning();
 
-      res.status(201).json(project);
+      res.status(201).json({ project });
     } catch (error) {
       next(error);
     }
