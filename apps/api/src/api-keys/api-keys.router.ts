@@ -68,7 +68,7 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
       if (!parentEndpoint) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -178,7 +178,7 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
       if (result.notFound) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -249,7 +249,7 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
       if (!updatedKey) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -309,7 +309,7 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
       if (!deletedKey) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }

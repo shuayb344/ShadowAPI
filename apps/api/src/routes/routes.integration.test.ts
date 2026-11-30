@@ -279,7 +279,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -292,7 +292,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -305,7 +305,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -318,7 +318,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -331,7 +331,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
     });
@@ -820,7 +820,7 @@ describeWithDatabase(
           expect(creationResponse!.status).toBe(404);
           expect(creationResponse!.body).toEqual({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
 
           // Verify no orphaned route exists
@@ -898,7 +898,7 @@ describeWithDatabase(
           expect(creationResponse!.status).toBe(404);
           expect(creationResponse!.body).toEqual({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
 
           const remainingRoutes = await connection.db
@@ -1129,7 +1129,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1141,7 +1141,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1154,7 +1154,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1167,7 +1167,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1180,7 +1180,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
     });
@@ -1696,7 +1696,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1708,7 +1708,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1721,7 +1721,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1734,7 +1734,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1747,7 +1747,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1760,7 +1760,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1773,7 +1773,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1786,7 +1786,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -2294,7 +2294,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -2307,7 +2307,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -2321,7 +2321,7 @@ describeWithDatabase(
       expect(resNonexistent.status).toBe(404);
       expect(resNonexistent.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Endpoint A3 belongs to Project A2, not Project A1
@@ -2333,7 +2333,7 @@ describeWithDatabase(
       expect(resMismatch.status).toBe(404);
       expect(resMismatch.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -2346,7 +2346,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -2360,7 +2360,7 @@ describeWithDatabase(
       expect(resNonexistent.status).toBe(404);
       expect(resNonexistent.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // routeA2SiblingId belongs to endpointA2Id, not endpointA1Id
@@ -2372,7 +2372,7 @@ describeWithDatabase(
       expect(resSibling.status).toBe(404);
       expect(resSibling.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -2385,7 +2385,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -2990,7 +2990,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       const [r] = await connection.db
@@ -3010,7 +3010,7 @@ describeWithDatabase(
       expect(resA.status).toBe(404);
       expect(resA.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // User B attempts to delete User A's route under Project A1
@@ -3021,7 +3021,7 @@ describeWithDatabase(
       expect(resB.status).toBe(404);
       expect(resB.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Both routes preserved
@@ -3041,7 +3041,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       const [r] = await connection.db.select().from(routes).where(eq(routes.id, routeA1Id));
@@ -3058,7 +3058,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       const [r] = await connection.db.select().from(routes).where(eq(routes.id, routeA3Id));
@@ -3075,7 +3075,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -3089,7 +3089,7 @@ describeWithDatabase(
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       const [r] = await connection.db.select().from(routes).where(eq(routes.id, routeA2Id));
@@ -3106,7 +3106,7 @@ describeWithDatabase(
       expect(resCrossProj.status).toBe(404);
       expect(resCrossProj.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // routeBId belongs to User B; attempting delete under User A's project/endpoint must fail
@@ -3117,7 +3117,7 @@ describeWithDatabase(
       expect(resCrossUser.status).toBe(404);
       expect(resCrossUser.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       const [rA3] = await connection.db.select().from(routes).where(eq(routes.id, routeA3Id));
@@ -3175,7 +3175,7 @@ describeWithDatabase(
       expect(secondDelRes.status).toBe(404);
       expect(secondDelRes.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -3202,7 +3202,7 @@ describeWithDatabase(
       expect(getRes.status).toBe(404);
       expect(getRes.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Updating via PATCH /:routeId -> 404
@@ -3213,7 +3213,7 @@ describeWithDatabase(
       expect(patchRes.status).toBe(404);
       expect(patchRes.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Excluded from route collection listing GET /

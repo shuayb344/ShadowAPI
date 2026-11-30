@@ -107,7 +107,7 @@ export function createScenariosRouter({
       if (!parentRoute) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -277,7 +277,7 @@ export function createScenariosRouter({
       if (result.kind === "not_found") {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -424,7 +424,7 @@ export function createScenariosRouter({
         if (result.kind === "not_found") {
           res.status(404).json({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
           return;
         }
@@ -686,7 +686,7 @@ export function createScenariosRouter({
         if (result.kind === "not_found") {
           res.status(404).json({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
           return;
         }
@@ -756,7 +756,10 @@ export function createScenariosRouter({
           .for("update", { of: routes });
 
         if (!parentRoute) {
-          return { kind: "not_found" as const };
+          return {
+            kind: "not_found" as const,
+            message: "Resource not found",
+          };
         }
 
         // Step 2: Lock and inspect the target scenario
@@ -775,7 +778,10 @@ export function createScenariosRouter({
           .for("update", { of: scenarios });
 
         if (!scenario) {
-          return { kind: "not_found" as const };
+          return {
+            kind: "not_found" as const,
+            message: "Scenario not found",
+          };
         }
 
         // Step 3: Protect the default scenario
@@ -795,7 +801,7 @@ export function createScenariosRouter({
       if (result.kind === "not_found") {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: result.message,
         });
         return;
       }

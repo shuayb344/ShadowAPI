@@ -100,6 +100,14 @@ export function createApp(options: AppOptions): Express {
     );
   }
 
+  // Catch-all 404 fallback for unmatched /api/* routes (returns JSON instead of Express HTML)
+  app.use("/api", (_req: Request, res: Response) => {
+    res.status(404).json({
+      error: "Not Found",
+      message: "Route not found",
+    });
+  });
+
   // Safe error handler: catch malformed JSON and prevent leaking internal stack traces
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (

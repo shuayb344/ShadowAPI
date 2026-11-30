@@ -54,3 +54,29 @@ describe("Better Auth endpoints (/api/auth/*)", () => {
     expect(response.status).toBe(404);
   });
 });
+
+describe("JSON 404 fallback", () => {
+  it("returns HTTP 404 JSON for unknown /api/* routes", async () => {
+    const app = createTestApp();
+    const response = await request(app).get("/api/nonexistent-route");
+
+    expect(response.status).toBe(404);
+    expect(response.headers["content-type"]).toMatch(/application\/json/);
+    expect(response.body).toEqual({
+      error: "Not Found",
+      message: "Route not found",
+    });
+  });
+
+  it("returns HTTP 404 JSON for unknown non-GET /api/* requests", async () => {
+    const app = createTestApp();
+    const response = await request(app).post("/api/unknown/resource").send({ test: true });
+
+    expect(response.status).toBe(404);
+    expect(response.headers["content-type"]).toMatch(/application\/json/);
+    expect(response.body).toEqual({
+      error: "Not Found",
+      message: "Route not found",
+    });
+  });
+});

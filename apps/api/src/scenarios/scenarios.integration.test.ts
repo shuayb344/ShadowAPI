@@ -389,7 +389,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -403,7 +403,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -418,7 +418,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -432,7 +432,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -447,7 +447,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -462,7 +462,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
     });
@@ -1592,7 +1592,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1611,7 +1611,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1631,7 +1631,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1650,7 +1650,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1670,7 +1670,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -1689,7 +1689,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
     });
@@ -2978,7 +2978,7 @@ describeWithDatabase(
           expect(res.status).toBe(404);
           expect(res.body).toEqual({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
 
           // Verify no scenario was persisted
@@ -3882,7 +3882,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -3896,7 +3896,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -3911,7 +3911,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -3926,7 +3926,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -3941,7 +3941,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -3956,7 +3956,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -3971,7 +3971,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -3986,7 +3986,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -4001,7 +4001,7 @@ describeWithDatabase(
         expect(res1.status).toBe(404);
         expect(res1.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
 
         // scenarioA4Id belongs to projectA2Id, queried under projectAId
@@ -4014,7 +4014,7 @@ describeWithDatabase(
         expect(res2.status).toBe(404);
         expect(res2.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -4029,7 +4029,7 @@ describeWithDatabase(
         expect(res1.status).toBe(404);
         expect(res1.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
 
         // scenarioBId queried by User A under User B's project/endpoint/route
@@ -4042,7 +4042,7 @@ describeWithDatabase(
         expect(res2.status).toBe(404);
         expect(res2.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
     });
@@ -4972,7 +4972,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "new-name" });
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+        expect(res.body).toEqual({ error: "Not Found", message: "Resource not found" });
       });
 
       it("returns generic 404 for foreign-owned project (User B's project accessed by User A)", async () => {
@@ -4981,7 +4981,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "hacked-name" });
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+        expect(res.body).toEqual({ error: "Not Found", message: "Resource not found" });
       });
 
       it("returns generic 404 for nonexistent endpointId", async () => {
@@ -4990,7 +4990,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "new-name" });
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+        expect(res.body).toEqual({ error: "Not Found", message: "Resource not found" });
       });
 
       it("returns generic 404 for endpoint belonging to another project", async () => {
@@ -4999,7 +4999,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "new-name" });
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+        expect(res.body).toEqual({ error: "Not Found", message: "Resource not found" });
       });
 
       it("returns generic 404 for nonexistent routeId", async () => {
@@ -5008,7 +5008,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "new-name" });
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+        expect(res.body).toEqual({ error: "Not Found", message: "Resource not found" });
       });
 
       it("returns generic 404 for route belonging to another endpoint", async () => {
@@ -5017,7 +5017,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "new-name" });
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+        expect(res.body).toEqual({ error: "Not Found", message: "Resource not found" });
       });
 
       it("returns generic 404 for nonexistent scenarioId", async () => {
@@ -5026,7 +5026,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "new-name" });
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+        expect(res.body).toEqual({ error: "Not Found", message: "Resource not found" });
       });
 
       it("returns generic 404 for scenario belonging to another route", async () => {
@@ -5036,7 +5036,7 @@ describeWithDatabase(
           .set("Cookie", userACookie)
           .send({ name: "new-name" });
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: "Not Found", message: "Project not found" });
+        expect(res.body).toEqual({ error: "Not Found", message: "Resource not found" });
       });
     });
 
@@ -5978,7 +5978,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -5991,7 +5991,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -6005,7 +6005,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -6018,7 +6018,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -6032,7 +6032,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -6045,7 +6045,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -6059,7 +6059,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Scenario not found",
         });
       });
 
@@ -6072,7 +6072,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Scenario not found",
         });
       });
     });
@@ -6150,7 +6150,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Scenario not found",
         });
       });
 
@@ -6163,7 +6163,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
 
@@ -6177,7 +6177,7 @@ describeWithDatabase(
         expect(res.status).toBe(404);
         expect(res.body).toEqual({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
       });
     });
@@ -6458,7 +6458,7 @@ describeWithDatabase(
           expect(res.status).toBe(404);
           expect(res.body).toEqual({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
 
           // Verify row is deleted in DB

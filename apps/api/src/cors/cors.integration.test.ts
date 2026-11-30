@@ -316,7 +316,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -329,7 +329,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -343,7 +343,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -478,7 +478,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -490,7 +490,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -585,7 +585,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -600,7 +600,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Verify rule still exists in PostgreSQL
@@ -622,7 +622,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -655,7 +655,7 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
   });

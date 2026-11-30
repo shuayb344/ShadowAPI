@@ -95,7 +95,7 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
       if (!parentEndpoint) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -168,7 +168,7 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
       if (!route) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -259,7 +259,7 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
         if (!updatedRoute) {
           res.status(404).json({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
           return;
         }
@@ -329,7 +329,7 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
       if (!deletedRoute) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -428,7 +428,7 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
         if (result.notFound) {
           res.status(404).json({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
           return;
         }

@@ -94,7 +94,7 @@ export function createCorsRouter({ db, auth }: CorsRouterOptions): Router {
       if (!parentEndpoint) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -190,7 +190,7 @@ export function createCorsRouter({ db, auth }: CorsRouterOptions): Router {
         if (result.notFound) {
           res.status(404).json({
             error: "Not Found",
-            message: "Project not found",
+            message: "Resource not found",
           });
           return;
         }
@@ -260,7 +260,7 @@ export function createCorsRouter({ db, auth }: CorsRouterOptions): Router {
       if (!deletedCors) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }

@@ -80,7 +80,7 @@ export function createHistoryRouter({ db, auth }: HistoryRouterOptions): Router 
       if (!endpoint) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }

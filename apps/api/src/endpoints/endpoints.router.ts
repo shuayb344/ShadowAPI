@@ -181,7 +181,7 @@ export function createEndpointsRouter({
       if (!endpoint) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -262,7 +262,7 @@ export function createEndpointsRouter({
       if (!updatedEndpoint) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }
@@ -320,7 +320,7 @@ export function createEndpointsRouter({
       if (!deletedEndpoint) {
         res.status(404).json({
           error: "Not Found",
-          message: "Project not found",
+          message: "Resource not found",
         });
         return;
       }

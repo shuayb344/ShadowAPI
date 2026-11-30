@@ -254,7 +254,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
         .set("Cookie", userACookie)
         .send({ name: "Nonexistent Project" });
       expect(nonProjRes.status).toBe(404);
-      expect(nonProjRes.body.message).toBe("Project not found");
+      expect(nonProjRes.body.message).toBe("Resource not found");
 
       // Nonexistent endpoint
       const nonEpRes = await request(app)
@@ -262,7 +262,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
         .set("Cookie", userACookie)
         .send({ name: "Nonexistent Endpoint" });
       expect(nonEpRes.status).toBe(404);
-      expect(nonEpRes.body.message).toBe("Project not found");
+      expect(nonEpRes.body.message).toBe("Resource not found");
 
       // User B attempting to create key on User A's endpoint
       const crossUserRes = await request(app)
@@ -270,7 +270,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
         .set("Cookie", userBCookie)
         .send({ name: "Cross User Key" });
       expect(crossUserRes.status).toBe(404);
-      expect(crossUserRes.body.message).toBe("Project not found");
+      expect(crossUserRes.body.message).toBe("Resource not found");
 
       // User A endpoint under wrong User A project (project mismatch)
       const mismatchRes = await request(app)
@@ -278,7 +278,7 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
         .set("Cookie", userACookie)
         .send({ name: "Mismatched Project Key" });
       expect(mismatchRes.status).toBe(404);
-      expect(mismatchRes.body.message).toBe("Project not found");
+      expect(mismatchRes.body.message).toBe("Resource not found");
     });
 
     it("6. successfully creates permanent API key and reveals raw key once with keyHash verification", async () => {

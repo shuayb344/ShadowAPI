@@ -1344,7 +1344,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1356,7 +1356,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1369,7 +1369,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1382,7 +1382,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1395,7 +1395,7 @@ describeWithDatabase("Endpoint Retrieval Endpoint (GET /api/projects/:projectId/
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
   });
@@ -1724,7 +1724,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1737,7 +1737,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1751,7 +1751,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1765,7 +1765,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -1779,7 +1779,7 @@ describeWithDatabase("Endpoint Update Endpoint (PATCH /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
   });
@@ -2128,7 +2128,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Verify endpoint still exists in PostgreSQL
@@ -2148,7 +2148,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(resA.status).toBe(404);
       expect(resA.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Verify User B's endpoint still exists in PostgreSQL
@@ -2166,7 +2166,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(resB.status).toBe(404);
       expect(resB.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Verify User A's endpoint still exists in PostgreSQL
@@ -2186,7 +2186,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -2199,7 +2199,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Verify endpointA3Id still exists in PostgreSQL
@@ -2219,7 +2219,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Verify endpointBId still exists in PostgreSQL
@@ -2271,7 +2271,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(getRes.status).toBe(404);
       expect(getRes.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Subsequent PATCH
@@ -2282,7 +2282,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(patchRes.status).toBe(404);
       expect(patchRes.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
 
       // Subsequent DELETE
@@ -2292,7 +2292,7 @@ describeWithDatabase("Endpoint Deletion Endpoint (DELETE /api/projects/:projectI
       expect(repeatedDeleteRes.status).toBe(404);
       expect(repeatedDeleteRes.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 

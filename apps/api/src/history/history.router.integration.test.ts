@@ -253,7 +253,7 @@ describeWithDatabase("Endpoint History Retrieval (GET /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -266,7 +266,7 @@ describeWithDatabase("Endpoint History Retrieval (GET /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -279,7 +279,7 @@ describeWithDatabase("Endpoint History Retrieval (GET /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -292,7 +292,7 @@ describeWithDatabase("Endpoint History Retrieval (GET /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
 
@@ -305,7 +305,7 @@ describeWithDatabase("Endpoint History Retrieval (GET /api/projects/:projectId/e
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         error: "Not Found",
-        message: "Project not found",
+        message: "Resource not found",
       });
     });
   });
