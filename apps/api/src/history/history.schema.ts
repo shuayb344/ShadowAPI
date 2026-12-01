@@ -19,6 +19,14 @@ export const historyParamsSchema = z.strictObject({
 export type HistoryParams = z.infer<typeof historyParamsSchema>;
 
 /**
+ * Converts empty or whitespace-only strings to `Number.NaN` so `z.coerce.number()`
+ * rejects them instead of silently coercing `""` or `" "` to `0`.
+ */
+function rejectBlankString(value: unknown): unknown {
+  return typeof value === "string" && value.trim() === "" ? Number.NaN : value;
+}
+
+/**
  * Query parameter validation schema for GET /api/projects/:projectId/endpoints/:endpointId/history.
  *
  * Rules:
@@ -32,25 +40,34 @@ export type HistoryParams = z.infer<typeof historyParamsSchema>;
  * - Strict object rejects any unrecognized query parameters.
  */
 export const historyQuerySchema = z.strictObject({
-  limit: z.coerce
-    .number({ error: "Limit must be a number" })
-    .int("Limit must be an integer")
-    .min(1, "Limit must be at least 1")
-    .max(100, "Limit must be at most 100")
-    .default(50),
-  offset: z.coerce
-    .number({ error: "Offset must be a number" })
-    .int("Offset must be an integer")
-    .min(0, "Offset must be non-negative")
-    .default(0),
+  limit: z.preprocess(
+    rejectBlankString,
+    z.coerce
+      .number({ error: "Limit must be a number" })
+      .int("Limit must be an integer")
+      .min(1, "Limit must be at least 1")
+      .max(100, "Limit must be at most 100")
+      .default(50),
+  ),
+  offset: z.preprocess(
+    rejectBlankString,
+    z.coerce
+      .number({ error: "Offset must be a number" })
+      .int("Offset must be an integer")
+      .min(0, "Offset must be non-negative")
+      .default(0),
+  ),
   routeId: z.string().uuid({ message: "Invalid route ID format" }).optional(),
   scenarioId: z.string().uuid({ message: "Invalid scenario ID format" }).optional(),
-  statusCode: z.coerce
-    .number({ error: "Status code must be a number" })
-    .int("Status code must be an integer")
-    .min(100, "Status code must be between 100 and 599")
-    .max(599, "Status code must be between 100 and 599")
-    .optional(),
+  statusCode: z.preprocess(
+    rejectBlankString,
+    z.coerce
+      .number({ error: "Status code must be a number" })
+      .int("Status code must be an integer")
+      .min(100, "Status code must be between 100 and 599")
+      .max(599, "Status code must be between 100 and 599")
+      .optional(),
+  ),
   httpMethod: z
     .enum(ROUTE_METHODS, {
       error: `Method must be one of: ${ROUTE_METHODS.join(", ")}`,

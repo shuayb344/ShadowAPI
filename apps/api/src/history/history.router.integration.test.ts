@@ -419,6 +419,70 @@ describeWithDatabase("Endpoint History Retrieval (GET /api/projects/:projectId/e
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("Bad Request");
     });
+
+    it("rejects empty numeric query parameters with HTTP 400", async () => {
+      const limitRes = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?limit=`)
+        .set("Cookie", userACookie);
+      expect(limitRes.status).toBe(400);
+      expect(limitRes.body).toEqual({
+        error: "Bad Request",
+        message: "Limit must be a number",
+        details: expect.any(Array),
+      });
+
+      const offsetRes = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?offset=`)
+        .set("Cookie", userACookie);
+      expect(offsetRes.status).toBe(400);
+      expect(offsetRes.body).toEqual({
+        error: "Bad Request",
+        message: "Offset must be a number",
+        details: expect.any(Array),
+      });
+
+      const statusRes = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?statusCode=`)
+        .set("Cookie", userACookie);
+      expect(statusRes.status).toBe(400);
+      expect(statusRes.body).toEqual({
+        error: "Bad Request",
+        message: "Status code must be a number",
+        details: expect.any(Array),
+      });
+    });
+
+    it("rejects whitespace-only numeric query parameters with HTTP 400", async () => {
+      const limitRes = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?limit=%20`)
+        .set("Cookie", userACookie);
+      expect(limitRes.status).toBe(400);
+      expect(limitRes.body).toEqual({
+        error: "Bad Request",
+        message: "Limit must be a number",
+        details: expect.any(Array),
+      });
+
+      const offsetRes = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?offset=%20`)
+        .set("Cookie", userACookie);
+      expect(offsetRes.status).toBe(400);
+      expect(offsetRes.body).toEqual({
+        error: "Bad Request",
+        message: "Offset must be a number",
+        details: expect.any(Array),
+      });
+
+      const statusRes = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?statusCode=%20`)
+        .set("Cookie", userACookie);
+      expect(statusRes.status).toBe(400);
+      expect(statusRes.body).toEqual({
+        error: "Bad Request",
+        message: "Status code must be a number",
+        details: expect.any(Array),
+      });
+    });
   });
 
   describe("Empty History Handling", () => {
