@@ -4,9 +4,11 @@ import { getAuthConfig } from "./auth/config.js";
 import { createDatabaseConnection } from "./db/client.js";
 import { getDatabaseUrl } from "./db/config.js";
 import { createRetentionScheduler } from "./history/history.retention.js";
+import { getPort } from "./server-config.js";
 import { createShutdownHandler } from "./shutdown.js";
 
-const port = Number(process.env.PORT ?? 3001);
+// Validate PORT first so an invalid port fails before creating any pool.
+const port = getPort();
 
 // Auth configuration is validated first so a missing or malformed secret or
 // base URL throws before creating the database pool.
