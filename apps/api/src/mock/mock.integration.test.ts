@@ -4816,4 +4816,192 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       });
     });
   });
+
+  describe("Runtime Defense-in-Depth for Prohibited Response Headers (Task 4A.2)", () => {
+    async function createHeaderTestEndpoint(prefix: string) {
+      const publicId = `ep_${prefix}_${crypto.randomBytes(8).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: testProjectId,
+          name: `Header Test ${prefix}`,
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+      return { endpoint, publicId };
+    }
+
+    it("strips all 8 prohibited framing and hop-by-hop headers case-insensitively from legacy DB rows while preserving allowed headers", async () => {
+      const { endpoint, publicId } = await createHeaderTestEndpoint("prohibited-runtime");
+
+      const body = "safe-response-body";
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/legacy-headers",
+        scenario: {
+          statusCode: 200,
+          responseBody: body,
+          responseHeaders: {
+            "cOnTeNt-LeNgTh": "9999",
+            "TRANSFER-ENCODING": "chunked",
+            connection: "close",
+            "Keep-Alive": "timeout=5",
+            "proxy-connection": "keep-alive",
+            TE: "trailers",
+            Trailer: "X-Checksum",
+            uPgRaDe: "websocket",
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-store",
+            ETag: '"etag-1"',
+            "X-Custom-Header": "preserved",
+          },
+        },
+      });
+
+      const res = await request(defaultApp).get(`/mock/${publicId}/legacy-headers`);
+
+      expect(res.status).toBe(200);
+      expect(res.text).toBe(body);
+      expect(res.headers["content-length"]).toBe(
+        Buffer.byteLength(body, "utf8").toString(),
+      );
+      expect(res.headers["transfer-encoding"]).toBeUndefined();
+      expect(res.headers["keep-alive"]).toBeUndefined();
+      expect(res.headers["proxy-connection"]).toBeUndefined();
+      expect(res.headers["te"]).toBeUndefined();
+      expect(res.headers["trailer"]).toBeUndefined();
+      expect(res.headers["upgrade"]).toBeUndefined();
+
+      expect(res.headers["content-type"]).toBe("text/plain; charset=utf-8");
+      expect(res.headers["cache-control"]).toBe("no-store");
+      expect(res.headers["etag"]).toBe('"etag-1"');
+      expect(res.headers["x-custom-header"]).toBe("preserved");
+    });
+
+    it("strips single and multiple comma-separated Connection-nominated headers case-insensitively", async () => {
+      const { endpoint, publicId } = await createHeaderTestEndpoint("nominated-hop");
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/single-nominated",
+        scenario: {
+          statusCode: 200,
+          responseBody: "ok",
+          responseHeaders: {
+            Connection: "X-Internal-Header",
+            "x-internal-header": "secret-internal",
+            "X-Allowed": "visible",
+          },
+        },
+      });
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/multi-nominated",
+        scenario: {
+          statusCode: 200,
+          responseBody: "ok",
+          responseHeaders: {
+            connection: " X-Hop-One , x-hop-two , X-Hop-Three ",
+            "x-hop-one": "1",
+            "X-Hop-Two": "2",
+            "X-HOP-THREE": "3",
+            "X-Custom-Safe": "safe",
+          },
+        },
+      });
+
+      const singleRes = await request(defaultApp).get(
+        `/mock/${publicId}/single-nominated`,
+      );
+      expect(singleRes.status).toBe(200);
+      expect(singleRes.headers["x-internal-header"]).toBeUndefined();
+      expect(singleRes.headers["x-allowed"]).toBe("visible");
+
+      const multiRes = await request(defaultApp).get(
+        `/mock/${publicId}/multi-nominated`,
+      );
+      expect(multiRes.status).toBe(200);
+      expect(multiRes.headers["x-hop-one"]).toBeUndefined();
+      expect(multiRes.headers["x-hop-two"]).toBeUndefined();
+      expect(multiRes.headers["x-hop-three"]).toBeUndefined();
+      expect(multiRes.headers["x-custom-safe"]).toBe("safe");
+    });
+
+    it("computes accurate Content-Length on HEAD even when legacy DB row specifies Content-Length", async () => {
+      const { endpoint, publicId } = await createHeaderTestEndpoint("head-framing");
+
+      const body = "head-body-12345";
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/head-legacy",
+        scenario: {
+          statusCode: 200,
+          responseBody: body,
+          responseHeaders: {
+            "Content-Length": "99999",
+            "X-Head-Custom": "ok",
+          },
+        },
+      });
+
+      const headRes = await request(defaultApp).head(
+        `/mock/${publicId}/head-legacy`,
+      );
+      expect(headRes.status).toBe(200);
+      expect(headRes.headers["content-length"]).toBe(
+        Buffer.byteLength(body, "utf8").toString(),
+      );
+      expect(headRes.headers["x-head-custom"]).toBe("ok");
+    });
+
+    it("preserves CORS and Vary merging while stripping prohibited and Connection-nominated headers", async () => {
+      const { endpoint, publicId } = await createHeaderTestEndpoint("cors-vary-legacy");
+
+      await connection.db.insert(endpointCors).values({
+        endpointId: endpoint.id,
+        origin: "https://app.example.com",
+        allowCredentials: true,
+      });
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/cors-vary-legacy",
+        scenario: {
+          statusCode: 200,
+          responseBody: "cors-ok",
+          responseHeaders: {
+            Connection: "X-Drop-Me",
+            "X-Drop-Me": "dropped",
+            "Content-Length": "12345",
+            Vary: "Accept-Encoding, Origin",
+            "X-Keep-Me": "kept",
+          },
+        },
+      });
+
+      const res = await request(defaultApp)
+        .get(`/mock/${publicId}/cors-vary-legacy`)
+        .set("Origin", "https://app.example.com");
+
+      expect(res.status).toBe(200);
+      expect(res.text).toBe("cors-ok");
+      expect(res.headers["access-control-allow-origin"]).toBe(
+        "https://app.example.com",
+      );
+      expect(res.headers["access-control-allow-credentials"]).toBe("true");
+      expect(res.headers["vary"]).toBe("Origin, Accept-Encoding");
+      expect(res.headers["content-length"]).toBe(
+        Buffer.byteLength("cors-ok", "utf8").toString(),
+      );
+      expect(res.headers["x-drop-me"]).toBeUndefined();
+      expect(res.headers["x-keep-me"]).toBe("kept");
+    });
+  });
 });

@@ -17,6 +17,7 @@ import type { CorsMatchResult } from "../cors/cors.types.js";
 import { recordMockRequestHistory } from "../history/history.service.js";
 import { admitProjectRequest } from "../quota/quota.service.js";
 import { normalizeRoutePath, RoutePathError } from "../routes/routes.utils.js";
+import { isProhibitedResponseHeader } from "../scenarios/response-headers.js";
 import {
   selectMatchingScenario,
   type EvaluatableScenario,
@@ -271,10 +272,26 @@ export async function defaultMockDispatchHandler(
     scenario.responseHeaders &&
     typeof scenario.responseHeaders === "object"
   ) {
+    const nominatedHopByHop = new Set<string>();
+    for (const [key, value] of Object.entries(scenario.responseHeaders)) {
+      if (key.toLowerCase() === "connection" && typeof value === "string") {
+        for (const token of value.split(",")) {
+          const normalized = token.trim().toLowerCase();
+          if (normalized.length > 0) {
+            nominatedHopByHop.add(normalized);
+          }
+        }
+      }
+    }
+
     for (const [key, value] of Object.entries(scenario.responseHeaders)) {
       const lowerKey = key.toLowerCase();
       // Scenario responseHeaders must never override authoritative system CORS headers
       if (lowerKey.startsWith("access-control-")) {
+        continue;
+      }
+      // Strip framing, hop-by-hop, and Connection-nominated headers (defense-in-depth for legacy rows)
+      if (isProhibitedResponseHeader(lowerKey) || nominatedHopByHop.has(lowerKey)) {
         continue;
       }
       // Merge scenario Vary tokens with any existing Vary header, preserving Origin
