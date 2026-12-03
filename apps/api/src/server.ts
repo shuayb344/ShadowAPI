@@ -4,6 +4,7 @@ import { getAuthConfig } from "./auth/config.js";
 import { createDatabaseConnection } from "./db/client.js";
 import { getDatabaseUrl } from "./db/config.js";
 import { createRetentionScheduler } from "./history/history.retention.js";
+import { createPendingHistoryTracker } from "./history/history.tracker.js";
 import { getPort } from "./server-config.js";
 import { createShutdownHandler } from "./shutdown.js";
 
@@ -18,10 +19,12 @@ const authConfig = getAuthConfig();
 // starts, so a failed startup never leaves a pool behind.
 const database = createDatabaseConnection(getDatabaseUrl());
 
+const historyTracker = createPendingHistoryTracker();
+
 let app: ReturnType<typeof createApp>;
 try {
   const auth = createAuth(database.db, authConfig);
-  app = createApp({ auth, db: database.db });
+  app = createApp({ auth, db: database.db, historyTracker });
 } catch (error) {
   console.error(
     "Failed to initialize application dependencies:",
@@ -66,6 +69,7 @@ function closeHttpServer(): Promise<void> {
 const handleShutdown = createShutdownHandler({
   stopBackgroundJobs: () => retentionScheduler.stop(),
   closeHttpServer,
+  drainPendingWork: () => historyTracker.drain(),
   closeDatabase: () => database.close(),
   // Only reached if the graceful shutdown deadline is exceeded, which means a
   // connection is stuck; without it the deployment host would SIGKILL later.

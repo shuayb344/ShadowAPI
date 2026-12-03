@@ -6,12 +6,14 @@ const never = () => new Promise<void>(() => {});
 
 function createDependencies(overrides: {
   closeHttpServer?: () => Promise<void>;
+  drainPendingWork?: () => Promise<void>;
   closeDatabase?: () => Promise<void>;
   stopBackgroundJobs?: () => Promise<void>;
   timeoutMs?: number;
 } = {}) {
   return {
     closeHttpServer: vi.fn(overrides.closeHttpServer ?? (async () => {})),
+    drainPendingWork: overrides.drainPendingWork ? vi.fn(overrides.drainPendingWork) : undefined,
     closeDatabase: vi.fn(overrides.closeDatabase ?? (async () => {})),
     stopBackgroundJobs: overrides.stopBackgroundJobs ? vi.fn(overrides.stopBackgroundJobs) : undefined,
     forceExit: vi.fn(),
@@ -136,5 +138,66 @@ describe("createShutdownHandler", () => {
       "Failed to stop background jobs cleanly:",
       expect.any(Error),
     );
+  });
+
+  it("invokes drainPendingWork after closeHttpServer and before closeDatabase", async () => {
+    const callOrder: string[] = [];
+    const dependencies = createDependencies({
+      stopBackgroundJobs: async () => {
+        callOrder.push("backgroundJobs");
+      },
+      closeHttpServer: async () => {
+        callOrder.push("httpServer");
+      },
+      drainPendingWork: async () => {
+        callOrder.push("drain");
+      },
+      closeDatabase: async () => {
+        callOrder.push("database");
+      },
+    });
+    const shutdown = createShutdownHandler(dependencies);
+
+    await shutdown("SIGTERM");
+
+    expect(dependencies.drainPendingWork).toHaveBeenCalledTimes(1);
+    expect(callOrder).toEqual([
+      "backgroundJobs",
+      "httpServer",
+      "drain",
+      "database",
+    ]);
+  });
+
+  it("still closes the database pool and logs when drainPendingWork fails", async () => {
+    const dependencies = createDependencies({
+      drainPendingWork: async () => {
+        throw new Error("drain failed");
+      },
+    });
+    const shutdown = createShutdownHandler(dependencies);
+
+    await expect(shutdown("SIGTERM")).resolves.toBeUndefined();
+
+    expect(dependencies.closeDatabase).toHaveBeenCalledTimes(1);
+    expect(dependencies.logError).toHaveBeenCalledWith(
+      "Failed to drain pending work cleanly:",
+      expect.any(Error),
+    );
+    expect(dependencies.forceExit).not.toHaveBeenCalled();
+  });
+
+  it("forces a bounded exit when drainPendingWork hangs", async () => {
+    const dependencies = createDependencies({
+      drainPendingWork: never,
+      timeoutMs: 10,
+    });
+    const shutdown = createShutdownHandler(dependencies);
+
+    await shutdown("SIGTERM");
+
+    expect(dependencies.forceExit).toHaveBeenCalledTimes(1);
+    expect(dependencies.forceExit).toHaveBeenCalledWith(1);
+    expect(dependencies.closeDatabase).not.toHaveBeenCalled();
   });
 });

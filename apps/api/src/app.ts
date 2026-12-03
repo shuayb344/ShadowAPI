@@ -8,6 +8,7 @@ import { createCorsRouter } from "./cors/cors.router.js";
 import type { Database } from "./db/client.js";
 import { createEndpointsRouter } from "./endpoints/endpoints.router.js";
 import { createHistoryRouter } from "./history/history.router.js";
+import type { PendingHistoryTracker } from "./history/history.tracker.js";
 import { createMockRouter } from "./mock/mock.router.js";
 import type { MockDispatchHandler } from "./mock/mock.types.js";
 import { createProjectsRouter } from "./projects/projects.router.js";
@@ -19,6 +20,7 @@ export interface AppOptions {
   db?: Database;
   generateEndpointPublicId?: () => string;
   mockDispatchHandler?: MockDispatchHandler;
+  historyTracker?: PendingHistoryTracker;
 }
 
 /**
@@ -58,6 +60,7 @@ export function createApp(options: AppOptions): Express {
       createMockRouter({
         db: options.db,
         dispatchHandler: options.mockDispatchHandler,
+        historyTracker: options.historyTracker,
       }),
     );
   }

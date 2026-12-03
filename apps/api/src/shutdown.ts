@@ -1,6 +1,8 @@
 export interface ShutdownDependencies {
   /** Stops accepting connections and resolves once the HTTP server has closed. */
   closeHttpServer: () => Promise<void>;
+  /** Optional drain step run after the HTTP server closes and before closing the database. */
+  drainPendingWork?: () => Promise<void> | void;
   /** Closes the process-wide PostgreSQL pool. */
   closeDatabase: () => Promise<void>;
   /** Optional background job teardown (e.g. retention scheduler). */
@@ -30,6 +32,7 @@ export function createShutdownHandler(
 ): (signal: string) => Promise<void> {
   const {
     closeHttpServer,
+    drainPendingWork,
     closeDatabase,
     stopBackgroundJobs,
     forceExit,
@@ -66,6 +69,14 @@ export function createShutdownHandler(
         await closeHttpServer();
       } catch (error) {
         logError("Failed to close the HTTP server cleanly:", error);
+      }
+
+      if (drainPendingWork) {
+        try {
+          await drainPendingWork();
+        } catch (error) {
+          logError("Failed to drain pending work cleanly:", error);
+        }
       }
 
       try {

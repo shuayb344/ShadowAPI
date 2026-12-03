@@ -15,6 +15,7 @@ import {
 } from "../cors/cors.utils.js";
 import type { CorsMatchResult } from "../cors/cors.types.js";
 import { recordMockRequestHistory } from "../history/history.service.js";
+import type { PendingHistoryTracker } from "../history/history.tracker.js";
 import { admitProjectRequest } from "../quota/quota.service.js";
 import { normalizeRoutePath, RoutePathError } from "../routes/routes.utils.js";
 import { isProhibitedResponseHeader } from "../scenarios/response-headers.js";
@@ -45,6 +46,7 @@ export interface MockRouterOptions {
   dispatchHandler?: MockDispatchHandler;
   simulatedTimeoutMs?: number;
   defaultQuotaLimit?: number;
+  historyTracker?: PendingHistoryTracker;
 }
 
 const ALLOWED_METHODS_ORDER = [
@@ -698,7 +700,7 @@ export function createMockRouter(options: MockRouterOptions): Router {
           statusCode = res.statusCode;
         }
 
-        recordMockRequestHistory(options.db, {
+        const historyWrite = recordMockRequestHistory(options.db, {
           projectId: endpoint.projectId,
           endpointId: endpoint.id,
           routeId: historyContext.routeId,
@@ -711,12 +713,18 @@ export function createMockRouter(options: MockRouterOptions): Router {
           delayMs: historyContext.delayMs,
           matched: historyContext.matched,
           failureType: historyContext.failureType,
-        }).catch((err) => {
-          console.error(
-            "Failed to record request history:",
-            err instanceof Error ? err.message : err,
-          );
         });
+
+        if (options.historyTracker) {
+          void options.historyTracker.track(historyWrite);
+        } else {
+          historyWrite.catch((err) => {
+            console.error(
+              "Failed to record request history:",
+              err instanceof Error ? err.message : err,
+            );
+          });
+        }
       };
 
       res.once("finish", recordHistoryOnce);

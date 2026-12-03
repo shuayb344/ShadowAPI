@@ -3,14 +3,16 @@ import http from "node:http";
 import { and, eq } from "drizzle-orm";
 import express from "express";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../app.js";
 import { createAuth } from "../auth/auth.js";
 import {
   createDatabaseConnection,
+  type Database,
   type DatabaseConnection,
 } from "../db/client.js";
+import { createPendingHistoryTracker } from "../history/history.tracker.js";
 import { getTestDatabaseUrl } from "../db/config.js";
 import {
   apiKeys,
@@ -5002,6 +5004,181 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       );
       expect(res.headers["x-drop-me"]).toBeUndefined();
       expect(res.headers["x-keep-me"]).toBe("kept");
+    });
+  });
+
+  describe("Pending History Write Tracking & Shutdown Drain (Task 4B.2)", () => {
+    it("waits for pending mock history writes to settle before drain completes", async () => {
+      const publicId = `ep_drain_${crypto.randomBytes(8).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: testProjectId,
+          name: "Drain Test Endpoint",
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/drain-ok",
+        scenario: {
+          statusCode: 200,
+          responseBody: "drained",
+        },
+      });
+
+      let releaseHistoryInsert!: () => void;
+      const historyInsertGate = new Promise<void>((resolve) => {
+        releaseHistoryInsert = resolve;
+      });
+      let historyInsertStartedResolve!: () => void;
+      const historyInsertStarted = new Promise<void>((resolve) => {
+        historyInsertStartedResolve = resolve;
+      });
+
+      const originalInsert = connection.db.insert.bind(connection.db);
+      const controlledDb = new Proxy(connection.db, {
+        get(target, prop, receiver) {
+          if (prop === "insert") {
+            return (table: unknown) => {
+              const builder = originalInsert(table as typeof requestHistory);
+              if (table !== requestHistory) {
+                return builder;
+              }
+              const originalValues = builder.values.bind(builder);
+              return {
+                values(vals: Parameters<typeof builder.values>[0]) {
+                  const valuesResult = originalValues(vals);
+                  const originalReturning = valuesResult.returning.bind(valuesResult);
+                  return {
+                    ...valuesResult,
+                    returning: async () => {
+                      historyInsertStartedResolve();
+                      await historyInsertGate;
+                      return originalReturning();
+                    },
+                  };
+                },
+              };
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      }) as Database;
+
+      const tracker = createPendingHistoryTracker({ logError: vi.fn() });
+      const trackedApp = createApp({
+        auth,
+        db: controlledDb,
+        historyTracker: tracker,
+      });
+
+      const res = await request(trackedApp).get(`/mock/${publicId}/drain-ok`);
+      expect(res.status).toBe(200);
+      expect(res.text).toBe("drained");
+
+      await historyInsertStarted;
+      expect(tracker.pendingCount()).toBe(1);
+
+      let drainSettled = false;
+      const drainPromise = tracker.drain().then(() => {
+        drainSettled = true;
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(drainSettled).toBe(false);
+
+      releaseHistoryInsert();
+      await drainPromise;
+
+      expect(drainSettled).toBe(true);
+      expect(tracker.pendingCount()).toBe(0);
+
+      const persisted = await connection.db
+        .select()
+        .from(requestHistory)
+        .where(eq(requestHistory.endpointId, endpoint.id));
+      expect(persisted).toHaveLength(1);
+      expect(persisted[0].path).toBe("/drain-ok");
+      expect(persisted[0].statusCode).toBe(200);
+    });
+
+    it("completes drain cleanly and logs when a pending history write fails", async () => {
+      const publicId = `ep_drain_err_${crypto.randomBytes(8).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: testProjectId,
+          name: "Drain Error Test Endpoint",
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/drain-fail",
+        scenario: {
+          statusCode: 200,
+          responseBody: "ok-despite-history-failure",
+        },
+      });
+
+      let rejectHistoryInsert!: (err: Error) => void;
+      const historyInsertGate = new Promise<never>((_resolve, reject) => {
+        rejectHistoryInsert = reject;
+      });
+
+      const originalInsert = connection.db.insert.bind(connection.db);
+      const failingDb = new Proxy(connection.db, {
+        get(target, prop, receiver) {
+          if (prop === "insert") {
+            return (table: unknown) => {
+              const builder = originalInsert(table as typeof requestHistory);
+              if (table !== requestHistory) {
+                return builder;
+              }
+              return {
+                values() {
+                  return {
+                    returning: () => historyInsertGate,
+                  };
+                },
+              };
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      }) as Database;
+
+      const logError = vi.fn();
+      const tracker = createPendingHistoryTracker({ logError });
+      const trackedApp = createApp({
+        auth,
+        db: failingDb,
+        historyTracker: tracker,
+      });
+
+      const res = await request(trackedApp).get(`/mock/${publicId}/drain-fail`);
+      expect(res.status).toBe(200);
+      expect(res.text).toBe("ok-despite-history-failure");
+      expect(tracker.pendingCount()).toBe(1);
+
+      let drainSettled = false;
+      const drainPromise = tracker.drain().then(() => {
+        drainSettled = true;
+      });
+
+      rejectHistoryInsert(new Error("simulated history write failure"));
+      await expect(drainPromise).resolves.toBeUndefined();
+
+      expect(drainSettled).toBe(true);
+      expect(tracker.pendingCount()).toBe(0);
+      expect(logError).toHaveBeenCalledTimes(1);
     });
   });
 });
