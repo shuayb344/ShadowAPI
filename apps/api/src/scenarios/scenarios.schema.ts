@@ -4,6 +4,7 @@ import {
   singleRouteParamsSchema,
   type SingleRouteParams,
 } from "../routes/routes.schema.js";
+import { isProhibitedResponseHeader } from "./response-headers.js";
 
 /**
  * Route parameter validation schema for scenario endpoints expecting
@@ -336,6 +337,12 @@ export const responseHeadersSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: `Invalid HTTP header name: "${name}"`,
+          path: [name],
+        });
+      } else if (isProhibitedResponseHeader(name)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `HTTP header "${name}" is not allowed`,
           path: [name],
         });
       }

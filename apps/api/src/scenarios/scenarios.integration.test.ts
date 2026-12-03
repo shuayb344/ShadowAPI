@@ -3395,6 +3395,63 @@ describeWithDatabase(
           expect(res.body.message).toContain('Duplicate HTTP header name (case-insensitive): "content-type"');
         });
 
+        it("rejects prohibited framing and hop-by-hop response headers case-insensitively on POST (HTTP 400)", async () => {
+          const prohibitedHeaders = [
+            "Content-Length",
+            "transfer-encoding",
+            "CONNECTION",
+            "Keep-Alive",
+            "Proxy-Connection",
+            "TE",
+            "Trailer",
+            "Upgrade",
+          ];
+
+          for (const headerName of prohibitedHeaders) {
+            const res = await request(app)
+              .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${limitsRouteId}/scenarios`)
+              .set("Cookie", userACookie)
+              .send({
+                name: `prohibited-header-${headerName.toLowerCase()}`,
+                priority: 44,
+                responseHeaders: {
+                  [headerName]: "value",
+                },
+                conditions: [{ source: "header", property: "x", operator: "exists" }],
+              });
+
+            expect(res.status).toBe(400);
+            expect(res.body).toEqual({
+              error: "Bad Request",
+              message: `HTTP header "${headerName}" is not allowed`,
+              details: expect.any(Array),
+            });
+          }
+        });
+
+        it("accepts standard custom response headers on POST (HTTP 201)", async () => {
+          const allowedHeaders = {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store",
+            ETag: '"v1"',
+            "X-Custom-Header": "custom-value",
+            "Retry-After": "30",
+          };
+
+          const res = await request(app)
+            .post(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${limitsRouteId}/scenarios`)
+            .set("Cookie", userACookie)
+            .send({
+              name: "allowed-standard-headers",
+              priority: 44,
+              responseHeaders: allowedHeaders,
+              conditions: [{ source: "header", property: "x-allowed", operator: "exists" }],
+            });
+
+          expect(res.status).toBe(201);
+          expect(res.body.scenario.responseHeaders).toEqual(allowedHeaders);
+        });
+
         it("accepts maximum 50 response headers (HTTP 201) and rejects 51 headers (HTTP 400)", async () => {
           const headers50: Record<string, string> = {};
           for (let i = 0; i < 50; i++) {
@@ -5166,6 +5223,57 @@ describeWithDatabase(
         expect(dbRow.responseBody).toBeNull();
         expect(dbRow.responseHeaders).toBeNull();
         expect(dbRow.failureType).toBeNull();
+      });
+
+      it("rejects prohibited framing and hop-by-hop response headers case-insensitively on PATCH (HTTP 400)", async () => {
+        const prohibitedHeaders = [
+          "Content-Length",
+          "transfer-encoding",
+          "CONNECTION",
+          "Keep-Alive",
+          "Proxy-Connection",
+          "TE",
+          "Trailer",
+          "Upgrade",
+        ];
+
+        for (const headerName of prohibitedHeaders) {
+          const res = await request(app)
+            .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+            .set("Cookie", userACookie)
+            .send({
+              responseHeaders: {
+                [headerName]: "value",
+              },
+            });
+
+          expect(res.status).toBe(400);
+          expect(res.body).toEqual({
+            error: "Bad Request",
+            message: `HTTP header "${headerName}" is not allowed`,
+            details: expect.any(Array),
+          });
+        }
+      });
+
+      it("accepts standard custom response headers on PATCH (HTTP 200)", async () => {
+        const allowedHeaders = {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          ETag: '"v2"',
+          "X-Custom-Header": "updated-value",
+          "Retry-After": "60",
+        };
+
+        const res = await request(app)
+          .patch(`/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`)
+          .set("Cookie", userACookie)
+          .send({
+            responseHeaders: allowedHeaders,
+          });
+
+        expect(res.status).toBe(200);
+        expect(res.body.scenario.responseHeaders).toEqual(allowedHeaders);
       });
     });
 
