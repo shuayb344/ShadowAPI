@@ -63,7 +63,10 @@ same-origin from the frontend: the browser talks only to the Next.js frontend, w
 management/authentication requests to Express. Public mock requests may call the Express
 backend's public hostname directly. This keeps the session cookie first-party and avoids
 third-party-cookie problems (e.g. Safari ITP). The `/api/auth/*` forwarding route is implemented
-and tested; the management API proxy is not yet implemented (see `DECISIONS.md`, ADR-004).
+and tested; the Next.js same-origin management API proxy (`/api/projects/*`) is implemented
+and verified (`apps/web/src/app/api/projects/[[...path]]/route.ts`, `apps/web/src/lib/management-proxy.ts`,
+see `DECISIONS.md`, ADR-004). Unknown Express `/api/*` routes return a JSON HTTP 404 fallback
+(`{ error: "Not Found", message: "Route not found" }`).
 
 **[APPROVED] Authentication persistence.** Better Auth is self-hosted inside the Express API and
 shares one PostgreSQL database with the application. Better Auth owns the `auth` schema;
@@ -95,9 +98,8 @@ The `auth` schema tables (`user`, `session`, `account`, `verification`) and thei
   and sign-in (`/sign-in`) pages that redirect to `/dashboard` upon success, and a protected
   dashboard (`/dashboard`) that verifies session state, prevents content flashing, and provides a
   sign-out action with a synchronous concurrency lock.
-- **Pending:** Google OAuth end-to-end flow, management API proxying in Next.js, ownership
-  enforcement for future resource-management operations (routes, scenarios, API keys), and a
-  complete browser-to-deployed authentication flow remain to be implemented and verified.
+- **Pending:** Google OAuth end-to-end flow and a complete browser-to-deployed authentication
+  flow remain to be implemented and verified.
 
 ### 4.2 Projects — [APPROVED]
 
@@ -110,7 +112,8 @@ API keys, execution history, and usage records. Orphaned records must be avoided
 
 ### 4.3 Endpoints and routing — [APPROVED]
 
-Users can create, view/list, edit, duplicate, enable/disable, and delete endpoints.
+Users can create, view/list, edit, enable/disable, and delete endpoints. (Endpoint duplication
+is deferred and not yet implemented in the backend.)
 
 **Current implementation status.**
 - **Implemented:**
@@ -129,7 +132,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
   - Individual endpoint retrieval (`GET /api/projects/:projectId/endpoints/:endpointId`) is implemented and verified
     with 10 PostgreSQL integration tests. It enforces session authentication and parent-project ownership, validates both
     `:projectId` and `:endpointId` as UUIDs, executes an explicit database projection joining `endpoints` and `projects`
-    scoped by endpoint ID, project ID, and owner ID, returns identical generic HTTP 404 responses (`Project not found`) for
+    scoped by endpoint ID, project ID, and owner ID, returns identical generic HTTP 404 responses (`Resource not found`) for
     nonexistent or foreign-owned projects and endpoints without disclosing resource existence, and returns HTTP 200 with
     `{ "endpoint": { ... } }` projecting exactly the seven required fields (`id`, `projectId`, `name`, `publicId`,
     `isEnabled`, `createdAt`, `updatedAt`).
@@ -139,13 +142,13 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     optional trimmed `name` 3–50 chars, optional boolean `isEnabled`; rejecting empty objects, nulls, incorrect types, and
     unknown or server-managed properties), executes a single atomic database update statement scoped by endpoint ID, project ID,
     and owner ID subquery, advances `updatedAt` on every accepted update, preserves omitted and server-managed fields, returns
-    identical generic HTTP 404 responses (`Project not found`) for nonexistent or foreign-owned resources, and returns HTTP 200 with
+    identical generic HTTP 404 responses (`Resource not found`) for nonexistent or foreign-owned resources, and returns HTTP 200 with
     `{ "endpoint": { ... } }` projecting exactly the seven required fields (`id`, `projectId`, `name`, `publicId`,
     `isEnabled`, `createdAt`, `updatedAt`).
   - Endpoint deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId`) is implemented and verified with 13 PostgreSQL
     integration tests. It enforces session authentication, validates both `:projectId` and `:endpointId` as UUIDs, executes one
     atomic database DELETE statement scoped by endpoint ID, project ID, and an authenticated owner ID subquery (`projects.id = projectId AND projects.ownerId = userId`),
-    returns HTTP 204 No Content with an empty body on success, and returns the identical generic HTTP 404 response (`Project not found`)
+    returns HTTP 204 No Content with an empty body on success, and returns the identical generic HTTP 404 response (`Resource not found`)
     when the project or endpoint is nonexistent, foreign-owned, or mismatched without leaking resource existence. PostgreSQL
     `ON DELETE CASCADE` removes endpoint-owned routes, scenarios, scenario conditions, API keys, CORS settings, and request history,
     while preserving project-level usage records and sibling endpoint records. No database schema, migration, or dependency changes were required.
@@ -167,21 +170,21 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     integration tests (bringing the route integration test suite to 56 tests). It enforces session authentication (`requireAuth`),
     validates both `:projectId` and `:endpointId` as UUIDs, verifies parent endpoint and project ownership via an `INNER JOIN`
     (`endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`), returns the generic HTTP 404
-    response (`Project not found`) for missing, foreign-owned, or mismatched resources, executes as a read-only operation using two
+    response (`Resource not found`) for missing, foreign-owned, or mismatched resources, executes as a read-only operation using two
     queries without row locks or transactions, returns HTTP 200 with `{ "routes": [] }` for endpoints with no routes, orders results
     deterministically by `createdAt DESC, id DESC`, and returns route objects with exactly seven fields (`id`, `endpointId`, `method`,
     `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
   - Route retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) is implemented and verified with 16 PostgreSQL
     integration tests (bringing the route integration test suite to 72 tests). It enforces session authentication (`requireAuth`),
     validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`singleRouteParamsSchema`), verifies parent endpoint, project, and route
-    ownership in a single Drizzle query joining `routes → endpoints → projects` (`routes.id = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`), returns the generic HTTP 404 response (`Project not found`) for missing, foreign-owned, or mismatched resources, executes as a read-only operation without row locks or transactions, and returns HTTP 200 with `{ "route": { ... } }` projecting exactly seven fields (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
+    ownership in a single Drizzle query joining `routes → endpoints → projects` (`routes.id = routeId AND routes.endpointId = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`), returns the generic HTTP 404 response (`Resource not found`) for missing, foreign-owned, or mismatched resources, executes as a read-only operation without row locks or transactions, and returns HTTP 200 with `{ "route": { ... } }` projecting exactly seven fields (`id`, `endpointId`, `method`, `path`, `isEnabled`, `createdAt`, `updatedAt`). No database schema or migration changes were required.
   - Route updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId`) is implemented and verified with 28 PostgreSQL
     integration tests (bringing the route integration test suite to 100 tests). It enforces session authentication (`requireAuth`),
     validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`singleRouteParamsSchema`), strictly validates the request body
     via `updateRouteSchema` (accepting optional `method`, `path` normalized with `normalizeRoutePath()`, and `isEnabled`, requiring
     at least one supported field and rejecting empty bodies, unknown properties, and server-managed fields), enforces parent endpoint
     and project ownership via a single atomic owner-scoped database UPDATE (`inArray(routes.endpointId, endpointOwnerSubquery)`), returns
-    the generic HTTP 404 response (`Project not found`) for missing, foreign-owned, or mismatched resources, returns HTTP 409 Conflict
+    the generic HTTP 404 response (`Resource not found`) for missing, foreign-owned, or mismatched resources, returns HTTP 409 Conflict
     on duplicate method/path within the endpoint (`routes_endpoint_method_path_unique`), keeps `id`, `endpointId`, and `createdAt`
     immutable, guarantees strictly advancing `updatedAt` (including on no-op updates) using PostgreSQL-side `GREATEST(clock_timestamp(), routes.updated_at + interval '1 millisecond')`,
     preserves all attached scenarios intact, and returns HTTP 200 with `{ "route": { ... } }` projecting exactly seven fields
@@ -190,14 +193,14 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     integration tests (bringing the route integration test suite to 118 tests). It enforces session authentication (`requireAuth`),
     validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`singleRouteParamsSchema`), enforces parent endpoint and project
     ownership in a single atomic owner-scoped database DELETE (`inArray(routes.endpointId, endpointOwnerSubquery)`), returns the generic HTTP 404
-    response (`Project not found`) for missing, foreign-owned, or mismatched resources, returns HTTP 204 No Content with an empty body on success,
+    response (`Resource not found`) for missing, foreign-owned, or mismatched resources, returns HTTP 204 No Content with an empty body on success,
     relies on PostgreSQL foreign-key cascades to delete associated scenarios and scenario conditions (`ON DELETE CASCADE`), preserves historical
     `request_history` records by setting `route_id` and `scenario_id` to `NULL` (`ON DELETE SET NULL`), and leaves sibling routes, sibling
     endpoints, and project usage records unaffected. No database schema or migration changes were required.
   - Scenario listing (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) is implemented in a dedicated
     module (`apps/api/src/scenarios/`) and verified with 24 PostgreSQL integration tests. It enforces session authentication (`requireAuth`),
     validates `:projectId`, `:endpointId`, and `:routeId` as UUIDs (`scenarioParamsSchema`), enforces complete parent-child resource
-    ownership across `routes → endpoints → projects`, returns the generic HTTP 404 response (`Project not found`) for missing,
+    ownership across `routes → endpoints → projects`, returns the generic HTTP 404 response (`Resource not found`) for missing,
     foreign-owned, or mismatched resources, and returns HTTP 200 with `{ "scenarios": [...] }` (or `{ "scenarios": [] }` for empty
     collections). Scenarios project exactly 12 fields plus a `conditions` array, where each condition projects exactly 7 fields.
     Queries use an efficient three-query batch strategy (ownership check, scenario retrieval, condition retrieval) to prevent N+1 queries
@@ -213,7 +216,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     Route row locking serializes concurrent scenario additions, prevents race conditions, and strictly enforces the maximum limit of 20 scenarios
     per route (1 default + up to 19 conditional). Duplicate scenario names on the same route violate `scenarios_route_name_unique` and return
     HTTP 409 Conflict. If any condition or limit check fails, the transaction rolls back completely with zero rows inserted. Missing or foreign
-    parent resources return the generic HTTP 404 response (`Project not found`), leaking no existence information. Successful creation returns
+    parent resources return the generic HTTP 404 response (`Resource not found`), leaking no existence information. Successful creation returns
     HTTP 201 Created with `{ "scenario": { ... } }`, explicitly projecting 12 scenario fields and an array of 7-field condition objects.
   - Scenario retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) is implemented in the dedicated
     scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 117 tests).
@@ -221,7 +224,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     and executes inside a single read-only transaction with repeatable-read isolation (`isolationLevel: "repeatable read", accessMode: "read only"`).
     The transaction traverses the full 4-tier ownership hierarchy across `scenarios → routes → endpoints → projects` (`projects.ownerId = userId`)
     in query 1, followed by condition retrieval in query 2, ensuring both queries observe a single consistent database snapshot without acquiring
-    row locks. Missing, foreign-owned, or mismatched resources uniformly return the generic HTTP 404 response (`Project not found`), leaking no
+    row locks. Missing, foreign-owned, or mismatched resources uniformly return the generic HTTP 404 response (`Resource not found`), leaking no
     resource existence details. Condition ordering is deterministic (`createdAt ASC`, `id ASC`), and condition values preserve JSON scalar types,
     including distinctions between SQL `NULL` and JSON `null`. Successful retrieval returns HTTP 200 with `{ "scenario": { ... } }`, explicitly
     projecting 12 scenario fields and an array of 7-field condition objects.
@@ -230,7 +233,7 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
     and strictly validates the partial update payload (`updateScenarioSchema`), rejecting empty bodies, unknown properties, server-managed fields (`id`, `routeId`, `isDefault`, `createdAt`, `updatedAt`),
     and explicit `null` on non-nullable fields. It executes within a single database transaction that verifies the 4-tier hierarchy across `scenarios → routes → endpoints → projects` (`projects.ownerId = userId`)
-    and acquires an exclusive row lock on the target scenario (`FOR UPDATE OF scenarios`). Missing, foreign-owned, or mismatched resources return the generic HTTP 404 response (`Project not found`).
+    and acquires an exclusive row lock on the target scenario (`FOR UPDATE OF scenarios`). Missing, foreign-owned, or mismatched resources return the generic HTTP 404 response (`Resource not found`).
     Post-lock effective-state validation prevents updating `priority` or `conditions` on default scenarios (HTTP 400), and validates that effective status codes 204, 205, and 304 have an effective null response body (HTTP 400).
     Scalar updates preserve omitted fields and advance `updatedAt` monotonically using PostgreSQL-side `GREATEST(clock_timestamp(), scenarios.updated_at + interval '1 millisecond')`.
     If `conditions` is provided, existing conditions are deleted and replaced atomically in the same transaction, adhering to 1–20 conditions, individual/aggregate size limits (up to 256 KiB serialized JSON),
@@ -242,13 +245,14 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
     It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
     and executes within a single database transaction adhering to ADR-015's parent-first locking sequence: first verifying 4-tier ownership across
     `routes → endpoints → projects` (`projects.ownerId = userId`) and locking the parent route via `FOR UPDATE OF routes`, then verifying scenario membership
-    and acquiring an exclusive row lock on the target scenario via `FOR UPDATE OF scenarios`. Missing, foreign-owned, or mismatched resources return the generic
-    HTTP 404 response (`Project not found`), leaking no resource existence details. Default scenarios are protected from deletion; attempting to delete the default
+    and acquiring an exclusive row lock on the target scenario via `FOR UPDATE OF scenarios`. Missing, foreign-owned, or mismatched parent resources return the generic
+    HTTP 404 response (`Resource not found`), while a missing scenario on an owned route returns HTTP 404 (`Scenario not found`), leaking no resource existence details. Default scenarios are protected from deletion; attempting to delete the default
     scenario aborts the transaction and returns HTTP 400 Bad Request with message `"Default scenario cannot be deleted"`. Deletion of conditional scenarios executes
     atomically, cascades automatically to delete associated conditions via PostgreSQL `ON DELETE CASCADE`, preserves request-history records by setting `scenario_id`
     to SQL `NULL` (`ON DELETE SET NULL`) while preserving `scenario_name` and all audit metadata, leaves sibling scenarios and routes unaffected, and returns HTTP 204
     No Content with an empty response body. Subsequent deletion attempts return the generic HTTP 404 response.
-- Public mock serving (route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, and response dispatch) is implemented in `apps/api/src/mock/` (`mock.router.ts`, `mock.evaluator.ts`, `mock.types.ts`) and verified with 43 evaluator unit tests and 87 PostgreSQL integration tests (130 tests total across the mock suite).
+- Public mock serving (route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, prohibited response header filtering, and response dispatch) is implemented in `apps/api/src/mock/` (`mock.router.ts`, `mock.evaluator.ts`, `mock.types.ts`) and verified in the latest Task 4B.2 API baseline (32 API test files, 1,273 passing API tests; API typecheck and production build verified in Node 22.23.5 Docker).
+  - Scenario management (`POST`/`PATCH`) and mock runtime dispatch reject/strip the eight prohibited hop-by-hop/framing headers (`content-length`, `transfer-encoding`, `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `upgrade`) case-insensitively, and runtime dispatch also strips any headers nominated by the `Connection` header (`apps/api/src/scenarios/response-headers.ts`, `apps/api/src/mock/mock.router.ts`).
   - Public mock requests are served at `/mock/:publicId/:path` (and `/mock/:publicId` for the root path `/`).
   - Public mock requests bypass management session authentication.
   - Endpoints and routes must have `isEnabled = true` to be resolved; disabled endpoints or routes return generic HTTP 404 (`Endpoint not found` or `Route not found`), preventing information leakage.
@@ -283,10 +287,11 @@ Users can create, view/list, edit, duplicate, enable/disable, and delete endpoin
   - Best-effort asynchronous metadata-only request history recording (`apps/api/src/history/history.service.ts`) is integrated into public mock request serving:
     - Monotonic high-resolution timer (`process.hrtime.bigint()`) and response completion listeners (`res.once("finish")`, `res.once("close")`) are registered immediately after quota admission, guarded against duplicate recording with a single-invocation boolean flag.
     - Records metadata only (`projectId`, `endpointId`, `routeId`, `scenarioId`, `scenarioName`, `method`, `path` stripped of query strings, `statusCode`, `durationMs`, `delayMs`, `matched`, `failureType`, `createdAt`). Never records request or response bodies, query strings, headers, cookies, or API keys.
-    - Asynchronous persistence is fire-and-forget: database write failures are caught and logged to `console.error` without delaying, modifying, or failing the HTTP response, and without producing unhandled promise rejections.
+    - Asynchronous persistence is tracked (`apps/api/src/history/history.tracker.ts`) and fire-and-forget for normal mock responses: database write failures are caught and logged to `console.error` without delaying, modifying, or failing the HTTP response, and without producing unhandled promise rejections. During graceful shutdown (`apps/api/src/shutdown.ts`), pending history writes are drained between HTTP server closure and database pool closure.
     - Captures `statusCode: null` for connection resets and premature client disconnects occurring before headers are sent.
     - Admitted requests that encounter scenario invariant resolution errors record a history entry with `statusCode: 500` and `matched: false`.
-- **Pending:** Request history retrieval views/endpoints, 7-day retention cleanup job, and dedicated CORS preflight middleware remain to be implemented in subsequent tasks. (Condition editing is supported through atomic condition collection replacement on scenario updating).
+- **Implemented in subsequent tasks:** Backend request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), 7-day retention cleanup (`apps/api/src/history/history.retention.ts`), per-endpoint CORS management and runtime preflight middleware, per-endpoint API key management and runtime authentication, project usage retrieval, and account deletion cascade (`DELETE /api/account`) are implemented and verified.
+- **Pending:** Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), frontend account deletion UI, runtime `path_param` matching, endpoint duplication, and HTTP rate limiting remain pending. (Condition editing is supported through atomic condition collection replacement on scenario updating).
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
@@ -380,9 +385,7 @@ Users must not be able to execute arbitrary JavaScript as part of response gener
 - The highest-priority matching scenario wins.
 - If no conditional scenario matches, the default scenario is used.
 - Priority must be an integer between 1 and 1000 (higher numbers mean higher priority).
-- Equal priorities are allowed only when conditions are demonstrably non-overlapping.
-- Ambiguous equal-priority overlaps are rejected when they can be established reliably (arbitrary
-  condition overlap cannot always be detected statically).
+- Equal-priority conditional scenarios are permitted and resolved deterministically by `(priority DESC, createdAt ASC, id ASC)`.
 
 #### Scenario conditions
 - Maximum **20 conditions per scenario**.
@@ -390,7 +393,7 @@ Users must not be able to execute arbitrary JavaScript as part of response gener
   - Query parameters.
   - JSON request body properties.
   - Request headers.
-  - Decoded path parameter values.
+  - Decoded path parameter values *(accepted by the scenario schema and stored in PostgreSQL, but runtime matching is not implemented — `path_param` conditions evaluate to `false` at runtime; the frontend must not present `path_param` as a functioning condition)*.
 - Supported operators: `equals`, `not_equals`, `exists`, `not_exists`.
 - No OR groups or nested condition groups in the initial release (alternative logic is represented
   using separate scenarios with different priorities).
@@ -504,8 +507,8 @@ Security-related events may be monitored separately without exposing sensitive d
 #### History retrieval endpoint — [APPROVED]
 - **Route:** `GET /api/projects/:projectId/endpoints/:endpointId/history`
 - **Authentication & authorization:** Enforces Better Auth session authentication (`requireAuth`). Verifies endpoint ownership and parent project membership in a single join query (`endpoints` INNER JOIN `projects` where `endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`).
-- **Generic 404 masking:** Nonexistent projects, nonexistent endpoints, foreign-owned projects, and mismatched endpoints return the identical generic HTTP 404 response (`{ error: "Not Found", message: "Project not found" }`), leaking no existence information.
-- **Strict query validation:** Validates `limit` (integer 1–100, default 50) and `offset` (integer >= 0, default 0). Supports optional filters: `routeId` (UUID), `scenarioId` (UUID), `statusCode` (integer 100–599), `httpMethod` (supported route methods), and `failureType` (supported scenario failure types). Unrecognized query parameters, invalid types, and out-of-range values return HTTP 400 Bad Request.
+- **Generic 404 masking:** Nonexistent projects, nonexistent endpoints, foreign-owned projects, and mismatched endpoints return the identical generic HTTP 404 response (`{ error: "Not Found", message: "Resource not found" }`), leaking no existence information.
+- **Strict query validation:** Validates `limit` (integer 1–100, default 50) and `offset` (integer >= 0, default 0), rejecting blank or whitespace-only numeric query parameters (`limit`, `offset`, `statusCode`). Supports optional filters: `routeId` (UUID), `scenarioId` (UUID), `statusCode` (integer 100–599), `httpMethod` (supported route methods), and `failureType` (supported scenario failure types). Unrecognized query parameters, invalid types, and out-of-range values return HTTP 400 Bad Request.
 - **Privacy & metadata projection:** Explicitly projects all 14 metadata fields (`id`, `projectId`, `endpointId`, `routeId`, `scenarioId`, `scenarioName`, `httpMethod`, `path`, `statusCode`, `durationMs`, `delayMs`, `matched`, `failureType`, `createdAt`). Never stores or exposes request bodies, response bodies, query strings, headers, cookies, credentials, or API keys.
 - **Pagination & ordering:** Orders records deterministically by `createdAt DESC, id DESC`. Applies identical filter conditions to both the count query and paginated records query. Returns `{ history: [...], pagination: { limit, offset, total, hasMore } }`.
 - **Zero migrations:** Operates on the existing `request_history` table and compound index `(endpoint_id, created_at DESC)`. Verified with 37 PostgreSQL integration tests in `apps/api/src/history/history.router.integration.test.ts`. Frontend dashboard views remain future work.
@@ -584,7 +587,7 @@ checks before normal mock execution.
   - *Implementation status:* Implemented in `apps/api/src/quota/quota.service.ts` using atomic PostgreSQL upsert and integrated into `/mock` in `apps/api/src/mock/mock.router.ts`; verified with 21 quota unit and integration tests and 6 mock router integration tests.
 - PostgreSQL is authoritative for usage accounting.
 - Client IP resolution behind the Next.js proxy and Render edge requires a trusted strategy
-  before client IP rate limiting can be relied upon **[NEEDS VALIDATION]**.
+  before client IP rate limiting can be relied upon **[NEEDS VALIDATION; HTTP rate limiting is deferred / not yet implemented]**.
 
 ### 4.13 Configuration editing and consistency — [APPROVED]
 

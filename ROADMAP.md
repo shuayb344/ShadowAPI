@@ -56,7 +56,7 @@ Tasks:
 > (`0000_wide_enchantress.sql` for `auth` schema and `0001_loving_harry_osborn.sql` for `public` schema)
 > have been generated and successfully applied to `shadowapi_dev`.
 > Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). Continuous integration
-> workflow (`.github/workflows/ci.yml`) is authored with parallel API (Node 22, PostgreSQL 17 service, Drizzle migrations, typecheck, build, Vitest) and Web (Node 22, typecheck, tests, Next.js build) jobs and locally validated, though live execution on GitHub Actions and actionlint remain pending remote push and installation. Formatting/linting tooling remains outstanding. Phase 1 is not complete.
+> workflow (`.github/workflows/ci.yml`) is committed with parallel API (Node 22, PostgreSQL 17 service, Drizzle migrations, typecheck, build, Vitest) and Web (Node 22, typecheck, tests, Next.js build) jobs and locally validated, though live execution on GitHub Actions and actionlint remain pending remote push and installation. Formatting/linting tooling remains outstanding. Phase 1 is not complete.
 
 Tasks:
 
@@ -170,27 +170,28 @@ configured mock responses over stable URLs.
 > scenario updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [33 integration tests and 32 schema unit tests, including atomic condition collection replacement], and
 > scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 207 scenario tests total: 175 integration + 32 schema unit; Scenario Deletion is committed and pushed, but not deployed]
 > are implemented in a dedicated module (`apps/api/src/scenarios/`) and verified against PostgreSQL. Scenario deletion enforces UUID path parameters,
-> 4-tier ownership verification across `routes → endpoints → projects` (`projects.ownerId = userId`), generic 404 masking (`Project not found`),
+> 4-tier ownership verification across `routes → endpoints → projects` (`projects.ownerId = userId`), generic 404 masking (`Resource not found` for missing/foreign/mismatched parent resources; `Scenario not found` when the parent route is owned but the scenario is missing),
 > transactional execution following ADR-015's locking sequence (`FOR UPDATE OF routes` followed by `FOR UPDATE OF scenarios`), serializing concurrent route-level
 > creations and scenario-level mutations, protection of default scenarios against deletion (HTTP 400 Bad Request with "Default scenario cannot be deleted"),
 > atomic deletion of conditional scenarios returning HTTP 204 No Content with an empty response body, automatic cascading deletion of scenario conditions
 > via PostgreSQL foreign key (`ON DELETE CASCADE`), audit preservation of `request_history` via `ON DELETE SET NULL` on `scenario_id` (verified as SQL `NULL` with intact metadata),
 > and preservation of sibling scenarios and routes. Scenario updating enforces UUID path parameters,
 > strict partial update payload validation (`updateScenarioSchema`), 4-tier ownership verification across `scenarios → routes → endpoints → projects`,
-> generic 404 masking (`Project not found`), transactional execution with exclusive row locking on the target scenario (`FOR UPDATE OF scenarios`),
+> generic 404 masking (`Resource not found`), transactional execution with exclusive row locking on the target scenario (`FOR UPDATE OF scenarios`),
 > post-lock business rules (default scenarios reject priority and conditions updates; effective status codes 204/205/304 reject non-null response bodies),
 > monotonic `updatedAt` advancement using `GREATEST(clock_timestamp(), scenarios.updated_at + interval '1 millisecond')`, atomic condition replacement (or preservation when omitted)
 > with strict SQL `NULL` versus JSONB `'null'::jsonb` storage, deterministic condition ordering (`createdAt ASC, id ASC`), unique scenario name conflict mapping (HTTP 409 Conflict),
 > and exact 13-key scenario object projection (12 scenario fields plus the conditions array). Scenario retrieval enforces UUID path parameters,
-> complete 4-tier ownership verification across `scenarios → routes → endpoints → projects`, generic 404 masking (`Project not found`), exact 13-key scenario object projection (12 scenario fields plus the conditions array) and 7-field condition projections,
+> complete 4-tier ownership verification across `scenarios → routes → endpoints → projects`, generic 404 masking (`Resource not found`), exact 13-key scenario object projection (12 scenario fields plus the conditions array) and 7-field condition projections,
 > deterministic condition ordering (`createdAt ASC`, `id ASC`), JSON scalar type preservation (SQL `NULL` vs JSON `null`), and executes inside a read-only transaction with repeatable-read isolation without row locks.
 > Scenario creation enforces UUID path parameters, 4-tier resource ownership, atomic scenario and condition insertion, route-level `FOR UPDATE OF routes` locking to protect the 20-scenario limit
 > against concurrent creation, unique scenario name enforcement per route (HTTP 409 Conflict), and comprehensive resource limits (64 KiB individual
 > condition value, 256 KiB aggregate condition values, max depth 32, max 4,096 nodes, 50 headers, 256 B header name, 8 KiB header value,
 > 256 KiB aggregate headers, 1 MiB response body, and an 8 MiB route-scoped raw request JSON transport limit).
 > Scenario management (listing, creation, retrieval, updating with atomic condition collection replacement, and deletion) is complete (207 scenario tests).
-> Mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, and response dispatch are implemented in a dedicated module (`apps/api/src/mock/`)
-> and verified with 43 evaluator unit tests (`mock.evaluator.test.ts`) and 87 PostgreSQL integration tests (`mock.integration.test.ts`) (130 tests across the mock suite).
+> Mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, prohibited response header filtering, and response dispatch are implemented in a dedicated module (`apps/api/src/mock/`)
+> and initially verified with 43 evaluator unit tests (`mock.evaluator.test.ts`) and 87 PostgreSQL integration tests (`mock.integration.test.ts`) (130 tests across the mock suite; the latest Task 4B.2 verification baseline is 32 API test files and 1,273 passing API tests, with API typecheck and production build passing in Node 22.23.5 Docker).
+> Scenario management and runtime dispatch also reject/strip the eight prohibited hop-by-hop/framing headers (`content-length`, `transfer-encoding`, `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `upgrade`) case-insensitively and strip `Connection`-nominated headers at runtime (`apps/api/src/scenarios/response-headers.ts`, `apps/api/src/mock/mock.router.ts`).
 > The mock engine handles URL parsing under `/mock/:publicId/:path` (and `/mock/:publicId` for root `/`), segment-by-segment path normalization with 400 Bad Request
 > on malformed encoding or control characters, exact normalized path matching, enabled endpoint and route resolution (returning generic 404 for disabled or nonexistent
 > resources), deterministic HTTP 405 Method Not Allowed with `Allow` header (automatically including `HEAD` when `GET` is enabled), HEAD preference for explicit HEAD
@@ -245,7 +246,7 @@ Tasks:
 - [x] Method mismatch returns HTTP 405 with `Allow` header; HEAD never returns a body (test observed: verified across supported methods, deterministic Allow header generation, explicit HEAD route preference, and GET fallback in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] New routes receive a valid default scenario atomically (implemented in `POST /api/projects/:projectId/endpoints/:endpointId/routes` and verified with 41 PostgreSQL integration tests).
 - [x] Scenario selection evaluates conditions with AND logic and selects highest-priority match,
-      falling back to default scenario (test observed: verified with 43 evaluator unit tests and 87 mock integration tests; ties resolved by createdAt ASC, then id ASC; path_param conditions deferred and evaluate to false).
+      falling back to default scenario (test observed: verified with 43 evaluator unit tests and 87 mock integration tests; ties resolved deterministically by `priority DESC, createdAt ASC, id ASC`; `path_param` conditions are accepted by the schema and stored, but runtime matching is not implemented and evaluates to `false` — frontend must not present `path_param` as functioning).
 - [x] Scenario limit per route (20 max: 1 default + 19 conditional) and condition limit (20 max) are enforced and tested (verified in scenario creation with PostgreSQL row locking and boundary integration tests).
 - [x] Request body limit (1 MiB streaming cap returning 413) and response body limit (1 MiB) are enforced and tested (verified in mock streaming integration tests and scenario validation).
 - [x] Artificial delay (0–30,000 ms) is applied as configured (test observed: verified with 10 integration tests in apps/api/src/mock/mock.integration.test.ts covering default and conditional scenario delays, zero-delay immediacy, HEAD requests, bodyless statuses 204/205/304, delayed POST/PATCH with parsed bodies, and premature disconnect cancellation via ServerResponse lifecycle).
@@ -270,13 +271,13 @@ quotas are enforced; the built-in tester executes and displays mock requests.
 > failures are caught and logged to stderr without blocking or altering HTTP responses (verified with 8 integration tests).
 > Authenticated request-history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`) is implemented
 > in `apps/api/src/history/` (`history.service.ts`, `history.schema.ts`, `history.router.ts`), verifying Better Auth session
-> authentication, single-query endpoint ownership and parent project membership verification, generic 404 masking (`Project not found`),
-> strict query validation (limit 1–100 [default 50], offset >= 0, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking,
+> authentication, single-query endpoint ownership and parent project membership verification, generic 404 masking (`Resource not found`),
+> strict query validation (limit 1–100 [default 50], offset >= 0, rejecting blank/whitespace-only numeric params, 5 optional filters), deterministic `createdAt DESC, id DESC` tie-breaking,
 > and metadata-only projection (14 fields), verified with 37 PostgreSQL integration tests (`history.router.integration.test.ts`).
 > Seven-day request-history retention cleanup (`apps/api/src/history/history.retention.ts`) is implemented and verified with 10 unit tests
 > and 8 PostgreSQL integration tests, executing out-of-band via background scheduler with initial startup delay (10s) and hourly recurring runs,
 > bounded batching (500 records per batch, max 10 batches per run), transaction-level PostgreSQL advisory locks (`pg_try_advisory_xact_lock`),
-> graceful shutdown integration in `apps/api/src/shutdown.ts`, and exact boundary enforcement.
+> graceful shutdown integration in `apps/api/src/shutdown.ts` (including pending history-write tracking and draining via `apps/api/src/history/history.tracker.ts` between HTTP server closure and database pool closure), and exact boundary enforcement.
 > Stage 1 of the built-in request tester (secure Next.js server-side request execution route `POST /api/test-mock` and runner engine `apps/web/src/lib/test-runner.ts`)
 > is implemented and verified with 51 tests (10 route tests and 41 runner unit tests), enforcing server-side `API_BASE_URL` validation, streaming size
 > bounds (8 MiB envelope, 1 MiB body, 2 MiB response), safe path normalization preventing traversal and double percent-encoding, header filtering,
@@ -337,9 +338,9 @@ Tasks:
       without consuming quota (test observed: verified in `apps/api/src/api-keys/api-keys.integration.test.ts` and Suite 14 of `apps/api/src/mock/mock.integration.test.ts`).
 - [x] CORS preflight requests are intercepted by middleware without consuming quota or creating
       execution history (test observed: verified in Suite 13 of `apps/api/src/mock/mock.integration.test.ts`).
-- [ ] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed).
-- [ ] Rate limiting behavior is implemented and tested.
-- [ ] Invalid routes (404) and unsupported methods (405) return consistent errors.
+- [x] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed in `apps/api/src/mock/mock.integration.test.ts`).
+- [ ] Rate limiting behavior is implemented and tested (deferred / not yet implemented).
+- [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
 - [ ] Critical end-to-end workflows are covered by automated tests.
 - [ ] API and configuration behavior is documented.
 - [ ] CI runs formatting/linting, type checking, tests, and builds successfully (workflow authored in `.github/workflows/ci.yml`; type checking, builds, migrations, and tests pass locally; formatting/linting tooling outstanding; remote GitHub execution unverified).

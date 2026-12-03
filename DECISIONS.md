@@ -218,8 +218,8 @@ deployment (Phase 6).
 - **Update (2026-11-17):** Authenticated request-history retrieval endpoint is implemented in `apps/api/src/history/` (`history.service.ts`, `history.types.ts`, `history.schema.ts`, `history.router.ts`) and mounted at `GET /api/projects/:projectId/endpoints/:endpointId/history` in `apps/api/src/app.ts`.
   - Enforces Better Auth session authentication (`requireAuth(auth)`).
   - Verifies endpoint ownership and parent project membership in a single join query (`endpoints` INNER JOIN `projects` where `endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`).
-  - Returns identical generic HTTP 404 (`{ error: "Not Found", message: "Project not found" }`) for nonexistent, foreign-owned, and cross-project mismatched endpoints, leaking no resource existence data.
-  - Strict query validation via `historyQuerySchema` (`z.strictObject`): validates `limit` (default 50, maximum 100), `offset` (default 0), and 5 optional filters (`routeId`, `scenarioId`, `statusCode` 100–599, `httpMethod`, `failureType`), strictly rejecting unknown query parameters and invalid formats with HTTP 400.
+  - Returns identical generic HTTP 404 (`{ error: "Not Found", message: "Project not found" }` initially; updated to `"Resource not found"` in `c43bfc2`) for nonexistent, foreign-owned, and cross-project mismatched endpoints, leaking no resource existence data.
+  - Strict query validation via `historyQuerySchema` (`z.strictObject`): validates `limit` (default 50, maximum 100), `offset` (default 0), and 5 optional filters (`routeId`, `scenarioId`, `statusCode` 100–599, `httpMethod`, `failureType`), strictly rejecting unknown query parameters, blank/whitespace-only numeric query parameters (`3b7af8c`), and invalid formats with HTTP 400.
   - Explicit projection of the 14 approved metadata fields; never exposes request/response bodies, query strings, headers, cookies, or secrets.
   - Stable deterministic tie-breaking: `ORDER BY created_at DESC, id DESC`.
   - Pagination envelope: returns `{ history, pagination: { limit, offset, total, hasMore } }`. Identical filter conditions applied to both count and records queries.
@@ -230,7 +230,7 @@ deployment (Phase 6).
   - **Bounded Batch Deletions:** Deletes stale records in bounded iterative batches (default `batchSize = 500`, default `maxBatches = 10` per run, capped at 5,000 rows per execution) via an `id IN (SELECT id ... LIMIT $2)` subquery. Uses the existing `request_history_created_at_idx` B-tree index on `(created_at)` from migration 0001; zero schema modifications or migrations required. Returns execution metadata (`deletedCount`, `batchesRun`, `hasMore`, `skipped`, `cutoffDate`).
   - **Transaction-Level Advisory Lock:** Runs bounded batch deletions inside a single PostgreSQL transaction (`db.transaction`) acquiring a transaction-level advisory lock via `SELECT pg_try_advisory_xact_lock(6001099688407487316::bigint)`. The lock is tied directly to the transaction's checked-out connection and automatically released by PostgreSQL on commit or rollback, completely eliminating leaked locks across connection pool queries. If another worker holds the lock, returns `{ skipped: true }` immediately without blocking.
   - **In-Process Scheduler:** Runs cleanup once 10 seconds after HTTP server starts (`initialDelayMs = 10,000`), then hourly (`intervalMs = 3,600,000`). Enforces local `isRunning` overlap guard. All timers use `.unref()` so background intervals do not keep the Node process alive artificially.
-  - **Graceful Shutdown:** Extended `ShutdownDependencies` with `stopBackgroundJobs?: () => Promise<void> | void`. Graceful shutdown invokes `retentionScheduler.stop()` to cancel all pending timers before closing the HTTP server and database connection pool.
+  - **Graceful Shutdown:** Extended `ShutdownDependencies` with `stopBackgroundJobs?: () => Promise<void> | void` and `drainPendingWork?: () => Promise<void>` (`34fcaae`, backed by `apps/api/src/history/history.tracker.ts`). Graceful shutdown invokes `retentionScheduler.stop()`, closes the HTTP server, drains all pending mock history writes, and then closes the database connection pool.
   - **Non-blocking & Safe:** Deletion runs completely decoupled from public mock serving. Failures are caught with `.catch(...)` and logged via `console.error` without throwing unhandled rejections or terminating the API server.
   - **Frontend dashboard views:** Request history dashboard views in Next.js remain future work.
   - **Verified:** 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`).
@@ -757,7 +757,7 @@ deployment (Phase 6).
   If `conditions` is omitted, existing conditions are preserved intact. Scenario renames that conflict with another scenario on the same route return HTTP 409 Conflict.
   Successful updates return HTTP 200 with `{ "scenario": { ... } }`, projecting a 13-key scenario object (12 scenario fields plus the conditions array).
 - **Update (2026-11-16):** Scenario deletion is implemented (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`)
-  in the dedicated module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 206 tests: 174 integration tests + 32 schema unit tests; pending commit, not deployed).
+  in the dedicated module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 206 tests: 174 integration tests + 32 schema unit tests; committed in `0c6cdec`, not deployed).
   Path parameters `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` are validated as UUIDs (`singleScenarioParamsSchema`).
   Complete 4-tier resource ownership is verified across `routes → endpoints → projects` (`projects.ownerId = userId`), returning generic
   HTTP 404 (`Project not found`) for missing, foreign-owned, or mismatched resources, leaking no resource existence details.
@@ -776,7 +776,7 @@ deployment (Phase 6).
     - Comparison operators: `equals`, `not_equals`, `exists`, `not_exists`. Scalar primitive comparisons only (objects and arrays do not match `equals`/`not_equals`). Missing properties differ from explicit JSON `null`.
     - Multiple conditions within a scenario use strict AND logic (all conditions must match).
     - Scenario priority: higher priority wins. Evaluated on an immutable copy of candidate scenarios sorted by `priority DESC`, with ties deterministically resolved by `createdAt ASC` (older wins), then `id ASC`.
-    - Deferred `path_param` semantics: `path_param` conditions are not yet supported and always evaluate to `false` for every operator (including `not_exists`), safely falling back rather than matching.
+    - Deferred `path_param` semantics: `path_param` conditions are accepted by the scenario schema and can be stored, but runtime matching is not implemented and always evaluates to `false` for every operator (including `not_exists`), safely falling back rather than matching. The frontend must not present `path_param` as a functioning condition.
   - **Mock Serving Integration (`mock.router.ts`):** Evaluates conditional scenarios after route and method resolution. Queries non-default scenarios for the route and batch-loads their conditions in one query using `inArray`, grouping by scenario ID in memory with zero N+1 queries. If a conditional scenario matches, all 10 scenario context fields are preserved and dispatched. If no conditional scenario matches, execution falls back to the default scenario. If the default scenario is missing, a matching conditional scenario can still dispatch; if neither resolves, generic HTTP 500 (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) is returned without leaking database internals.
 
 ---
@@ -871,7 +871,7 @@ deployment (Phase 6).
   - **URL Structure & Routing:** The public mock serving router is mounted at `/mock` ahead of management middleware and session authentication (`apps/api/src/app.ts`). Express strips the `/mock` prefix, so `req.url` is handled as mount-relative. Requests are parsed into `:publicId` (1–255 characters) and an optional mount-relative `:path` (defaulting to `/` when omitted or root).
   - **Path Normalization & Safe Decoding:** The pathname is validated and decoded segment by segment using `normalizeRoutePath()`. Collapses repeated slashes, normalizes trailing slashes, protects `%2F` boundaries, and rejects malformed percent-encoding or decoded control characters with HTTP 400 Bad Request (`RoutePathError`), preventing path traversal and route ambiguity.
   - **Endpoint Resolution:** Queries `endpoints` where `endpoints.public_id = publicId AND endpoints.is_enabled = true`. Nonexistent endpoints and disabled endpoints return identical generic HTTP 404 responses (`{ error: "Not Found", message: "Endpoint not found" }`), leaking no existence information.
-  - **Route Matching:** Queries enabled routes for the endpoint matching the exact normalized path (`routes.endpoint_id = endpoint.id AND routes.is_enabled = true AND routes.path = normalizedPath`). Nonexistent paths and disabled routes return identical generic HTTP 404 responses (`{ error: "Not Found", message: "Route not found" }`). Parameterized paths and wildcards are out of scope.
+  - **Route Matching:** Queries enabled routes for the endpoint matching the exact normalized path (`routes.endpoint_id = endpoint.id AND routes.is_enabled = true AND routes.path = normalizedPath`). Nonexistent paths and disabled routes return identical generic HTTP 404 responses (`{ error: "Not Found", message: "Route not found" }`). Parameterized paths and wildcards are out of scope. *(Note: `c43bfc2` also standardized multi-level nested management 404s to `"Resource not found"`, `"Scenario not found"` on scenario deletion, and added a JSON 404 fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`.)*
   - **HTTP Method Matching & Allow Header:** Supported mock methods are `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. If no enabled route matches the incoming HTTP method:
     - If the method is `HEAD` and an enabled `GET` route exists, the request matches via GET fallback (`matchType: "head_fallback"`).
     - Otherwise, returns HTTP 405 Method Not Allowed with a deterministic `Allow` header listing configured methods (and automatically including `HEAD` if `GET` is enabled) and response body `{ error: "Method Not Allowed", message: "Method <METHOD> not allowed for this route" }`.
@@ -881,7 +881,7 @@ deployment (Phase 6).
   - **Scenario Response Dispatch:** In a single database query, the selected route is resolved alongside its associated default scenario, followed by candidate conditional scenario evaluation.
     - Dispatches the matched conditional scenario or default scenario, preserving all 10 scenario context fields (`id`, `name`, `isDefault`, `priority`, `createdAt`, `statusCode`, `responseHeaders`, `responseBody`, `delayMs`, `failureType`).
     - Returns the scenario's configured `statusCode` (200–599).
-    - Applies configured `responseHeaders` when present.
+    - Applies configured `responseHeaders` when present, rejecting (at scenario creation/update in `8ff95bf`) and stripping at runtime (`d712eaf`) the eight prohibited hop-by-hop/framing headers (`content-length`, `transfer-encoding`, `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `upgrade`) case-insensitively as well as any headers nominated by `Connection` (`apps/api/src/scenarios/response-headers.ts`).
     - Returns the scenario's configured `responseBody`, preserving SQL `NULL` (empty body) versus empty string `""`.
     - Bodyless status codes (204, 205, 304) strictly suppress response bodies.
     - A matching conditional scenario can dispatch even if the default scenario is missing. If neither scenario resolves (an internal database invariant violation), returns generic HTTP 500 (`{ error: "Internal Server Error", message: "An unexpected error occurred" }`) without leaking database internals or UUIDs.
@@ -1004,7 +1004,7 @@ deployment (Phase 6).
     - **Revocation Precedence:** Revocation takes precedence over expiration; keys that are both revoked and expired return HTTP 401 with `"API key has been revoked"`.
     - **Endpoint Isolation:** Key lookup is joined strictly on `k.endpoint_id = ${endpoint.id}::uuid`, preventing keys created for one endpoint from authenticating another.
     - **CORS Header Preservation:** System CORS headers set at Step 3.5 survive all 400 and 401 authentication rejection responses.
-    - **Status:** Task 5B implemented, tested, independently code-reviewed, and approved (uncommitted in local working tree).
+    - **Status:** Task 5B implemented, tested, independently code-reviewed, and approved. Committed in `acc7f2f`.
 
 ---
 
@@ -1057,7 +1057,7 @@ deployment (Phase 6).
 | 001 | Modular monolith | Accepted |
 | 002 | Single Express app (management + mock serving) | Accepted (in principle) |
 | 003 | PostgreSQL + Drizzle ORM | Partially accepted — one PostgreSQL database, Drizzle Kit migrations, and Drizzle ORM as query layer accepted; driver, pooling, and migration connection proposed |
-| 004 | Same-origin proxy auth boundary + Better Auth | Accepted — auth forwarding route, Better Auth Express mounting, session middleware, API integration tests, and frontend sign-up/sign-in/dashboard implemented; management proxy, Google OAuth, and live deployment pending |
+| 004 | Same-origin proxy auth boundary + Better Auth | Accepted — auth forwarding route, Better Auth Express mounting, session middleware, API integration tests, management API proxy (`37d297f`), and frontend sign-up/sign-in/dashboard implemented; Google OAuth and live deployment pending |
 | 005 | URL-based named scenarios | Accepted (superseded and generalized by ADR-018) |
 | 006 | Stable routing identifiers | Superseded by ADR-019 (endpoints.public_id routing; projects.id is internal) |
 | 007 | Best-effort async history, no queue | Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, and seven-day request-history retention cleanup service & scheduler implemented and verified; frontend dashboard views pending |
@@ -1069,7 +1069,7 @@ deployment (Phase 6).
 | 013 | Resource limits and quotas | Accepted for revised limits (1 MiB payloads, 8 MiB transport parser, 30s delay, 20 scenarios per route, 20 conditions, condition and header size limits, 7-day retention) |
 | 014 | Initial hard-deletion semantics | Accepted (cascading deletes across endpoints, routes, scenarios, API keys, history, and usage) |
 | 015 | Approved initial data-model decisions | Accepted (hierarchy: projects → endpoints → routes → scenarios → scenario_conditions; updated by ADR-018–021) |
-| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, project CRUD, and full account deletion cascade (`DELETE /api/account`) implemented; Google OAuth and management proxy pending |
+| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, project CRUD, management API proxy (`37d297f`), and full account deletion cascade (`DELETE /api/account`) implemented; Google OAuth pending |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario CRUD, pure evaluator, and mock integration implemented and verified) |
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD, route path normalization, route CRUD, and public mock routing with HEAD/GET fallback implemented and verified |
