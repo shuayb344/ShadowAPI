@@ -1,0 +1,153 @@
+// @vitest-environment happy-dom
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+
+import { Button } from "./Button";
+
+describe("Button", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("renders a native button with default primary variant, md size, and type='button'", () => {
+    render(<Button>Create Endpoint</Button>);
+
+    const button = screen.getByRole("button", {
+      name: "Create Endpoint",
+    }) as HTMLButtonElement;
+
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.type).toBe("button");
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-busy")).toBeNull();
+    expect(button.className).toContain("bg-primary");
+    expect(button.className).toContain("clip-angular-sm");
+    expect(button.className).toContain("h-9");
+  });
+
+  it("respects explicit submit and reset button types", () => {
+    const { rerender } = render(<Button type="submit">Save</Button>);
+    expect(
+      (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).type,
+    ).toBe("submit");
+
+    rerender(<Button type="reset">Reset</Button>);
+    expect(
+      (screen.getByRole("button", { name: "Reset" }) as HTMLButtonElement).type,
+    ).toBe("reset");
+  });
+
+  it("applies variant, size, and custom className styles", () => {
+    const { rerender } = render(
+      <Button variant="secondary" size="sm" className="custom-extra">
+        Cancel
+      </Button>,
+    );
+    let button = screen.getByRole("button", { name: "Cancel" });
+    expect(button.className).toContain("bg-surface-elevated");
+    expect(button.className).toContain("border-border-strong");
+    expect(button.className).toContain("h-8");
+    expect(button.className).toContain("custom-extra");
+
+    rerender(
+      <Button variant="destructive" size="lg">
+        Delete
+      </Button>,
+    );
+    button = screen.getByRole("button", { name: "Delete" });
+    expect(button.className).toContain("text-error");
+    expect(button.className).toContain("h-11");
+
+    rerender(<Button variant="ghost">More</Button>);
+    button = screen.getByRole("button", { name: "More" });
+    expect(button.className).toContain("bg-transparent");
+    expect(button.className).toContain("text-muted-foreground");
+  });
+
+  it("handles click events when enabled and prevents clicks when disabled", () => {
+    const onClick = vi.fn();
+    const { rerender } = render(<Button onClick={onClick}>Submit</Button>);
+
+    const button = screen.getByRole("button", { name: "Submit" });
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Button onClick={onClick} disabled>
+        Submit
+      </Button>,
+    );
+    const disabledButton = screen.getByRole("button", {
+      name: "Submit",
+    }) as HTMLButtonElement;
+    expect(disabledButton.disabled).toBe(true);
+    fireEvent.click(disabledButton);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables interaction, sets aria-busy, and renders an aria-hidden spinner while loading", () => {
+    const onClick = vi.fn();
+    render(
+      <Button loading onClick={onClick}>
+        Save Changes
+      </Button>,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "Save Changes",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+
+    const spinner = button.querySelector("svg");
+    expect(spinner).not.toBeNull();
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("announces loadingText via role='status' when supplied", () => {
+    render(
+      <Button loading loadingText="Saving...">
+        Save Changes
+      </Button>,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Saving...");
+    expect(screen.queryByText("Save Changes")).toBeNull();
+  });
+
+  it("renders decorative leading and trailing icons with aria-hidden='true'", () => {
+    render(
+      <Button
+        leadingIcon={<span data-testid="lead-icon">+</span>}
+        trailingIcon={<span data-testid="trail-icon">→</span>}
+      >
+        Add Route
+      </Button>,
+    );
+
+    const leadWrapper = screen.getByTestId("lead-icon").parentElement;
+    const trailWrapper = screen.getByTestId("trail-icon").parentElement;
+
+    expect(leadWrapper?.getAttribute("aria-hidden")).toBe("true");
+    expect(trailWrapper?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("supports accessible naming for icon-only buttons via aria-label", () => {
+    render(
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label="Delete route"
+        leadingIcon={<span>×</span>}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Delete route" });
+    expect(button).toBeDefined();
+  });
+});
