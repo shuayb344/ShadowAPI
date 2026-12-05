@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { usePathname, useRouter } from "next/navigation";
 
+import DashboardPage from "../../../app/(app)/dashboard/page";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../lib/auth-client";
 import { AppShell, useProjectDialogs } from "../AppShell";
@@ -372,5 +373,58 @@ describe("Shell project management integration", () => {
     expect(() => render(<DescendantPageTrigger />)).toThrow(
       "useProjectDialogs must be used within AppShell",
     );
+  });
+
+  it("renders EmptyProjectsState on DashboardPage, opens shared CreateProjectDialog, and transitions to populated dashboard", async () => {
+    const createdProject = {
+      id: "proj-first",
+      name: "First Workspace",
+      ownerId: "user_1",
+      createdAt: "2026-12-05T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+
+    vi.mocked(api.projects.list).mockResolvedValueOnce([]);
+    vi.mocked(api.projects.create).mockResolvedValueOnce(createdProject);
+
+    render(
+      <AppShell>
+        <DashboardPage />
+      </AppShell>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "Create your first project" }),
+      ).toBeDefined();
+    });
+
+    const main = screen.getByRole("main");
+    fireEvent.click(
+      within(main).getByRole("button", { name: "Create Project" }),
+    );
+
+    const createDialog = screen.getByRole("dialog", {
+      name: "Create Project",
+    }) as HTMLDialogElement;
+    expect(createDialog.open).toBe(true);
+
+    fireEvent.change(within(createDialog).getByLabelText(/Project Name/i), {
+      target: { value: "First Workspace" },
+    });
+    fireEvent.click(
+      within(createDialog).getByRole("button", { name: "Create Project" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Create Project" }),
+      ).toBeNull();
+    });
+    expect(
+      screen.queryByRole("heading", { name: "Create your first project" }),
+    ).toBeNull();
+    expect(within(main).getByText("First Workspace")).toBeDefined();
+    expect(within(screen.getByRole("banner")).getByText("First Workspace")).toBeDefined();
   });
 });
