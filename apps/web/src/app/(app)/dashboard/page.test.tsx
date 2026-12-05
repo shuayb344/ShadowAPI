@@ -63,6 +63,9 @@ describe("DashboardPage", () => {
       isLoading: false,
       error: null,
       refreshProjects: vi.fn(),
+      createProject: vi.fn(),
+      renameProject: vi.fn(),
+      deleteProject: vi.fn(),
     });
 
     render(<DashboardPage />);
@@ -83,6 +86,9 @@ describe("DashboardPage", () => {
       isLoading: false,
       error: null,
       refreshProjects: vi.fn(),
+      createProject: vi.fn(),
+      renameProject: vi.fn(),
+      deleteProject: vi.fn(),
     });
 
     render(<DashboardPage />);

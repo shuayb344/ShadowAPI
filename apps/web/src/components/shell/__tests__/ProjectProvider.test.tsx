@@ -22,6 +22,9 @@ vi.mock("../../../lib/api", async () => {
       projects: {
         ...actual.api.projects,
         list: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
       },
     },
   };
@@ -43,7 +46,11 @@ const PROJECT_B = {
   updatedAt: "2026-12-01T00:00:00.000Z",
 };
 
+let latestContext: ReturnType<typeof useProjectContext> | null = null;
+
 function TestConsumer() {
+  const context = useProjectContext();
+  latestContext = context;
   const {
     projects,
     activeProject,
@@ -51,7 +58,7 @@ function TestConsumer() {
     isLoading,
     error,
     refreshProjects,
-  } = useProjectContext();
+  } = context;
 
   return (
     <div>
@@ -61,6 +68,7 @@ function TestConsumer() {
       <div data-testid="active-id">{activeProjectId ?? "none"}</div>
       <div data-testid="active-name">{activeProject?.name ?? "none"}</div>
       <div data-testid="count">{projects.length}</div>
+      <div data-testid="ids">{projects.map((p) => p.id).join(",")}</div>
       <button type="button" onClick={() => void refreshProjects()}>
         Refresh
       </button>
@@ -70,12 +78,14 @@ function TestConsumer() {
 
 describe("ProjectProvider & ProjectSwitcher", () => {
   beforeEach(() => {
+    latestContext = null;
     vi.clearAllMocks();
     window.localStorage.clear();
   });
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   it("loads projects and selects the newest project when no ID is stored", async () => {
@@ -294,5 +304,381 @@ describe("ProjectProvider & ProjectSwitcher", () => {
       expect(screen.getByTestId("loading").textContent).toBe("false");
     });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("createProject trims name, preserves backend ordering, activates project, and persists ID", async () => {
+    const createdProject = {
+      id: "proj-new",
+      name: "Billing Sandbox",
+      ownerId: "user-1",
+      createdAt: "2026-12-03T00:00:00.000Z",
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    };
+    const tieBreakProject = {
+      id: "proj-zzz-tie",
+      name: "Tie Break",
+      ownerId: "user-1",
+      createdAt: "2026-12-03T00:00:00.000Z",
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    };
+
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A, PROJECT_B]);
+    vi.mocked(api.projects.create)
+      .mockResolvedValueOnce(createdProject)
+      .mockResolvedValueOnce(tieBreakProject);
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    });
+
+    await expect(
+      latestContext!.createProject({ name: "  Billing Sandbox  " }),
+    ).resolves.toEqual(createdProject);
+
+    expect(api.projects.create).toHaveBeenCalledWith({
+      name: "Billing Sandbox",
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(
+        createdProject.id,
+      );
+    });
+    expect(screen.getByTestId("ids").textContent).toBe(
+      `${createdProject.id},${PROJECT_A.id},${PROJECT_B.id}`,
+    );
+    expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBe(
+      createdProject.id,
+    );
+
+    // Same createdAt orders by id DESC ("proj-zzz-tie" > "proj-new")
+    await latestContext!.createProject({ name: "Tie Break" });
+    await waitFor(() => {
+      expect(screen.getByTestId("ids").textContent).toBe(
+        `${tieBreakProject.id},${createdProject.id},${PROJECT_A.id},${PROJECT_B.id}`,
+      );
+    });
+  });
+
+  it("createProject failure rejects and leaves existing state unchanged", async () => {
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A]);
+    vi.mocked(api.projects.create).mockRejectedValueOnce(
+      new ApiError({
+        status: 400,
+        message: "Project name cannot be empty",
+        isNetworkError: false,
+      }),
+    );
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    });
+
+    await expect(latestContext!.createProject({ name: "   " })).rejects.toThrow(
+      "Project name cannot be empty",
+    );
+
+    expect(screen.getByTestId("ids").textContent).toBe(PROJECT_A.id);
+    expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    expect(screen.getByTestId("error").textContent).toBe("none");
+  });
+
+  it("renameProject trims name, updates activeProject immediately, and preserves active ID", async () => {
+    const renamed = {
+      ...PROJECT_A,
+      name: "Payments Prod",
+      updatedAt: "2026-12-04T00:00:00.000Z",
+    };
+
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A, PROJECT_B]);
+    vi.mocked(api.projects.update).mockResolvedValueOnce(renamed);
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-name").textContent).toBe(
+        PROJECT_A.name,
+      );
+    });
+
+    await expect(
+      latestContext!.renameProject(PROJECT_A.id, { name: "  Payments Prod  " }),
+    ).resolves.toEqual(renamed);
+
+    expect(api.projects.update).toHaveBeenCalledWith(PROJECT_A.id, {
+      name: "Payments Prod",
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-name").textContent).toBe(
+        "Payments Prod",
+      );
+    });
+    expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBe(
+      PROJECT_A.id,
+    );
+  });
+
+  it("renameProject failure rejects and leaves existing state unchanged", async () => {
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A]);
+    vi.mocked(api.projects.update).mockRejectedValueOnce(
+      new ApiError({
+        status: 404,
+        message: "Project not found",
+        isNetworkError: false,
+      }),
+    );
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-name").textContent).toBe(
+        PROJECT_A.name,
+      );
+    });
+
+    await expect(
+      latestContext!.renameProject(PROJECT_A.id, { name: "New Name" }),
+    ).rejects.toThrow("Project not found");
+
+    expect(screen.getByTestId("active-name").textContent).toBe(PROJECT_A.name);
+    expect(screen.getByTestId("error").textContent).toBe("none");
+  });
+
+  it("deleteProject handles active, non-active, last-project, and failure cases", async () => {
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A, PROJECT_B]);
+    vi.mocked(api.projects.delete).mockResolvedValue(undefined);
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    });
+
+    // Delete non-active project -> active remains PROJECT_A
+    await latestContext!.deleteProject(PROJECT_B.id);
+    await waitFor(() => {
+      expect(screen.getByTestId("ids").textContent).toBe(PROJECT_A.id);
+    });
+    expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBe(
+      PROJECT_A.id,
+    );
+
+    // Failed delete leaves state unchanged
+    vi.mocked(api.projects.delete).mockRejectedValueOnce(
+      new ApiError({
+        status: 500,
+        message: "Delete failed",
+        isNetworkError: false,
+      }),
+    );
+    await expect(latestContext!.deleteProject(PROJECT_A.id)).rejects.toThrow(
+      "Delete failed",
+    );
+    expect(screen.getByTestId("ids").textContent).toBe(PROJECT_A.id);
+    expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+
+    // Delete last remaining active project -> clears activeProjectId & localStorage
+    await latestContext!.deleteProject(PROJECT_A.id);
+    await waitFor(() => {
+      expect(screen.getByTestId("ids").textContent).toBe("");
+    });
+    expect(screen.getByTestId("active-id").textContent).toBe("none");
+    expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBeNull();
+  });
+
+  it("deleteProject selects newest remaining project when deleting active project with others remaining", async () => {
+    const PROJECT_C = {
+      id: "proj-oldest",
+      name: "Webhook Relay",
+      ownerId: "user-1",
+      createdAt: "2026-11-30T00:00:00.000Z",
+      updatedAt: "2026-11-30T00:00:00.000Z",
+    };
+
+    vi.mocked(api.projects.list).mockResolvedValueOnce([
+      PROJECT_A,
+      PROJECT_B,
+      PROJECT_C,
+    ]);
+    vi.mocked(api.projects.delete).mockResolvedValueOnce(undefined);
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    });
+
+    await latestContext!.deleteProject(PROJECT_A.id);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_B.id);
+    });
+    expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBe(
+      PROJECT_B.id,
+    );
+  });
+
+  it("prevents stale in-flight refreshProjects from overwriting a mutation and supports subsequent refresh", async () => {
+    let resolveStaleRefresh!: (value: (typeof PROJECT_A)[]) => void;
+    const createdProject = {
+      id: "proj-created",
+      name: "Created After Refresh Started",
+      ownerId: "user-1",
+      createdAt: "2026-12-03T00:00:00.000Z",
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    };
+
+    vi.mocked(api.projects.list)
+      .mockResolvedValueOnce([PROJECT_A])
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStaleRefresh = resolve;
+          }),
+      )
+      .mockResolvedValueOnce([createdProject, PROJECT_A, PROJECT_B]);
+    vi.mocked(api.projects.create).mockResolvedValueOnce(createdProject);
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    });
+
+    // Start an in-flight refresh that resolves late
+    const staleRefreshPromise = latestContext!.refreshProjects();
+    await latestContext!.createProject({ name: createdProject.name });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(
+        createdProject.id,
+      );
+    });
+
+    // Late resolution of the older refresh must not overwrite createdProject
+    resolveStaleRefresh([PROJECT_A]);
+    await staleRefreshPromise;
+
+    expect(screen.getByTestId("active-id").textContent).toBe(
+      createdProject.id,
+    );
+    expect(screen.getByTestId("ids").textContent).toBe(
+      `${createdProject.id},${PROJECT_A.id}`,
+    );
+
+    // Subsequent refresh still works
+    await latestContext!.refreshProjects();
+    await waitFor(() => {
+      expect(screen.getByTestId("ids").textContent).toBe(
+        `${createdProject.id},${PROJECT_A.id},${PROJECT_B.id}`,
+      );
+    });
+  });
+
+  it("createProject resolves and updates in-memory state when localStorage.setItem throws", async () => {
+    const createdProject = {
+      id: "proj-storage-fail",
+      name: "Storage Resilient",
+      ownerId: "user-1",
+      createdAt: "2026-12-03T00:00:00.000Z",
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    };
+
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A]);
+    vi.mocked(api.projects.create).mockResolvedValueOnce(createdProject);
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    });
+
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Access denied", "SecurityError");
+    });
+
+    await expect(
+      latestContext!.createProject({ name: "Storage Resilient" }),
+    ).resolves.toEqual(createdProject);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(
+        createdProject.id,
+      );
+    });
+    expect(screen.getByTestId("ids").textContent).toBe(
+      `${createdProject.id},${PROJECT_A.id}`,
+    );
+  });
+
+  it("deleteProject resolves and clears in-memory state when localStorage.removeItem throws on last project", async () => {
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A, PROJECT_B]);
+    vi.mocked(api.projects.delete).mockResolvedValue(undefined);
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    });
+
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("Access denied", "SecurityError");
+    });
+
+    await expect(
+      latestContext!.deleteProject(PROJECT_B.id),
+    ).resolves.toBeUndefined();
+    await expect(
+      latestContext!.deleteProject(PROJECT_A.id),
+    ).resolves.toBeUndefined();
+
+    expect(api.projects.delete).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(screen.getByTestId("ids").textContent).toBe("");
+    });
+    expect(screen.getByTestId("active-id").textContent).toBe("none");
   });
 });

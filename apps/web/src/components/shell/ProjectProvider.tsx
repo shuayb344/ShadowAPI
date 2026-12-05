@@ -11,7 +11,13 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, isApiError, type Project } from "../../lib/api";
+import {
+  api,
+  isApiError,
+  type CreateProjectInput,
+  type Project,
+  type UpdateProjectInput,
+} from "../../lib/api";
 
 export const ACTIVE_PROJECT_STORAGE_KEY = "shadowapi.activeProjectId";
 
@@ -23,6 +29,12 @@ export interface ProjectContextValue {
   isLoading: boolean;
   error: string | null;
   refreshProjects: () => Promise<void>;
+  createProject: (input: CreateProjectInput) => Promise<Project>;
+  renameProject: (
+    projectId: string,
+    input: UpdateProjectInput,
+  ) => Promise<Project>;
+  deleteProject: (projectId: string) => Promise<void>;
 }
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
@@ -71,6 +83,23 @@ function resolveActiveProjectId(
   return projects[0].id;
 }
 
+function sortProjectsByBackendOrder(list: Project[]): Project[] {
+  return [...list].sort((a, b) => {
+    const timeA = Date.parse(a.createdAt);
+    const timeB = Date.parse(b.createdAt);
+    if (!Number.isNaN(timeA) && !Number.isNaN(timeB) && timeB !== timeA) {
+      return timeB - timeA;
+    }
+    if (b.createdAt !== a.createdAt) {
+      return b.createdAt > a.createdAt ? 1 : -1;
+    }
+    if (b.id !== a.id) {
+      return b.id > a.id ? 1 : -1;
+    }
+    return 0;
+  });
+}
+
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectIdState] = useState<string | null>(
@@ -79,8 +108,15 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const projectsRef = useRef<Project[]>([]);
   const activeProjectIdRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const requestGenerationRef = useRef(0);
+
+  const setProjectsSynced = useCallback((nextProjects: Project[]) => {
+    projectsRef.current = nextProjects;
+    setProjects(nextProjects);
+  }, []);
 
   const applyResolvedProjectId = useCallback((nextId: string | null) => {
     activeProjectIdRef.current = nextId;
@@ -95,10 +131,18 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     [applyResolvedProjectId],
   );
 
+  const invalidateInFlightLoads = useCallback(() => {
+    requestGenerationRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setIsLoading(false);
+  }, []);
+
   const loadProjects = useCallback(async () => {
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    const generation = ++requestGenerationRef.current;
 
     setIsLoading(true);
     setError(null);
@@ -108,11 +152,14 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         signal: controller.signal,
       });
 
-      if (controller.signal.aborted) {
+      if (
+        controller.signal.aborted ||
+        requestGenerationRef.current !== generation
+      ) {
         return;
       }
 
-      setProjects(loadedProjects);
+      setProjectsSynced(loadedProjects);
       const preferredId =
         activeProjectIdRef.current ?? readStoredProjectId();
       const resolvedId = resolveActiveProjectId(loadedProjects, preferredId);
@@ -120,6 +167,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       if (
         controller.signal.aborted ||
+        requestGenerationRef.current !== generation ||
         (err instanceof Error && err.name === "AbortError")
       ) {
         return;
@@ -130,12 +178,68 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         : "Failed to load projects.";
       setError(message);
     } finally {
-      if (abortControllerRef.current === controller) {
+      if (
+        abortControllerRef.current === controller &&
+        requestGenerationRef.current === generation
+      ) {
         abortControllerRef.current = null;
         setIsLoading(false);
       }
     }
-  }, [applyResolvedProjectId]);
+  }, [applyResolvedProjectId, setProjectsSynced]);
+
+  const createProject = useCallback(
+    async (input: CreateProjectInput): Promise<Project> => {
+      invalidateInFlightLoads();
+      const created = await api.projects.create({ name: input.name.trim() });
+      invalidateInFlightLoads();
+
+      const nextProjects = sortProjectsByBackendOrder([
+        created,
+        ...projectsRef.current.filter((project) => project.id !== created.id),
+      ]);
+      setProjectsSynced(nextProjects);
+      applyResolvedProjectId(created.id);
+      return created;
+    },
+    [applyResolvedProjectId, invalidateInFlightLoads, setProjectsSynced],
+  );
+
+  const renameProject = useCallback(
+    async (projectId: string, input: UpdateProjectInput): Promise<Project> => {
+      invalidateInFlightLoads();
+      const updated = await api.projects.update(projectId, {
+        name: input.name.trim(),
+      });
+      invalidateInFlightLoads();
+
+      const nextProjects = projectsRef.current.map((project) =>
+        project.id === projectId ? updated : project,
+      );
+      setProjectsSynced(nextProjects);
+      return updated;
+    },
+    [invalidateInFlightLoads, setProjectsSynced],
+  );
+
+  const deleteProject = useCallback(
+    async (projectId: string): Promise<void> => {
+      invalidateInFlightLoads();
+      await api.projects.delete(projectId);
+      invalidateInFlightLoads();
+
+      const nextProjects = projectsRef.current.filter(
+        (project) => project.id !== projectId,
+      );
+      setProjectsSynced(nextProjects);
+
+      if (activeProjectIdRef.current === projectId) {
+        const nextActiveId = resolveActiveProjectId(nextProjects, null);
+        applyResolvedProjectId(nextActiveId);
+      }
+    },
+    [applyResolvedProjectId, invalidateInFlightLoads, setProjectsSynced],
+  );
 
   useEffect(() => {
     void loadProjects();
@@ -160,6 +264,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       isLoading,
       error,
       refreshProjects: loadProjects,
+      createProject,
+      renameProject,
+      deleteProject,
     }),
     [
       projects,
@@ -169,6 +276,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       isLoading,
       error,
       loadProjects,
+      createProject,
+      renameProject,
+      deleteProject,
     ],
   );
 
