@@ -1,1 +1,138 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  --shadowapi-bg: #050706;
+  --shadowapi-surface: #0A0E0C;
+  --shadowapi-elevated: #101513;
+  --shadowapi-border: #18201D;
+  --shadowapi-border-strong: rgba(233, 239, 236, 0.28);
+
+  --shadowapi-text: #E9EFEC;
+  --shadowapi-text-muted: #98A6A0;
+
+  --shadowapi-primary: #D97757;
+  --shadowapi-primary-hover: #C66A4B;
+
+  --shadowapi-success: #55B89A;
+  --shadowapi-warning: #FBBF24;
+  --shadowapi-error: #F87171;
+  --shadowapi-info: #60A5FA;
+}
+
+@theme inline {
+  --color-background: var(--shadowapi-bg);
+  --color-surface: var(--shadowapi-surface);
+  --color-surface-elevated: var(--shadowapi-elevated);
+  --color-border: var(--shadowapi-border);
+  --color-border-strong: var(--shadowapi-border-strong);
+
+  --color-foreground: var(--shadowapi-text);
+  --color-muted-foreground: var(--shadowapi-text-muted);
+
+  --color-primary: var(--shadowapi-primary);
+  --color-primary-hover: var(--shadowapi-primary-hover);
+
+  --color-success: var(--shadowapi-success);
+  --color-warning: var(--shadowapi-warning);
+  --color-error: var(--shadowapi-error);
+  --color-info: var(--shadowapi-info);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--shadowapi-bg);
+    color: var(--shadowapi-text);
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--shadowapi-bg);
+    color: var(--shadowapi-text);
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--shadowapi-primary);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: rgba(217, 119, 87, 0.3);
+    color: var(--shadowapi-text);
+  }
+}
+
+.clip-angular-sm {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% 100%,
+    6px 100%,
+    0 calc(100% - 6px)
+  );
+}
+
+.clip-angular {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    10px 100%,
+    0 calc(100% - 10px)
+  );
+}
+
+.clip-angular-lg {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% 100%,
+    14px 100%,
+    0 calc(100% - 14px)
+  );
+}
+
+.shadowapi-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--shadowapi-border) var(--shadowapi-bg);
+}
+
+.shadowapi-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.shadowapi-scrollbar::-webkit-scrollbar-track {
+  background: var(--shadowapi-bg);
+}
+
+.shadowapi-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--shadowapi-border);
+}
+
+.shadowapi-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--shadowapi-border-strong);
+}
