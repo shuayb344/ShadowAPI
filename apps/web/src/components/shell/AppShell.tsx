@@ -1,19 +1,155 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 
+import type { Project } from "../../lib/api";
 import { useSession } from "../../lib/auth-client";
+import { CreateProjectDialog } from "../projects/CreateProjectDialog";
+import { DeleteProjectDialog } from "../projects/DeleteProjectDialog";
+import { RenameProjectDialog } from "../projects/RenameProjectDialog";
 import { MobileNav } from "./MobileNav";
 import { ProjectProvider } from "./ProjectProvider";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
+export interface ProjectDialogActions {
+  openCreateProject: () => void;
+  openRenameProject: (project: Project) => void;
+  openDeleteProject: (project: Project) => void;
+}
+
+const ProjectDialogsContext = createContext<ProjectDialogActions | null>(null);
+
+export function useProjectDialogs(): ProjectDialogActions {
+  const context = useContext(ProjectDialogsContext);
+  if (!context) {
+    throw new Error("useProjectDialogs must be used within AppShell");
+  }
+  return context;
+}
+
+type ActiveProjectDialog =
+  | { type: "create" }
+  | { type: "rename"; project: Project }
+  | { type: "delete"; project: Project }
+  | null;
+
+interface AuthenticatedShellProps {
+  user: {
+    name?: string | null;
+    email: string;
+  };
+  children: ReactNode;
+}
+
+function AuthenticatedShell({ user, children }: AuthenticatedShellProps) {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [activeDialog, setActiveDialog] = useState<ActiveProjectDialog>(null);
+  const mobileNavId = useId();
+
+  const openCreateProject = useCallback(() => {
+    setActiveDialog({ type: "create" });
+  }, []);
+
+  const openRenameProject = useCallback((project: Project) => {
+    setActiveDialog({ type: "rename", project });
+  }, []);
+
+  const openDeleteProject = useCallback((project: Project) => {
+    setActiveDialog({ type: "delete", project });
+  }, []);
+
+  const dialogActions = useMemo<ProjectDialogActions>(
+    () => ({
+      openCreateProject,
+      openRenameProject,
+      openDeleteProject,
+    }),
+    [openCreateProject, openRenameProject, openDeleteProject],
+  );
+
+  return (
+    <ProjectDialogsContext.Provider value={dialogActions}>
+      <div className="min-h-screen bg-background text-foreground">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-background"
+        >
+          Skip to main content
+        </a>
+
+        <Sidebar
+          onCreateProject={openCreateProject}
+          onRenameProject={openRenameProject}
+          onDeleteProject={openDeleteProject}
+        />
+        <MobileNav
+          id={mobileNavId}
+          open={mobileNavOpen}
+          onOpenChange={setMobileNavOpen}
+          onCreateProject={openCreateProject}
+          onRenameProject={openRenameProject}
+          onDeleteProject={openDeleteProject}
+        />
+        <Topbar
+          user={user}
+          mobileNavOpen={mobileNavOpen}
+          mobileNavId={mobileNavId}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+        />
+
+        <div className="lg:pl-[260px]">
+          <main id="main-content" className="min-h-screen pt-16">
+            <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
+              {children}
+            </div>
+          </main>
+        </div>
+
+        <CreateProjectDialog
+          open={activeDialog?.type === "create"}
+          onOpenChange={(open) => {
+            if (!open) {
+              setActiveDialog(null);
+            }
+          }}
+        />
+        <RenameProjectDialog
+          project={activeDialog?.type === "rename" ? activeDialog.project : null}
+          open={activeDialog?.type === "rename"}
+          onOpenChange={(open) => {
+            if (!open) {
+              setActiveDialog(null);
+            }
+          }}
+        />
+        <DeleteProjectDialog
+          project={activeDialog?.type === "delete" ? activeDialog.project : null}
+          open={activeDialog?.type === "delete"}
+          onOpenChange={(open) => {
+            if (!open) {
+              setActiveDialog(null);
+            }
+          }}
+        />
+      </div>
+    </ProjectDialogsContext.Provider>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { data: session, isPending, error } = useSession();
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const mobileNavId = useId();
 
   useEffect(() => {
     if (!isPending && !session?.user && !error) {
@@ -56,35 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <ProjectProvider>
-      <div className="min-h-screen bg-background text-foreground">
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-background"
-        >
-          Skip to main content
-        </a>
-
-        <Sidebar />
-        <MobileNav
-          id={mobileNavId}
-          open={mobileNavOpen}
-          onOpenChange={setMobileNavOpen}
-        />
-        <Topbar
-          user={session.user}
-          mobileNavOpen={mobileNavOpen}
-          mobileNavId={mobileNavId}
-          onOpenMobileNav={() => setMobileNavOpen(true)}
-        />
-
-        <div className="lg:pl-[260px]">
-          <main id="main-content" className="min-h-screen pt-16">
-            <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
-              {children}
-            </div>
-          </main>
-        </div>
-      </div>
+      <AuthenticatedShell user={session.user}>{children}</AuthenticatedShell>
     </ProjectProvider>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import type { Project } from "../../lib/api";
 import { Button } from "../ui/Button";
 import { useDialogController } from "../ui/useDialogController";
 import { ProjectSwitcher } from "./ProjectSwitcher";
@@ -13,9 +14,19 @@ export interface MobileNavProps {
   id: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCreateProject?: () => void;
+  onRenameProject?: (project: Project) => void;
+  onDeleteProject?: (project: Project) => void;
 }
 
-export function MobileNav({ id, open, onOpenChange }: MobileNavProps) {
+export function MobileNav({
+  id,
+  open,
+  onOpenChange,
+  onCreateProject,
+  onRenameProject,
+  onDeleteProject,
+}: MobileNavProps) {
   const pathname = usePathname() ?? "";
 
   useEffect(() => {
@@ -94,7 +105,32 @@ export function MobileNav({ id, open, onOpenChange }: MobileNavProps) {
           <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
             Active Project
           </p>
-          <ProjectSwitcher />
+          <ProjectSwitcher
+            onCreateProject={
+              onCreateProject
+                ? () => {
+                    onOpenChange(false);
+                    onCreateProject();
+                  }
+                : undefined
+            }
+            onRenameProject={
+              onRenameProject
+                ? (project) => {
+                    onOpenChange(false);
+                    onRenameProject(project);
+                  }
+                : undefined
+            }
+            onDeleteProject={
+              onDeleteProject
+                ? (project) => {
+                    onOpenChange(false);
+                    onDeleteProject(project);
+                  }
+                : undefined
+            }
+          />
         </div>
 
         <nav

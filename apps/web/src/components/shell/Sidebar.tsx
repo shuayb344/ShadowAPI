@@ -3,7 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import type { Project } from "../../lib/api";
 import { ProjectSwitcher } from "./ProjectSwitcher";
+
+export interface SidebarProps {
+  onCreateProject?: () => void;
+  onRenameProject?: (project: Project) => void;
+  onDeleteProject?: (project: Project) => void;
+}
 
 export interface NavItem {
   label: string;
@@ -56,7 +63,11 @@ export function BrandMark() {
   );
 }
 
-export function Sidebar() {
+export function Sidebar({
+  onCreateProject,
+  onRenameProject,
+  onDeleteProject,
+}: SidebarProps = {}) {
   const pathname = usePathname() ?? "";
 
   return (
@@ -72,7 +83,11 @@ export function Sidebar() {
         <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
           Active Project
         </p>
-        <ProjectSwitcher />
+        <ProjectSwitcher
+          onCreateProject={onCreateProject}
+          onRenameProject={onRenameProject}
+          onDeleteProject={onDeleteProject}
+        />
       </div>
 
       <nav
