@@ -89,10 +89,11 @@ ownership isolation.
 
 > **Progress: partially implemented.** Backend authentication is mounted in Express with session
 > middleware and full PostgreSQL integration test coverage for email/password registration,
-> automatic sign-in, explicit sign-in, session verification, and sign-out invalidation. The Next.js
-> frontend has a shared Better Auth client, functional `/sign-up` and `/sign-in` pages redirecting
-> to `/dashboard`, and a protected `/dashboard` route with session checking and concurrency-locked
-> sign-out. The application database schema (`projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`,
+> The Next.js frontend has a shared Better Auth client, functional `/sign-up` and `/sign-in` pages redirecting
+> to `/dashboard`, an authenticated `(app)` application shell (`AppShell`, `Sidebar`, `MobileNav`, `Topbar`,
+> `UserMenu`, `ProjectProvider`, `ProjectSwitcher`), reusable UI primitives, a typed same-origin API client,
+> and full frontend project management UI (`CreateProjectDialog`, `RenameProjectDialog`, `DeleteProjectDialog`,
+> `EmptyProjectsState`, and dashboard empty/loading/error states) committed through `bedacc0`. The application database schema (`projects`, `endpoints`, `routes`, `scenarios`, `scenario_conditions`,
 > `api_keys`, `endpoint_cors`, `usage_records`, `request_history`) and cross-schema `public.projects.owner_id`
 > foreign key referencing `auth.user.id` (`ON DELETE cascade`) are implemented and applied via migration 0001.
 > Backend project management CRUD (`POST /api/projects`, `GET /api/projects`, `GET /api/projects/:projectId`,
@@ -100,7 +101,7 @@ ownership isolation.
 > integration tests covering ownership isolation and full cascading deletions. Backend account deletion cascade
 > (`DELETE /api/account`) is implemented and verified with 8 integration tests against PostgreSQL covering cascade
 > deletion across all 11 dependent tables, multi-user isolation, immediate session invalidation, and parameter immunity.
-> Google OAuth end-to-end flow and management API proxying remain outstanding. Phase 2 is not complete.
+> Google OAuth end-to-end flow and live browser-to-proxy-to-Express verification remain outstanding. Phase 2 is partially implemented pending live end-to-end verification.
 
 Tasks:
 
@@ -116,7 +117,7 @@ Tasks:
 - Integrate Google sign-in (configuration validation complete; OAuth callback and live flow unverified).
 - Implement authorization and ownership checks (session middleware complete; project resource
   ownership checks complete and verified in integration tests).
-- Implement project management (create/list/view/rename/delete) (complete: POST, GET, GET /:id, PATCH, DELETE implemented and tested).
+- Implement project management (create/list/view/rename/delete) (complete: backend POST, GET, GET /:id, PATCH, DELETE implemented and tested; frontend shell, `ProjectProvider`, dialogs, and dashboard empty state implemented and tested in `happy-dom` through `bedacc0`).
 - Test ownership isolation (complete: verified across project endpoints in PostgreSQL integration tests).
 - Implement authenticated account deletion cascade (`DELETE /api/account`) (complete: verified with 8 PostgreSQL integration tests in `apps/api/src/account/account.integration.test.ts`).
 

@@ -229,27 +229,31 @@ The repository maintains automated test suites across both workspaces:
   - `src/history/history.router.integration.test.ts` (37 tests): authenticated request history retrieval, multi-tenant isolation, query parameter validation, and metadata-only projections.
   - `src/history/history.retention.test.ts` (10 tests): retention boundary math, batch limit bounds, and cutoff calculations.
   - `src/history/history.retention.integration.test.ts` (8 tests): PostgreSQL seven-day retention batch deletions, advisory locking, and background scheduler integration.
-- **Frontend (`apps/web`):** 10 test files, 161 tests passed.
+- **Frontend (`apps/web`):** Latest verified Task 31 baseline (`bedacc0`): **24 test files, 262 passing tests** (0 failures; `happy-dom`), plus passing TypeScript typecheck and `next build`:
   - `src/app/api/auth/[...path]/route.test.ts` (4 tests): Next.js auth proxy route tests.
+  - `src/app/api/account/route.test.ts` (5 tests): Next.js account deletion proxy route tests.
   - `src/lib/auth-client.test.ts` (3 tests): shared Better Auth client exports.
   - `src/lib/auth-proxy.test.ts` (26 tests): proxy core logic, header allowlists, body buffering, cookie forwarding.
-  - `src/app/dashboard/page.test.tsx` (8 tests): dashboard session check, unauthenticated redirect,
-    authenticated view, synchronous `useRef` sign-out lock, and error handling.
+  - `src/app/(app)/dashboard/page.test.tsx` (4 tests): dashboard populated, loading, error/retry, and empty-project states.
   - `src/app/sign-up/page.test.tsx` (9 tests): sign-up form rendering, validation, error handling,
     loading states, duplicate submission guard, dashboard redirect.
   - `src/app/sign-in/page.test.tsx` (9 tests): sign-in form rendering, validation, error handling,
     loading states, duplicate submission guard, dashboard redirect.
   - `src/app/api/projects/[[...path]]/route.test.ts` (8 tests): management API proxy route tests.
-  - `src/lib/management-proxy.test.ts` (43 tests): management API proxy forwarding, streaming, header filtering, and timeout/cancellation handling.
+  - `src/lib/management-proxy.test.ts` (47 tests): management API proxy forwarding, streaming, header filtering, and timeout/cancellation handling.
   - `src/app/api/test-mock/route.test.ts` (10 tests): request tester server execution route tests.
   - `src/lib/test-runner.test.ts` (41 tests): request tester runner unit tests.
-- **Verification baseline:** The latest verified Task 4B.2 API baseline passed **1,273 API tests across 32 test files** (0 failures), and API TypeScript typecheck and production build passed inside a clean **Node 22.23.5 Docker** container. In the earlier Web verification run, `apps/web` passed **161 tests across 10 test files** (0 failures).
+  - `src/lib/api/__tests__/` (`client.test.ts` [12 tests], `resources.test.ts` [6 tests]): typed frontend API client, error normalization, cancellation, and resource modules.
+  - `src/components/ui/` (`Button.test.tsx` [8], `Input.test.tsx` [4], `Select.test.tsx` [3], `Badge.test.tsx` [2], `Dialog.test.tsx` [8], `Drawer.test.tsx` [5]): reusable UI primitive unit and accessibility tests.
+  - `src/components/shell/__tests__/` (`AppShell.test.tsx` [8], `Navigation.test.tsx` [4], `ProjectProvider.test.tsx` [17], `ShellProjectManagement.test.tsx` [6]): authenticated shell, navigation, `ProjectProvider` CRUD/persistence, and shell project management integration tests.
+  - `src/components/projects/__tests__/ProjectDialogs.test.tsx` (13 tests): project create/rename/delete dialogs and empty-state tests.
+- **Verification baseline:** The latest verified Task 4B.2 API baseline passed **1,273 API tests across 32 test files** (0 failures), and API TypeScript typecheck and production build passed inside a clean **Node 22.23.5 Docker** container. On `bedacc0`, `apps/web` passed **262 tests across 24 test files** (0 failures) along with `tsc` typecheck and `next build`.
 
 ## Current status and limitations
 
 - **Phase 1 complete; Phase 2 partially implemented; Phase 3 complete; Phase 4 in progress:**
   - **Phase 1:** Complete.
-  - **Phase 2:** Partially implemented, with authentication, project management, management API proxying (`/api/projects/*`), and account deletion cascade (`DELETE /api/account`) in place; remaining integration work includes Google OAuth end-to-end verification and browser-to-proxy-to-Express testing.
+  - **Phase 2:** Partially implemented, with authentication, project management, management API proxying (`/api/projects/*`), account deletion cascade (`DELETE /api/account`), frontend foundation/authenticated shell (Task 30), and frontend project management UI (Task 31) in place; remaining integration work includes Google OAuth end-to-end verification and live browser-to-proxy-to-Express testing.
   - **Phase 3:** Complete. Backend endpoint management (creation, listing, retrieval, updating, deletion), route path normalization, route management (creation, listing, retrieval, updating, deletion), scenario management (listing, creation, retrieval, updating, deletion, including condition editing), and public mock serving (route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, prohibited response header filtering, default scenario response dispatch) are implemented and tested. All 10 Phase 3 exit criteria are satisfied.
   - **Phase 4:** In progress. Atomic monthly quota admission (`apps/api/src/quota/`), quota enforcement in public mock serving (HTTP 429 with HEAD body suppression), best-effort asynchronous metadata-only request history recording with shutdown draining (`history.tracker.ts`, `shutdown.ts`), authenticated history retrieval (`GET .../history`), seven-day retention cleanup (`history.retention.ts`), per-endpoint CORS management and runtime preflight middleware, per-endpoint API key management and runtime authentication, project usage retrieval (`GET .../usage`), and Stage 1 of the built-in request tester (`POST /api/test-mock` + `test-runner.ts`) are implemented and tested. Frontend request history dashboard views, the built-in Request Tester UI (Stage 2), frontend account deletion UI, and deferred items (`path_param` runtime matching, HTTP rate limiting, endpoint duplication) remain pending.
 - **Nothing is deployed.** Deployment targets (Vercel, Render, Neon) are planned but not configured.

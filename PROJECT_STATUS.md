@@ -28,8 +28,14 @@
   with strict session authentication, parameter validation, and user ownership isolation (39 integration tests),
   and backend account deletion cascade (`DELETE /api/account`) with strict session authentication, scoping
   exclusively to `req.user.id`, PostgreSQL foreign-key cascades across all 11 user-dependent tables, and
-  immediate session invalidation, verified with 8 integration tests against PostgreSQL. Google OAuth end-to-end,
-  live browser-to-proxy-to-Express testing remain outstanding (the Next.js same-origin management API proxy `/api/projects/*` is implemented and committed in `37d297f`).
+  immediate session invalidation, verified with 8 integration tests against PostgreSQL. On the frontend,
+  Task 30 (design system foundation in `bd08af9`, reusable `Button`/`Input`/`Select`/`Badge`/`Dialog`/`Drawer`
+  components in `33c75f7`, `119c0d0`, `b2eb23e`, typed same-origin API client in `9d50ba1`, and
+  authenticated `(app)` shell in `afd717b`) and Task 31 (project CRUD mutations in `ProjectProvider` [`136d454`],
+  `CreateProjectDialog`/`RenameProjectDialog`/`DeleteProjectDialog`/`EmptyProjectsState` [`97b19cc`],
+  shell `ProjectSwitcher` integration [`fed2cba`], and dashboard loading/error/empty/populated states [`bedacc0`])
+  are implemented and verified in `happy-dom` tests, `tsc`, and `next build`. Google OAuth end-to-end and
+  live browser-to-proxy-to-Express testing remain outstanding.
 - **Phase 3:** Backend endpoint creation (`POST /api/projects/:projectId/endpoints`), endpoint listing
   (`GET /api/projects/:projectId/endpoints`), individual endpoint retrieval
   (`GET /api/projects/:projectId/endpoints/:endpointId`), endpoint updating
@@ -1199,7 +1205,11 @@ Executed and observed during the latest inspection:
    - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
    - Next.js `/api/auth/*` proxy route.
    - Frontend auth client (`apps/web/src/lib/auth-client.ts`).
-   - Frontend pages (`/sign-up`, `/sign-in`, `/dashboard`).
+   - Frontend design system tokens (`apps/web/src/app/globals.css`, `apps/web/src/app/layout.tsx`) and reusable UI primitives (`apps/web/src/components/ui/`: `Button`, `Input`, `Select`, `Badge`, `Dialog`, `Drawer`, `useDialogController`).
+   - Typed frontend management API client (`apps/web/src/lib/api/`).
+   - Authenticated application shell (`apps/web/src/components/shell/`: `AppShell`, `ProjectProvider`, `ProjectSwitcher`, `Sidebar`, `Topbar`, `UserMenu`, `MobileNav`) and `(app)` route group (`apps/web/src/app/(app)/layout.tsx`, `(app)/dashboard/page.tsx`).
+   - Frontend project management dialogs and empty state (`apps/web/src/components/projects/`: `CreateProjectDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyProjectsState`).
+   - Frontend public pages (`/`, `/sign-up`, `/sign-in`).
    - Next.js built-in request tester execution route (`apps/web/src/app/api/test-mock/route.ts`).
    - Built-in request tester execution runner (`apps/web/src/lib/test-runner.ts`).
    - Next.js same-origin management API proxy route (`apps/web/src/app/api/projects/[[...path]]/route.ts`).
@@ -1219,32 +1229,34 @@ Executed and observed during the latest inspection:
    - Backend request history tests (66 tests in `apps/api/src/history/`: 6 unit tests in `history.test.ts`, 5 PostgreSQL integration tests in `history.integration.test.ts`, 37 PostgreSQL integration tests in `history.router.integration.test.ts`, 10 unit tests in `history.retention.test.ts`, and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`).
    - Backend unit tests for configuration, shutdown, and validation (7 tests in `shutdown.test.ts`).
    - Frontend proxy unit and route tests.
-   - Frontend component tests (sign-up, sign-in, dashboard).
+   - Frontend UI component, typed API client, authenticated shell, `ProjectProvider`, project dialog, sign-up, sign-in, and dashboard tests (24 test files, 262 tests in `apps/web`).
    - Next.js request tester execution route tests (10 tests in `apps/web/src/app/api/test-mock/route.test.ts`).
    - Request tester execution runner unit tests (41 tests in `apps/web/src/lib/test-runner.test.ts`).
    - Next.js management API proxy route tests (8 tests in `apps/web/src/app/api/projects/[[...path]]/route.test.ts`).
-   - Management API proxy unit tests (43 tests in `apps/web/src/lib/management-proxy.test.ts`).
+   - Management API proxy unit tests (47 tests in `apps/web/src/lib/management-proxy.test.ts`).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
-3. **Tests actually executed and verified (historical baseline records):**
+3. **Tests actually executed and verified:**
+   - **Latest Task 31 Web baseline (`bedacc0`):**
+     - `npm --workspace=@shadowapi/web test`: **24 Web test files, 262 passing Web tests** (0 failures, 0 skipped; executed in `happy-dom` with mocked API/auth clients).
+     - `npm --workspace=@shadowapi/web run typecheck` (`tsc -p tsconfig.json`) and `npm --workspace=@shadowapi/web run build` (`next build`): passed with 0 errors.
    - **Latest Task 4B.2 API baseline (historical verification result):**
      - `npm test --workspace=@shadowapi/api`: **32 API test files, 1,273 passing API tests** (0 failures), including `src/history/history.tracker.test.ts` and `src/scenarios/response-headers.ts` coverage.
      - `npm run typecheck --workspace=@shadowapi/api` and `npm run build --workspace=@shadowapi/api`: passed inside a clean **Node 22.23.5 Docker** container (local host `tsc` crashes with SIGSEGV exit code 139).
-   - **Earlier full monorepo baseline (prior to Task 4A.1/4A.2/4B.2):**
-     - `npm test --workspace=@shadowapi/web`: 10 test files, 161 passing Web tests.
-     - `npm run typecheck --workspace=@shadowapi/web` and `apps/web build` (`next build`): passed with 0 errors.
 4. **Committed:**
-   - Repository HEAD is commit `34fcaae` (`fix(api): drain pending history writes during shutdown`). Prior recent commits include `d712eaf` (`fix(api): filter unsafe mock response headers at runtime`), `8ff95bf` (`fix(api): reject prohibited mock response headers`), `9bc947e` (`feat(api): add authenticated account deletion cascade`), `acc7f2f` (`feat(api): enforce mock endpoint API key authentication`), `e03390e` (`feat(api): add per-endpoint API key management`), `5e0b14b` (`feat(api): enforce per-endpoint CORS at runtime`), `e614e2c` (`feat(api): add per-endpoint CORS management`), `9fe0897` (`feat(api): add project usage retrieval`), `37d297f` (`feat(web): add management API proxy`), `b644d93` (`feat(web): add secure mock request execution route`), `18ef63e` (`feat(api): add seven-day request history retention`), `e8dafaa` (`feat(api): add quota enforcement and request history`), `69edb13` (`feat(api): add mock failure simulation`), `fa658d8` (`feat(api): add artificial mock response delay`), `d3b19e6` (`docs: document conditional mock serving`), and project CRUD operations.
+   - Repository HEAD is commit `bedacc0` (`feat(web): integrate project empty state into dashboard`).
+   - Task 31 commits: `136d454` (`feat(web): add project CRUD mutations to ProjectProvider`), `97b19cc` (`feat(web): add project management dialogs and empty state`), `fed2cba` (`feat(web): integrate project management into app shell`), and `bedacc0` (`feat(web): integrate project empty state into dashboard`).
+   - Task 30 commits: `bd08af9` (design system foundation), `33c75f7` (`Button`), `119c0d0` (`Input`, `Select`, `Badge`), `9d50ba1` (typed API client), `b2eb23e` (`Dialog` and `Drawer`), and `afd717b` (authenticated application shell).
    - Backend Completion Audit Tasks 1–7 and backend hardening fixes (`8ff95bf`, `d712eaf`, `34fcaae`) are committed.
    - Task 7 (CI Configuration) is committed at `.github/workflows/ci.yml` and locally validated across YAML structure, whitespace check, environment variables, and database safety checks; live execution on GitHub Actions and `actionlint` validation remain unverified.
 5. **Pushed:**
-   - Local `main` is ahead of `origin/main` (`ffede45`) by **3 unpushed commits** (`8ff95bf`, `d712eaf`, `34fcaae`).
+   - `main` and `origin/main` are both at `bedacc0`.
 6. **Deployed:**
    - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, CORS management API, CORS runtime middleware, API key management API, mock runtime API key authentication, account deletion cascade endpoint, the built-in request tester runner, and the management API proxy, like all previous features, are not deployed).
 
 ## Not yet done (and not claimed)
 
 - Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, Stage 1 of the built-in request tester (secure server route and execution runner), the same-origin Next.js management API proxy (`/api/projects/*`), authenticated project usage retrieval (`/api/projects/:projectId/usage`), per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint CORS runtime middleware & preflight handling (`/mock`), per-endpoint API key management (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), public mock runtime API key authentication (`/mock`), and backend account deletion cascade endpoint (`DELETE /api/account`) are implemented.
-- Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), frontend account deletion user flow, runtime `path_param` matching (schema-accepted and stored only; frontend must not present it as functioning), endpoint duplication, HTTP rate limiting, mock hot-path sequential DB query optimization, `auth.integration.test.ts` test isolation improvements, router boilerplate/service-layer refactoring, and remaining low-priority cleanup findings remain pending or deferred.
+- Frontend endpoint management UI (`/endpoints` and `/endpoints/[endpointId]`), route/scenario/API-key/CORS management UI, request history dashboard views, frontend Request Tester UI (Stage 2), frontend account deletion user flow, real-browser interaction and accessibility verification, dedicated overlapping-mutation tests in `ProjectProvider`, runtime `path_param` matching (schema-accepted and stored only; frontend must not present it as functioning), endpoint duplication, HTTP rate limiting, mock hot-path sequential DB query optimization, `auth.integration.test.ts` test isolation improvements, router boilerplate/service-layer refactoring, and remaining low-priority cleanup findings (including the minor `ProjectProvider` pre-invalidation `isLoading` observation, which does not block Task 31 completion) remain pending or deferred.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No live GitHub Actions CI pipeline execution verified on GitHub remote (workflow is authored at `.github/workflows/ci.yml` and locally validated; actionlint validation remains outstanding); no lint/formatting tooling configured.
@@ -1297,8 +1309,9 @@ Architecture / technical:
    - **Task 5B: Mock API Key Authentication Runtime Middleware (ADR-021):** Complete (mock runtime authentication middleware, raw HTTP header extraction, single PostgreSQL snapshot query, public endpoint immunity, protected endpoint rejection matrix, revocation precedence over expiration, CORS preservation, zero quota/history on auth errors; verified with 44 tests [14 utils unit + 30 mock integration]; committed in `acc7f2f`).
    - **Task 6: Account Deletion Cascade Endpoint (ADR-014, ADR-016):** Complete (authenticated `DELETE /api/account` endpoint, strict `req.user.id` scoping, HTTP 204 empty response body, atomic cascade across all 11 dependent tables, immediate session invalidation, multi-user isolation; verified with 8 integration tests in `account.integration.test.ts`; committed in `9bc947e`).
    - **Task 7: CI Configuration:** Complete (GitHub Actions pipeline committed at `.github/workflows/ci.yml` with parallel API and Web jobs, PostgreSQL 17 service container, migrations, typechecks, builds, and test runs; locally validated; remote GitHub Actions execution unverified).
-2. **Frontend Development (Next Phase):**
-   - Implement the **built-in request tester UI** (Stage 2) dashboard component.
-   - Implement frontend **request history dashboard views**.
+2. **Frontend Development (In Progress):**
+   - **Task 30 (Frontend Foundation & Authenticated Shell):** Complete (`bd08af9`, `33c75f7`, `119c0d0`, `9d50ba1`, `b2eb23e`, `afd717b`).
+   - **Task 31 (Project Management UI):** Complete (`136d454`, `97b19cc`, `fed2cba`, `bedacc0`; verified with 262 frontend Vitest tests in `happy-dom`, `tsc`, and `next build`; real-browser verification and optional overlapping-mutation tests remain as minor follow-ups).
+   - **Next approved implementation area:** Implement **Endpoints Management UI** (`/endpoints` and `/endpoints/[endpointId]`), followed by Routes, Conditional Scenarios, API Keys, CORS, Request History views, built-in Request Tester UI (Stage 2), and frontend account deletion flow.
 
 Each task requires approval before implementation begins.
