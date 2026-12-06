@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -10,7 +11,7 @@ import {
 } from "@testing-library/react";
 import { useRouter } from "next/navigation";
 
-import { signUp } from "../../lib/auth-client";
+import { signUp, useSession } from "../../lib/auth-client";
 import SignUpPage from "./page";
 
 vi.mock("next/navigation", () => ({
@@ -21,10 +22,12 @@ vi.mock("../../lib/auth-client", () => ({
   signUp: {
     email: vi.fn(),
   },
+  useSession: vi.fn(),
 }));
 
 describe("SignUpPage", () => {
   const pushMock = vi.fn();
+  const replaceMock = vi.fn();
 
   afterEach(() => {
     cleanup();
@@ -32,9 +35,16 @@ describe("SignUpPage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useSession).mockReturnValue({
+      data: null,
+      isPending: false,
+      error: null,
+      isRefetching: false,
+      refetch: vi.fn(),
+    });
     vi.mocked(useRouter).mockReturnValue({
       push: pushMock,
-      replace: vi.fn(),
+      replace: replaceMock,
       back: vi.fn(),
       forward: vi.fn(),
       refresh: vi.fn(),
@@ -452,5 +462,228 @@ describe("SignUpPage", () => {
         .getByRole("button", { name: "Show password" })
         .getAttribute("aria-pressed"),
     ).toBe("false");
+  });
+
+  it("shows Checking session... while session is pending and hides the registration form", () => {
+    vi.mocked(useSession).mockReturnValue({
+      data: null,
+      isPending: true,
+      error: null,
+      isRefetching: false,
+      refetch: vi.fn(),
+    });
+
+    render(<SignUpPage />);
+
+    expect(screen.getByText("ShadowAPI")).toBeDefined();
+    expect(screen.getByRole("status").textContent).toBe("Checking session...");
+    expect(
+      screen.queryByRole("heading", { name: "Create an account" }),
+    ).toBeNull();
+    expect(screen.queryByLabelText(/^Email/)).toBeNull();
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("redirects authenticated users once to /dashboard and shows the registration form when unauthenticated", async () => {
+    vi.mocked(useSession).mockReturnValue({
+      data: null,
+      isPending: true,
+      error: null,
+      isRefetching: false,
+      refetch: vi.fn(),
+    });
+
+    const { rerender } = render(<SignUpPage />);
+    expect(screen.getByRole("status").textContent).toBe("Checking session...");
+
+    const authenticatedSession = {
+      data: {
+        user: {
+          id: "user_1",
+          name: "Jane Doe",
+          email: "jane@example.com",
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        session: {
+          id: "sess_1",
+          userId: "user_1",
+          token: "tok_1",
+          expiresAt: new Date(Date.now() + 3600_000),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+      isPending: false,
+      error: null,
+      isRefetching: false,
+      refetch: vi.fn(),
+    };
+    vi.mocked(useSession).mockReturnValue(authenticatedSession);
+
+    rerender(<SignUpPage />);
+
+    expect(screen.getByText("ShadowAPI")).toBeDefined();
+    expect(screen.getByRole("status").textContent).toBe(
+      "Redirecting to dashboard...",
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Create an account" }),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith("/dashboard");
+    });
+
+    rerender(<SignUpPage />);
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+    expect(pushMock).not.toHaveBeenCalled();
+
+    vi.mocked(useSession).mockReturnValue({
+      data: null,
+      isPending: false,
+      error: null,
+      isRefetching: false,
+      refetch: vi.fn(),
+    });
+    rerender(<SignUpPage />);
+
+    expect(
+      screen.getByRole("heading", { name: "Create an account" }),
+    ).toBeDefined();
+    expect(screen.getByLabelText(/^Name/)).toBeDefined();
+  });
+
+  it("enforces synchronous duplicate-submit lock in the same tick and releases after completion", async () => {
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+
+    vi.mocked(signUp.email)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }) as never,
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }) as never,
+      );
+
+    render(<SignUpPage />);
+
+    fireEvent.change(screen.getByLabelText(/^Name/), {
+      target: { value: "Jane Doe" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Email/), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/), {
+      target: { value: "Password123!" },
+    });
+
+    const form = screen
+      .getByRole("button", { name: "Sign up" })
+      .closest("form")!;
+
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(signUp.email).toHaveBeenCalledTimes(1);
+
+    resolveFirst({
+      data: null,
+      error: { message: "Email is already in use", status: 400 },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Email is already in use",
+      );
+    });
+
+    // Error remains visible until next attempt and lock is released so recovery succeeds
+    fireEvent.submit(form);
+    expect(signUp.email).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    resolveSecond({ data: { user: { id: "user_1" } }, error: null });
+    await waitFor(() => {
+      expect(pushMock).toHaveBeenCalledWith("/dashboard");
+    });
+  });
+
+  it("ignores pending registration resolution and rejection after unmount and supports StrictMode", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    let resolvePending!: (value: unknown) => void;
+    let rejectPending!: (err: Error) => void;
+
+    vi.mocked(signUp.email)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve;
+          }) as never,
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectPending = reject;
+          }) as never,
+      );
+
+    try {
+      const strictRender = render(
+        <StrictMode>
+          <SignUpPage />
+        </StrictMode>,
+      );
+
+      fireEvent.change(screen.getByLabelText(/^Name/), {
+        target: { value: "Jane Doe" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Email/), {
+        target: { value: "jane@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password/), {
+        target: { value: "Password123!" },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+      expect(signUp.email).toHaveBeenCalledTimes(1);
+
+      strictRender.unmount();
+      resolvePending({ data: { user: { id: "user_1" } }, error: null });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(pushMock).not.toHaveBeenCalled();
+
+      const secondRender = render(<SignUpPage />);
+      fireEvent.change(screen.getByLabelText(/^Name/), {
+        target: { value: "Jane Doe" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Email/), {
+        target: { value: "jane@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password/), {
+        target: { value: "Password123!" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+      expect(signUp.email).toHaveBeenCalledTimes(2);
+
+      secondRender.unmount();
+      rejectPending(new Error("Network error after unmount"));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(pushMock).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });
