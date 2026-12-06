@@ -236,3 +236,11 @@ export interface HistoryListResponse {
   history: RequestHistoryRecord[];
   pagination: HistoryPagination;
 }
+
+export type {
+  SupportedHttpMethod,
+  TestMockExecutionResult,
+  TestMockOutcome,
+  TestMockRequest,
+  TestMockResponseHeader,
+} from "../test-runner";

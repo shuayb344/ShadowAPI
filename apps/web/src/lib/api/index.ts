@@ -36,6 +36,7 @@ import {
   listScenarios,
   updateScenario,
 } from "./scenarios";
+import { executeTestMock } from "./test-mock";
 
 export const api = {
   projects: {
@@ -81,6 +82,9 @@ export const api = {
   history: {
     list: listHistory,
   },
+  testMock: {
+    execute: executeTestMock,
+  },
 } as const;
 
 export { ApiError, isApiError };
@@ -116,8 +120,40 @@ export type {
   Scenario,
   ScenarioCondition,
   ScenarioFailureType,
+  SupportedHttpMethod,
+  TestMockExecutionResult,
+  TestMockOutcome,
+  TestMockRequest,
+  TestMockResponseHeader,
   UpdateEndpointInput,
   UpdateProjectInput,
   UpdateRouteInput,
   UpdateScenarioInput,
 } from "./types";
+export {
+  TEST_MOCK_DEFAULT_UPSTREAM_TIMEOUT_MS,
+  TEST_MOCK_FORBIDDEN_HEADERS,
+  TEST_MOCK_MAX_HEADER_NAME_BYTES,
+  TEST_MOCK_MAX_HEADER_VALUE_BYTES,
+  TEST_MOCK_MAX_HEADERS_COUNT,
+  TEST_MOCK_MAX_HEADERS_TOTAL_BYTES,
+  TEST_MOCK_MAX_INCOMING_ENVELOPE_BYTES,
+  TEST_MOCK_MAX_PATH_BYTES,
+  TEST_MOCK_MAX_QUERY_COUNT,
+  TEST_MOCK_MAX_QUERY_KEY_BYTES,
+  TEST_MOCK_MAX_QUERY_TOTAL_BYTES,
+  TEST_MOCK_MAX_QUERY_VALUE_BYTES,
+  TEST_MOCK_MAX_QUERY_VALUES_PER_KEY,
+  TEST_MOCK_MAX_REQUEST_BODY_BYTES,
+  TEST_MOCK_MAX_UPSTREAM_RESPONSE_BYTES,
+  TEST_MOCK_SUPPORTED_METHODS,
+  validateAndBuildTestMockRequest,
+  validateAndNormalizeTestMockPath,
+  validateTestMockEndpointPublicId,
+  validateTestMockHeaderRows,
+  validateTestMockMethodAndBody,
+  validateTestMockQueryRows,
+  type BuildTestMockRequestInput,
+  type BuildTestMockRequestResult,
+  type TestMockKeyValueRow,
+} from "./test-mock";
