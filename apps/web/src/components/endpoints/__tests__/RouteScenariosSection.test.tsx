@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import { api, ApiError, type Route, type Scenario } from "../../../lib/api";
 import { RouteScenariosSection } from "../RouteScenariosSection";
@@ -17,7 +24,9 @@ vi.mock("../../../lib/api", async () => {
       scenarios: {
         ...actual.api.scenarios,
         list: vi.fn(),
+        create: vi.fn(),
         update: vi.fn(),
+        delete: vi.fn(),
       },
     },
   };
@@ -374,25 +383,34 @@ describe("RouteScenariosSection", () => {
       expect(screen.getByText("success")).toBeDefined();
     });
 
-    // Only 1 Edit button (on default scenario, not conditional)
+    // Default scenario and conditional scenario each have an Edit button; only conditional has Delete
     const editButtons = screen.getAllByRole("button", { name: "Edit" });
-    expect(editButtons.length).toBe(1);
+    expect(editButtons.length).toBe(2);
+    expect(screen.getAllByRole("button", { name: "Delete" }).length).toBe(1);
 
     fireEvent.click(editButtons[0]);
-    expect(screen.getByRole("heading", { name: "Edit success" })).toBeDefined();
+    const defaultDrawer = screen.getByRole("dialog");
+    expect(
+      within(defaultDrawer).getByRole("heading", { name: "Edit success" }),
+    ).toBeDefined();
 
-    fireEvent.change(screen.getByLabelText(/HTTP Status Code/i), {
-      target: { value: "202" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    fireEvent.change(
+      within(defaultDrawer).getByLabelText(/HTTP Status Code/i),
+      {
+        target: { value: "202" },
+      },
+    );
+    fireEvent.click(
+      within(defaultDrawer).getByRole("button", { name: "Save Changes" }),
+    );
 
     await waitFor(() => {
       expect(screen.getByText("HTTP 202")).toBeDefined();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
-    expect(screen.queryByRole("dialog")).toBeNull();
 
     // Open drawer again, then switch route -> drawer closes
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     expect(screen.getByRole("heading", { name: "Edit success" })).toBeDefined();
 
     vi.mocked(api.scenarios.list).mockResolvedValueOnce([ROUTE_TWO_SCENARIO]);
@@ -404,5 +422,112 @@ describe("RouteScenariosSection", () => {
       />,
     );
     expect(screen.queryByRole("heading", { name: "Edit success" })).toBeNull();
+  });
+
+  it("creates, edits, and deletes conditional scenarios with backend-ordered reload and accurate count", async () => {
+    const createdScenario: Scenario = {
+      ...CONDITIONAL_SCENARIO,
+      id: "sc-cond-2",
+      name: "vip-users",
+      priority: 900,
+      statusCode: 201,
+    };
+    const editedScenario: Scenario = {
+      ...createdScenario,
+      name: "vip-users-v2",
+      priority: 800,
+    };
+
+    vi.mocked(api.scenarios.list)
+      .mockResolvedValueOnce([DEFAULT_SCENARIO])
+      .mockResolvedValueOnce([DEFAULT_SCENARIO, createdScenario])
+      .mockResolvedValueOnce([DEFAULT_SCENARIO, editedScenario]);
+    vi.mocked(api.scenarios.create).mockResolvedValueOnce(createdScenario);
+    vi.mocked(api.scenarios.update).mockResolvedValueOnce(editedScenario);
+    vi.mocked(api.scenarios.delete).mockResolvedValueOnce(undefined);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("1 / 20")).toBeDefined();
+    });
+
+    // Default scenario never exposes Delete
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+
+    // Create conditional scenario
+    fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
+    const createDrawer = screen.getByRole("dialog");
+    fireEvent.change(within(createDrawer).getByLabelText(/Scenario Name/i), {
+      target: { value: "vip-users" },
+    });
+    fireEvent.change(
+      within(createDrawer).getByLabelText(/Priority \(1–1000\)/i),
+      {
+        target: { value: "900" },
+      },
+    );
+    fireEvent.change(
+      within(createDrawer).getByLabelText(/Condition Property/i),
+      {
+        target: { value: "tier" },
+      },
+    );
+    fireEvent.change(within(createDrawer).getByLabelText("Condition Value"), {
+      target: { value: "vip" },
+    });
+    fireEvent.click(
+      within(createDrawer).getByRole("button", { name: "Create Scenario" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("vip-users")).toBeDefined();
+    });
+    expect(screen.getByText("2 / 20")).toBeDefined();
+    expect(api.scenarios.list).toHaveBeenCalledTimes(2);
+
+    // Edit conditional scenario (second Edit button)
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]);
+    const editDrawer = screen.getByRole("dialog");
+    expect(
+      within(editDrawer).getByRole("heading", {
+        name: "Edit Conditional Scenario",
+      }),
+    ).toBeDefined();
+    fireEvent.change(within(editDrawer).getByLabelText(/Scenario Name/i), {
+      target: { value: "vip-users-v2" },
+    });
+    fireEvent.click(
+      within(editDrawer).getByRole("button", { name: "Save Changes" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("vip-users-v2")).toBeDefined();
+    });
+    expect(api.scenarios.list).toHaveBeenCalledTimes(3);
+
+    // Delete conditional scenario
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const deleteDialog = screen.getByRole("dialog");
+    expect(
+      within(deleteDialog).getByRole("heading", {
+        name: "Delete Conditional Scenario?",
+      }),
+    ).toBeDefined();
+    fireEvent.click(
+      within(deleteDialog).getByRole("button", { name: "Delete Scenario" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("vip-users-v2")).toBeNull();
+    });
+    expect(screen.getByText("1 / 20")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 });

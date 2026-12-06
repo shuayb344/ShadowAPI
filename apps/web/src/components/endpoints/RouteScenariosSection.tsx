@@ -19,7 +19,9 @@ import {
 } from "../../lib/api";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { ConditionalScenarioDrawer } from "./ConditionalScenarioDrawer";
 import { DefaultScenarioDrawer } from "./DefaultScenarioDrawer";
+import { DeleteScenarioDialog } from "./DeleteScenarioDialog";
 
 export const MAX_SCENARIOS_PER_ROUTE = 20;
 
@@ -105,8 +107,14 @@ export function RouteScenariosSection({
   const [scenariosState, setScenariosState] = useState<ScenarioListState>(
     INITIAL_SCENARIO_LIST_STATE,
   );
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingDefaultScenario, setEditingDefaultScenario] =
     useState<Scenario | null>(null);
+  const [editingConditionalScenario, setEditingConditionalScenario] =
+    useState<Scenario | null>(null);
+  const [deletingScenario, setDeletingScenario] = useState<Scenario | null>(
+    null,
+  );
 
   const isMountedRef = useRef(true);
   const activeTargetRef = useRef<{
@@ -221,7 +229,10 @@ export function RouteScenariosSection({
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
     requestGenerationRef.current += 1;
+    setIsCreateOpen(false);
     setEditingDefaultScenario(null);
+    setEditingConditionalScenario(null);
+    setDeletingScenario(null);
 
     if (!projectId || !endpointId || !routeId) {
       setScenariosState(INITIAL_SCENARIO_LIST_STATE);
@@ -274,6 +285,46 @@ export function RouteScenariosSection({
     );
   }
 
+  function handleConditionalScenarioMutated(mutated: Scenario) {
+    if (
+      !projectId ||
+      !endpointId ||
+      !route ||
+      !isMountedRef.current ||
+      activeTargetRef.current.projectId !== projectId ||
+      activeTargetRef.current.endpointId !== endpointId ||
+      activeTargetRef.current.routeId !== mutated.routeId
+    ) {
+      return;
+    }
+
+    // Reload from the backend so priority descending and tie-breaking order remain authoritative.
+    void loadScenarios(projectId, endpointId, route.id);
+  }
+
+  function handleScenarioDeleted(deletedScenarioId: string) {
+    if (
+      !route ||
+      !isMountedRef.current ||
+      activeTargetRef.current.projectId !== projectId ||
+      activeTargetRef.current.endpointId !== endpointId ||
+      activeTargetRef.current.routeId !== route.id
+    ) {
+      return;
+    }
+
+    setScenariosState((prev) =>
+      prev.projectId === projectId &&
+      prev.endpointId === endpointId &&
+      prev.routeId === route.id
+        ? {
+            ...prev,
+            items: prev.items.filter((item) => item.id !== deletedScenarioId),
+          }
+        : prev,
+    );
+  }
+
   return (
     <section
       aria-labelledby="route-scenarios-heading"
@@ -305,10 +356,22 @@ export function RouteScenariosSection({
           </p>
         </div>
 
-        <div className="shrink-0">
+        <div className="flex shrink-0 items-center gap-2">
           <Badge variant="outline">
             {visibleScenarios.length} / {MAX_SCENARIOS_PER_ROUTE}
           </Badge>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={
+              showLoading ||
+              visibleError !== null ||
+              visibleScenarios.length >= MAX_SCENARIOS_PER_ROUTE
+            }
+            onClick={() => setIsCreateOpen(true)}
+          >
+            Add Scenario
+          </Button>
         </div>
       </div>
 
@@ -369,7 +432,7 @@ export function RouteScenariosSection({
                   <Badge variant="outline">HTTP {scenario.statusCode}</Badge>
                   <span>Delay: {scenario.delayMs} ms</span>
                   <span>Failure: {formatFailureType(scenario.failureType)}</span>
-                  {scenario.isDefault && (
+                  {scenario.isDefault ? (
                     <Button
                       variant="secondary"
                       size="sm"
@@ -377,6 +440,23 @@ export function RouteScenariosSection({
                     >
                       Edit
                     </Button>
+                  ) : (
+                    <>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setEditingConditionalScenario(scenario)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => setDeletingScenario(scenario)}
+                      >
+                        Delete
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>
@@ -424,6 +504,45 @@ export function RouteScenariosSection({
           }
         }}
         onUpdated={handleScenarioUpdated}
+      />
+
+      <ConditionalScenarioDrawer
+        mode="create"
+        projectId={projectId}
+        endpointId={endpointId}
+        routeId={route.id}
+        open={isCreateOpen}
+        onOpenChange={setIsCreateOpen}
+        onCreated={handleConditionalScenarioMutated}
+      />
+
+      <ConditionalScenarioDrawer
+        mode="edit"
+        projectId={projectId}
+        endpointId={endpointId}
+        routeId={route.id}
+        scenario={editingConditionalScenario}
+        open={editingConditionalScenario !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setEditingConditionalScenario(null);
+          }
+        }}
+        onUpdated={handleConditionalScenarioMutated}
+      />
+
+      <DeleteScenarioDialog
+        projectId={projectId}
+        endpointId={endpointId}
+        routeId={route.id}
+        scenario={deletingScenario}
+        open={deletingScenario !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setDeletingScenario(null);
+          }
+        }}
+        onDeleted={handleScenarioDeleted}
       />
     </section>
   );
