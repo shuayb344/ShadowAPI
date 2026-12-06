@@ -16,6 +16,7 @@ import {
   DeleteRouteDialog,
   EditRouteDialog,
 } from "./RouteDialogs";
+import { RouteScenariosSection } from "./RouteScenariosSection";
 
 export interface EndpointRoutesSectionProps {
   projectId: string | null;
@@ -52,6 +53,7 @@ export function EndpointRoutesSection({
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editingRoute, setEditingRoute] = useState<Route | null>(null);
   const [deletingRoute, setDeletingRoute] = useState<Route | null>(null);
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
 
   const isMountedRef = useRef(true);
   const activeTargetRef = useRef<{
@@ -162,6 +164,7 @@ export function EndpointRoutesSection({
     setCreateDialogOpen(false);
     setEditingRoute(null);
     setDeletingRoute(null);
+    setSelectedRouteId(null);
 
     if (!projectId || !endpointId) {
       setRoutesState(INITIAL_ROUTE_LIST_STATE);
@@ -189,6 +192,10 @@ export function EndpointRoutesSection({
   const showLoading =
     Boolean(projectId && endpointId) &&
     (!hasCurrentTargetState || routesState.isLoading);
+  const selectedRoute =
+    selectedRouteId !== null
+      ? visibleRoutes.find((item) => item.id === selectedRouteId) ?? null
+      : null;
 
   async function handleToggleRoute(route: Route) {
     if (
@@ -317,6 +324,7 @@ export function EndpointRoutesSection({
     }
 
     setMutationError(null);
+    setSelectedRouteId((prev) => (prev === deletedRouteId ? null : prev));
     setRoutesState((prev) =>
       prev.projectId === projectId && prev.endpointId === endpointId
         ? {
@@ -328,10 +336,11 @@ export function EndpointRoutesSection({
   }
 
   return (
-    <section
-      aria-labelledby="endpoint-routes-heading"
-      className="space-y-4 border border-border bg-surface p-6 clip-angular"
-    >
+    <div className="space-y-6">
+      <section
+        aria-labelledby="endpoint-routes-heading"
+        className="space-y-4 border border-border bg-surface p-6 clip-angular"
+      >
       <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
@@ -456,6 +465,18 @@ export function EndpointRoutesSection({
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-2">
                         <Button
+                          variant={
+                            selectedRoute?.id === route.id
+                              ? "primary"
+                              : "secondary"
+                          }
+                          size="sm"
+                          aria-pressed={selectedRoute?.id === route.id}
+                          onClick={() => setSelectedRouteId(route.id)}
+                        >
+                          Scenarios
+                        </Button>
+                        <Button
                           variant="secondary"
                           size="sm"
                           loading={isRowToggling}
@@ -525,6 +546,15 @@ export function EndpointRoutesSection({
         }}
         onDeleted={handleRouteDeleted}
       />
-    </section>
+      </section>
+
+      {selectedRoute && (
+        <RouteScenariosSection
+          projectId={projectId}
+          endpointId={endpointId}
+          route={selectedRoute}
+        />
+      )}
+    </div>
   );
 }

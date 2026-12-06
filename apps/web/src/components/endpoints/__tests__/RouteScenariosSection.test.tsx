@@ -1,0 +1,348 @@
+// @vitest-environment happy-dom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import { api, ApiError, type Route, type Scenario } from "../../../lib/api";
+import { RouteScenariosSection } from "../RouteScenariosSection";
+
+vi.mock("../../../lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../../../lib/api")>(
+    "../../../lib/api",
+  );
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      scenarios: {
+        ...actual.api.scenarios,
+        list: vi.fn(),
+      },
+    },
+  };
+});
+
+const PROJECT_ONE_ID = "11111111-1111-4111-8111-111111111111";
+const PROJECT_TWO_ID = "22222222-2222-4222-8222-222222222222";
+const ENDPOINT_ONE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const ENDPOINT_TWO_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+const ROUTE_ONE: Route = {
+  id: "r-1",
+  endpointId: ENDPOINT_ONE_ID,
+  method: "GET",
+  path: "/users",
+  isEnabled: true,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  updatedAt: "2026-12-01T10:00:00.000Z",
+};
+
+const ROUTE_TWO: Route = {
+  id: "r-2",
+  endpointId: ENDPOINT_ONE_ID,
+  method: "POST",
+  path: "/orders",
+  isEnabled: false,
+  createdAt: "2026-12-02T10:00:00.000Z",
+  updatedAt: "2026-12-02T10:00:00.000Z",
+};
+
+const DEFAULT_SCENARIO: Scenario = {
+  id: "sc-default",
+  routeId: ROUTE_ONE.id,
+  name: "success",
+  isDefault: true,
+  priority: null,
+  statusCode: 200,
+  responseBody: null,
+  responseHeaders: null,
+  delayMs: 0,
+  failureType: null,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  updatedAt: "2026-12-01T10:00:00.000Z",
+  conditions: [],
+};
+
+const CONDITIONAL_SCENARIO: Scenario = {
+  id: "sc-cond-1",
+  routeId: ROUTE_ONE.id,
+  name: "rate-limited",
+  isDefault: false,
+  priority: 500,
+  statusCode: 429,
+  responseBody: '{"error":"Too many requests"}',
+  responseHeaders: { "retry-after": "60" },
+  delayMs: 150,
+  failureType: "http_error",
+  createdAt: "2026-12-01T10:05:00.000Z",
+  updatedAt: "2026-12-01T10:05:00.000Z",
+  conditions: [
+    {
+      id: "cond-1",
+      scenarioId: "sc-cond-1",
+      source: "query",
+      property: "role",
+      operator: "equals",
+      value: "admin",
+      createdAt: "2026-12-01T10:05:00.000Z",
+    },
+    {
+      id: "cond-2",
+      scenarioId: "sc-cond-1",
+      source: "header",
+      property: "x-debug",
+      operator: "exists",
+      value: null,
+      createdAt: "2026-12-01T10:05:01.000Z",
+    },
+    {
+      id: "cond-3",
+      scenarioId: "sc-cond-1",
+      source: "body",
+      property: "user.active",
+      operator: "not_equals",
+      value: false,
+      createdAt: "2026-12-01T10:05:02.000Z",
+    },
+  ],
+};
+
+const ROUTE_TWO_SCENARIO: Scenario = {
+  id: "sc-r2-default",
+  routeId: ROUTE_TWO.id,
+  name: "order-default",
+  isDefault: true,
+  priority: null,
+  statusCode: 201,
+  responseBody: null,
+  responseHeaders: null,
+  delayMs: 0,
+  failureType: null,
+  createdAt: "2026-12-02T10:00:00.000Z",
+  updatedAt: "2026-12-02T10:00:00.000Z",
+  conditions: [],
+};
+
+describe("RouteScenariosSection", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("shows loading state, handles error, and retries successfully", async () => {
+    let rejectInitial!: (err: Error) => void;
+
+    vi.mocked(api.scenarios.list)
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectInitial = reject;
+          }),
+      )
+      .mockResolvedValueOnce([DEFAULT_SCENARIO]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toBe("Loading scenarios...");
+    expect(api.scenarios.list).toHaveBeenCalledWith(
+      PROJECT_ONE_ID,
+      ENDPOINT_ONE_ID,
+      ROUTE_ONE.id,
+      { signal: expect.any(AbortSignal) },
+    );
+
+    rejectInitial(
+      new ApiError({
+        status: 500,
+        message: "Failed to load scenarios",
+        isNetworkError: false,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Failed to load scenarios",
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("success")).toBeDefined();
+    });
+    expect(api.scenarios.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders empty state and 0 / 20 count when route has no scenarios", async () => {
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "No scenarios found" }),
+      ).toBeDefined();
+    });
+    expect(screen.getByText("0 / 20")).toBeDefined();
+  });
+
+  it("renders default and conditional scenarios in API order with null default priority and AND condition summaries", async () => {
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([
+      DEFAULT_SCENARIO,
+      CONDITIONAL_SCENARIO,
+    ]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("success")).toBeDefined();
+    });
+
+    expect(screen.getByText("2 / 20")).toBeDefined();
+    expect(screen.getByText("GET")).toBeDefined();
+    expect(screen.getByText("/users")).toBeDefined();
+    expect(screen.getByText("Enabled")).toBeDefined();
+
+    // Default scenario: Default badge, fallback explanation, no priority
+    expect(screen.getByText("Default")).toBeDefined();
+    expect(
+      screen.getByText("Fallback response when no conditional scenario matches."),
+    ).toBeDefined();
+    expect(screen.getByText("HTTP 200")).toBeDefined();
+    expect(screen.getByText("Delay: 0 ms")).toBeDefined();
+    expect(screen.getByText("Failure: None")).toBeDefined();
+
+    // Conditional scenario: Conditional badge, priority, AND semantics, condition summaries
+    expect(screen.getByText("rate-limited")).toBeDefined();
+    expect(screen.getByText("Conditional")).toBeDefined();
+    expect(screen.getByText("Priority 500")).toBeDefined();
+    expect(screen.getByText("HTTP 429")).toBeDefined();
+    expect(screen.getByText("Delay: 150 ms")).toBeDefined();
+    expect(screen.getByText("Failure: HTTP Error")).toBeDefined();
+    expect(
+      screen.getByText("Conditions (all must match — AND)"),
+    ).toBeDefined();
+    expect(screen.getByText('query.role = "admin"')).toBeDefined();
+    expect(screen.getByText("header.x-debug exists")).toBeDefined();
+    expect(screen.getByText("body.user.active != false")).toBeDefined();
+  });
+
+  it("aborts obsolete requests and suppresses stale responses across route, endpoint, and project switches", async () => {
+    let resolveRouteOne!: (scenarios: Scenario[]) => void;
+    let resolveRouteTwo!: (scenarios: Scenario[]) => void;
+    let capturedSignalOne!: AbortSignal;
+    let capturedSignalTwo!: AbortSignal;
+
+    vi.mocked(api.scenarios.list)
+      .mockImplementationOnce((_p, _e, _r, options) => {
+        capturedSignalOne = options?.signal as AbortSignal;
+        return new Promise((resolve) => {
+          resolveRouteOne = resolve;
+        });
+      })
+      .mockImplementationOnce((_p, _e, _r, options) => {
+        capturedSignalTwo = options?.signal as AbortSignal;
+        return new Promise((resolve) => {
+          resolveRouteTwo = resolve;
+        });
+      })
+      .mockResolvedValueOnce([ROUTE_TWO_SCENARIO]);
+
+    const { rerender } = render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toBe("Loading scenarios...");
+    expect(capturedSignalOne.aborted).toBe(false);
+
+    // Switch route while Route 1 fetch is pending
+    rerender(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_TWO}
+      />,
+    );
+
+    expect(capturedSignalOne.aborted).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("Loading scenarios...");
+    expect(screen.queryByText("success")).toBeNull();
+
+    // Switch project/endpoint while Route 2 fetch is pending
+    rerender(
+      <RouteScenariosSection
+        projectId={PROJECT_TWO_ID}
+        endpointId={ENDPOINT_TWO_ID}
+        route={ROUTE_TWO}
+      />,
+    );
+
+    expect(capturedSignalTwo.aborted).toBe(true);
+    await waitFor(() => {
+      expect(screen.getByText("order-default")).toBeDefined();
+    });
+
+    // Stale responses must not overwrite current target
+    resolveRouteOne([DEFAULT_SCENARIO]);
+    resolveRouteTwo([CONDITIONAL_SCENARIO]);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.getByText("order-default")).toBeDefined();
+    expect(screen.queryByText("success")).toBeNull();
+    expect(screen.queryByText("rate-limited")).toBeNull();
+  });
+
+  it("aborts outstanding request and ignores late resolution on unmount", async () => {
+    let resolveList!: (scenarios: Scenario[]) => void;
+    let capturedSignal!: AbortSignal;
+
+    vi.mocked(api.scenarios.list).mockImplementationOnce((_p, _e, _r, options) => {
+      capturedSignal = options?.signal as AbortSignal;
+      return new Promise((resolve) => {
+        resolveList = resolve;
+      });
+    });
+
+    const { unmount } = render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    expect(capturedSignal.aborted).toBe(false);
+    unmount();
+    expect(capturedSignal.aborted).toBe(true);
+
+    resolveList([DEFAULT_SCENARIO]);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+});

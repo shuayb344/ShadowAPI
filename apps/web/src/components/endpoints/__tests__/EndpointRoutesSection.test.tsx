@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 
-import { api, ApiError, type Route } from "../../../lib/api";
+import { api, ApiError, type Route, type Scenario } from "../../../lib/api";
 import { EndpointRoutesSection } from "../EndpointRoutesSection";
 
 vi.mock("../../../lib/api", async () => {
@@ -27,6 +27,10 @@ vi.mock("../../../lib/api", async () => {
         create: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
+      },
+      scenarios: {
+        ...actual.api.scenarios,
+        list: vi.fn(),
       },
     },
   };
@@ -70,6 +74,7 @@ const ENDPOINT_TWO_ROUTE: Route = {
 describe("EndpointRoutesSection", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(api.scenarios.list).mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -804,5 +809,270 @@ describe("EndpointRoutesSection", () => {
     ).toBeDefined();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("selects a route to view scenarios, switches routes, keeps selection on create, and clears on delete or target switch", async () => {
+    let resolveRouteOneScenarios!: (scenarios: Scenario[]) => void;
+
+    vi.mocked(api.routes.list)
+      .mockResolvedValueOnce([ROUTE_ONE, ROUTE_TWO])
+      .mockResolvedValueOnce([ENDPOINT_TWO_ROUTE]);
+    vi.mocked(api.routes.create).mockResolvedValueOnce({
+      id: "r-new",
+      endpointId: ENDPOINT_ONE_ID,
+      method: "DELETE",
+      path: "/cache",
+      isEnabled: true,
+      createdAt: "2026-12-06T00:00:00.000Z",
+      updatedAt: "2026-12-06T00:00:00.000Z",
+    });
+    vi.mocked(api.routes.delete).mockResolvedValueOnce(undefined);
+
+    vi.mocked(api.scenarios.list)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRouteOneScenarios = resolve;
+          }),
+      )
+      .mockResolvedValueOnce([
+        {
+          id: "sc-2",
+          routeId: ROUTE_TWO.id,
+          name: "orders-default",
+          isDefault: true,
+          priority: null,
+          statusCode: 200,
+          responseBody: null,
+          responseHeaders: null,
+          delayMs: 0,
+          failureType: null,
+          createdAt: "2026-12-02T10:00:00.000Z",
+          updatedAt: "2026-12-02T10:00:00.000Z",
+          conditions: [],
+        },
+      ]);
+
+    const { rerender } = render(
+      <EndpointRoutesSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("/users")).toBeDefined();
+    });
+
+    // Click Scenarios on Route 1
+    const rowOne = screen.getByText("/users").closest("tr") as HTMLElement;
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
+
+    expect(
+      screen.getByRole("heading", { name: "Scenarios for" }),
+    ).toBeDefined();
+    expect(screen.getByText("Loading scenarios...")).toBeDefined();
+
+    // Switch to Route 2 while Route 1 scenarios are pending
+    const rowTwo = screen.getByText("/orders").closest("tr") as HTMLElement;
+    fireEvent.click(within(rowTwo).getByRole("button", { name: "Scenarios" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("orders-default")).toBeDefined();
+    });
+
+    // Stale Route 1 scenarios must not overwrite Route 2
+    resolveRouteOneScenarios([
+      {
+        id: "sc-1",
+        routeId: ROUTE_ONE.id,
+        name: "stale-users-default",
+        isDefault: true,
+        priority: null,
+        statusCode: 200,
+        responseBody: null,
+        responseHeaders: null,
+        delayMs: 0,
+        failureType: null,
+        createdAt: "2026-12-01T10:00:00.000Z",
+        updatedAt: "2026-12-01T10:00:00.000Z",
+        conditions: [],
+      },
+    ]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.queryByText("stale-users-default")).toBeNull();
+    expect(screen.getByText("orders-default")).toBeDefined();
+
+    // Creating a new route must NOT auto-select the new route
+    fireEvent.click(screen.getByRole("button", { name: "Add Route" }));
+    const createDialog = screen.getByRole("dialog", { name: "Add Route" });
+    fireEvent.change(within(createDialog).getByLabelText(/Path/i), {
+      target: { value: "/cache" },
+    });
+    fireEvent.click(within(createDialog).getByRole("button", { name: "Add Route" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("/cache")).toBeDefined();
+    });
+    expect(screen.getByText("orders-default")).toBeDefined();
+
+    // Deleting the selected route hides the scenario section
+    fireEvent.click(within(rowTwo).getByRole("button", { name: "Delete" }));
+    const deleteDialog = screen.getByRole("dialog", { name: "Delete Route?" });
+    fireEvent.click(within(deleteDialog).getByRole("button", { name: "Delete Route" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+    });
+
+    // Re-select Route 1, then switch endpoint -> selection clears
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
+    expect(screen.getByRole("heading", { name: "Scenarios for" })).toBeDefined();
+
+    rerender(
+      <EndpointRoutesSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_TWO_ID}
+      />,
+    );
+    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+  });
+
+  it("immediately hides previous route scenarios and shows loading while switching to another route", async () => {
+    let resolveRouteTwoScenarios!: (scenarios: Scenario[]) => void;
+
+    vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE, ROUTE_TWO]);
+    vi.mocked(api.scenarios.list)
+      .mockResolvedValueOnce([
+        {
+          id: "sc-r1",
+          routeId: ROUTE_ONE.id,
+          name: "users-default",
+          isDefault: true,
+          priority: null,
+          statusCode: 200,
+          responseBody: null,
+          responseHeaders: null,
+          delayMs: 0,
+          failureType: null,
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-01T10:00:00.000Z",
+          conditions: [],
+        },
+      ])
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRouteTwoScenarios = resolve;
+          }),
+      );
+
+    render(
+      <EndpointRoutesSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("/users")).toBeDefined();
+    });
+
+    const rowOne = screen.getByText("/users").closest("tr") as HTMLElement;
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("users-default")).toBeDefined();
+    });
+
+    // Select Route 2 while its request stays pending
+    const rowTwo = screen.getByText("/orders").closest("tr") as HTMLElement;
+    fireEvent.click(within(rowTwo).getByRole("button", { name: "Scenarios" }));
+
+    expect(screen.queryByText("users-default")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Loading scenarios...");
+
+    resolveRouteTwoScenarios([
+      {
+        id: "sc-r2",
+        routeId: ROUTE_TWO.id,
+        name: "orders-default",
+        isDefault: true,
+        priority: null,
+        statusCode: 201,
+        responseBody: null,
+        responseHeaders: null,
+        delayMs: 0,
+        failureType: null,
+        createdAt: "2026-12-02T10:00:00.000Z",
+        updatedAt: "2026-12-02T10:00:00.000Z",
+        conditions: [],
+      },
+    ]);
+
+    await waitFor(() => {
+      expect(screen.getByText("orders-default")).toBeDefined();
+    });
+    expect(screen.queryByText("users-default")).toBeNull();
+  });
+
+  it("hides scenario section immediately and ignores late scenario resolution when selected route is deleted", async () => {
+    let resolvePendingScenarios!: (scenarios: Scenario[]) => void;
+
+    vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE, ROUTE_TWO]);
+    vi.mocked(api.routes.delete).mockResolvedValueOnce(undefined);
+    vi.mocked(api.scenarios.list).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePendingScenarios = resolve;
+        }),
+    );
+
+    render(
+      <EndpointRoutesSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("/users")).toBeDefined();
+    });
+
+    const rowOne = screen.getByText("/users").closest("tr") as HTMLElement;
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
+    expect(screen.getByRole("status").textContent).toBe("Loading scenarios...");
+
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Delete" }));
+    const deleteDialog = screen.getByRole("dialog", { name: "Delete Route?" });
+    fireEvent.click(within(deleteDialog).getByRole("button", { name: "Delete Route" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+    });
+
+    resolvePendingScenarios([
+      {
+        id: "sc-deleted-route",
+        routeId: ROUTE_ONE.id,
+        name: "deleted-route-default",
+        isDefault: true,
+        priority: null,
+        statusCode: 200,
+        responseBody: null,
+        responseHeaders: null,
+        delayMs: 0,
+        failureType: null,
+        createdAt: "2026-12-01T10:00:00.000Z",
+        updatedAt: "2026-12-01T10:00:00.000Z",
+        conditions: [],
+      },
+    ]);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+    expect(screen.queryByText("deleted-route-default")).toBeNull();
   });
 });

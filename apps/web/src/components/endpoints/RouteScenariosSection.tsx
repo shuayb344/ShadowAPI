@@ -1,0 +1,379 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+
+import {
+  api,
+  isApiError,
+  type JsonValue,
+  type Route,
+  type Scenario,
+  type ScenarioCondition,
+  type ScenarioFailureType,
+} from "../../lib/api";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+
+export const MAX_SCENARIOS_PER_ROUTE = 20;
+
+export interface RouteScenariosSectionProps {
+  projectId: string | null;
+  endpointId: string | null;
+  route: Route | null;
+}
+
+interface ScenarioListState {
+  projectId: string | null;
+  endpointId: string | null;
+  routeId: string | null;
+  items: Scenario[];
+  error: string | null;
+  isLoading: boolean;
+}
+
+const INITIAL_SCENARIO_LIST_STATE: ScenarioListState = {
+  projectId: null,
+  endpointId: null,
+  routeId: null,
+  items: [],
+  error: null,
+  isLoading: false,
+};
+
+function formatConditionValue(value: JsonValue | null | undefined): string {
+  if (value === null || value === undefined) {
+    return "null";
+  }
+  if (typeof value === "string") {
+    return JSON.stringify(value);
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+export function formatConditionSummary(condition: ScenarioCondition): string {
+  if (condition.source === "path_param") {
+    return "Unsupported condition (path_param — never matches at runtime)";
+  }
+
+  const target = `${condition.source}.${condition.property}`;
+  switch (condition.operator) {
+    case "exists":
+      return `${target} exists`;
+    case "not_exists":
+      return `${target} does not exist`;
+    case "equals":
+      return `${target} = ${formatConditionValue(condition.value)}`;
+    case "not_equals":
+      return `${target} != ${formatConditionValue(condition.value)}`;
+  }
+}
+
+function formatFailureType(failureType: ScenarioFailureType | null): string {
+  switch (failureType) {
+    case "http_error":
+      return "HTTP Error";
+    case "timeout":
+      return "Timeout (504)";
+    case "connection_reset":
+      return "Connection Reset";
+    default:
+      return "None";
+  }
+}
+
+export function RouteScenariosSection({
+  projectId,
+  endpointId,
+  route,
+}: RouteScenariosSectionProps) {
+  const routeId = route?.id ?? null;
+
+  const [scenariosState, setScenariosState] = useState<ScenarioListState>(
+    INITIAL_SCENARIO_LIST_STATE,
+  );
+
+  const isMountedRef = useRef(true);
+  const activeTargetRef = useRef<{
+    projectId: string | null;
+    endpointId: string | null;
+    routeId: string | null;
+  }>({ projectId, endpointId, routeId });
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestGenerationRef = useRef(0);
+
+  useLayoutEffect(() => {
+    activeTargetRef.current = { projectId, endpointId, routeId };
+  }, [projectId, endpointId, routeId]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const loadScenarios = useCallback(
+    async (
+      targetProjectId: string,
+      targetEndpointId: string,
+      targetRouteId: string,
+    ) => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const generation = ++requestGenerationRef.current;
+
+      setScenariosState({
+        projectId: targetProjectId,
+        endpointId: targetEndpointId,
+        routeId: targetRouteId,
+        items: [],
+        error: null,
+        isLoading: true,
+      });
+
+      try {
+        const list = await api.scenarios.list(
+          targetProjectId,
+          targetEndpointId,
+          targetRouteId,
+          { signal: controller.signal },
+        );
+
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          requestGenerationRef.current !== generation ||
+          activeTargetRef.current.projectId !== targetProjectId ||
+          activeTargetRef.current.endpointId !== targetEndpointId ||
+          activeTargetRef.current.routeId !== targetRouteId
+        ) {
+          return;
+        }
+
+        setScenariosState({
+          projectId: targetProjectId,
+          endpointId: targetEndpointId,
+          routeId: targetRouteId,
+          items: list,
+          error: null,
+          isLoading: false,
+        });
+      } catch (err) {
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          requestGenerationRef.current !== generation ||
+          activeTargetRef.current.projectId !== targetProjectId ||
+          activeTargetRef.current.endpointId !== targetEndpointId ||
+          activeTargetRef.current.routeId !== targetRouteId ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
+
+        setScenariosState({
+          projectId: targetProjectId,
+          endpointId: targetEndpointId,
+          routeId: targetRouteId,
+          items: [],
+          error: isApiError(err) ? err.message : "Failed to load scenarios.",
+          isLoading: false,
+        });
+      } finally {
+        if (
+          isMountedRef.current &&
+          abortControllerRef.current === controller &&
+          requestGenerationRef.current === generation
+        ) {
+          abortControllerRef.current = null;
+          setScenariosState((prev) =>
+            prev.projectId === targetProjectId &&
+            prev.endpointId === targetEndpointId &&
+            prev.routeId === targetRouteId &&
+            prev.isLoading
+              ? { ...prev, isLoading: false }
+              : prev,
+          );
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    requestGenerationRef.current += 1;
+
+    if (!projectId || !endpointId || !routeId) {
+      setScenariosState(INITIAL_SCENARIO_LIST_STATE);
+      return;
+    }
+
+    void loadScenarios(projectId, endpointId, routeId);
+
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      requestGenerationRef.current += 1;
+    };
+  }, [projectId, endpointId, routeId, loadScenarios]);
+
+  if (!route || !projectId || !endpointId) {
+    return null;
+  }
+
+  const hasCurrentTargetState =
+    scenariosState.projectId === projectId &&
+    scenariosState.endpointId === endpointId &&
+    scenariosState.routeId === route.id;
+
+  const visibleScenarios = hasCurrentTargetState ? scenariosState.items : [];
+  const visibleError = hasCurrentTargetState ? scenariosState.error : null;
+  const showLoading = !hasCurrentTargetState || scenariosState.isLoading;
+
+  return (
+    <section
+      aria-labelledby="route-scenarios-heading"
+      className="space-y-4 border border-border bg-surface p-6 clip-angular"
+    >
+      <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1.5">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
+            Scenarios
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2
+              id="route-scenarios-heading"
+              className="font-display text-lg font-semibold text-foreground"
+            >
+              Scenarios for
+            </h2>
+            <Badge variant="info">{route.method}</Badge>
+            <code className="border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
+              {route.path}
+            </code>
+            <Badge variant={route.isEnabled ? "success" : "outline"}>
+              {route.isEnabled ? "Enabled" : "Disabled"}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Conditional scenarios are evaluated by priority; the default
+            scenario is used as the fallback when no conditional scenario matches.
+          </p>
+        </div>
+
+        <div className="shrink-0">
+          <Badge variant="outline">
+            {visibleScenarios.length} / {MAX_SCENARIOS_PER_ROUTE}
+          </Badge>
+        </div>
+      </div>
+
+      {showLoading ? (
+        <div
+          role="status"
+          className="py-6 text-sm font-medium text-muted-foreground"
+        >
+          Loading scenarios...
+        </div>
+      ) : visibleError ? (
+        <div className="space-y-4 border border-error/40 bg-error/10 p-4">
+          <p role="alert" className="text-sm text-error">
+            {visibleError}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void loadScenarios(projectId, endpointId, route.id)}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : visibleScenarios.length === 0 ? (
+        <div className="border border-border bg-surface-elevated p-6 text-center">
+          <h3 className="font-display text-base font-semibold text-foreground">
+            No scenarios found
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            This route does not currently have any configured scenarios.
+          </p>
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {visibleScenarios.map((scenario) => (
+            <li
+              key={scenario.id}
+              className="space-y-3 border border-border bg-surface-elevated p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-foreground">
+                    {scenario.name}
+                  </span>
+                  {scenario.isDefault ? (
+                    <Badge variant="default">Default</Badge>
+                  ) : (
+                    <>
+                      <Badge variant="info">Conditional</Badge>
+                      <Badge variant="outline">
+                        Priority {scenario.priority ?? "—"}
+                      </Badge>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
+                  <Badge variant="outline">HTTP {scenario.statusCode}</Badge>
+                  <span>Delay: {scenario.delayMs} ms</span>
+                  <span>Failure: {formatFailureType(scenario.failureType)}</span>
+                </div>
+              </div>
+
+              {scenario.isDefault ? (
+                <p className="text-xs text-muted-foreground">
+                  Fallback response when no conditional scenario matches.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                    Conditions (all must match — AND)
+                  </p>
+                  {scenario.conditions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No conditions configured.
+                    </p>
+                  ) : (
+                    <ul className="flex flex-wrap gap-2">
+                      {scenario.conditions.map((condition) => (
+                        <li key={condition.id}>
+                          <code className="inline-block border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
+                            {formatConditionSummary(condition)}
+                          </code>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

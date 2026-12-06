@@ -130,7 +130,7 @@ export interface Scenario {
   routeId: string;
   name: string;
   isDefault: boolean;
-  priority: number;
+  priority: number | null;
   statusCode: number;
   responseBody: string | null;
   responseHeaders: Record<string, string> | null;
