@@ -1,15 +1,29 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { BrandMark } from "../../components/BrandMark";
+import { Button } from "../../components/ui/Button";
+import { Input } from "../../components/ui/Input";
 import { signUp } from "../../lib/auth-client";
+
+const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_SIGNUP_PASSWORD_LENGTH = 8;
 
 export default function SignUpPage() {
   const router = useRouter();
+  const passwordHintId = useId();
+  const passwordErrorId = useId();
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,13 +34,39 @@ export default function SignUpPage() {
       return;
     }
 
-    setLoading(true);
+    const trimmedName = name.trim();
+    const nextNameError = trimmedName ? null : "Name is required.";
+
+    const trimmedEmail = email.trim();
+    let nextEmailError: string | null = null;
+    if (!trimmedEmail) {
+      nextEmailError = "Email is required.";
+    } else if (!BASIC_EMAIL_REGEX.test(trimmedEmail)) {
+      nextEmailError = "Enter a valid email address.";
+    }
+
+    let nextPasswordError: string | null = null;
+    if (!password.trim()) {
+      nextPasswordError = "Password is required.";
+    } else if (password.length < MIN_SIGNUP_PASSWORD_LENGTH) {
+      nextPasswordError = `Password must be at least ${MIN_SIGNUP_PASSWORD_LENGTH} characters.`;
+    }
+
+    setNameError(nextNameError);
+    setEmailError(nextEmailError);
+    setPasswordError(nextPasswordError);
     setError(null);
+
+    if (nextNameError || nextEmailError || nextPasswordError) {
+      return;
+    }
+
+    setLoading(true);
 
     try {
       const response = await signUp.email({
-        name: name.trim(),
-        email: email.trim(),
+        name: trimmedName,
+        email: trimmedEmail,
         password,
       });
 
@@ -46,103 +86,191 @@ export default function SignUpPage() {
     }
   }
 
+  const passwordDescribedBy =
+    [passwordHintId, passwordError ? passwordErrorId : undefined]
+      .filter(Boolean)
+      .join(" ") || undefined;
+
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md space-y-6 rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="space-y-2 text-center">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Create an account
-          </h1>
-          <p className="text-sm text-slate-600">
-            Enter your details to register for ShadowAPI
-          </p>
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8">
+      <div className="w-full max-w-md space-y-6 border border-border bg-surface p-8 clip-angular">
+        <div className="space-y-3 text-center">
+          <div className="flex justify-center">
+            <BrandMark />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
+              Create an account
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Enter your details to register for ShadowAPI
+            </p>
+          </div>
         </div>
 
         {error && (
           <div
             role="alert"
-            className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            className="border border-error/50 bg-error/10 px-4 py-3 text-sm text-error"
           >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1">
-            <label
-              htmlFor="name"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Name
-            </label>
-            <input
-              id="name"
-              name="name"
-              type="text"
-              required
-              autoComplete="name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={loading}
-              placeholder="Jane Doe"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
-            />
-          </div>
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <Input
+            id="name"
+            name="name"
+            type="text"
+            label="Name"
+            required
+            autoComplete="name"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (nameError) {
+                setNameError(null);
+              }
+            }}
+            disabled={loading}
+            error={nameError ?? undefined}
+            placeholder="Jane Doe"
+          />
 
-          <div className="space-y-1">
-            <label
-              htmlFor="email"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Email
-            </label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={loading}
-              placeholder="jane@example.com"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
-            />
-          </div>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            label="Email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (emailError) {
+                setEmailError(null);
+              }
+            }}
+            disabled={loading}
+            error={emailError ?? undefined}
+            placeholder="jane@example.com"
+          />
 
-          <div className="space-y-1">
+          <div className="w-full space-y-1.5">
             <label
               htmlFor="password"
-              className="block text-sm font-medium text-slate-700"
+              className="block text-sm font-medium text-foreground"
             >
               Password
+              <span aria-hidden="true" className="ml-1 text-error">
+                *
+              </span>
             </label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              required
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={loading}
-              placeholder="••••••••"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
-            />
+
+            <div className="relative flex items-center">
+              <input
+                id="password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={MIN_SIGNUP_PASSWORD_LENGTH}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (passwordError) {
+                    setPasswordError(null);
+                  }
+                }}
+                disabled={loading}
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={passwordDescribedBy}
+                placeholder="••••••••"
+                className={`h-9 w-full border bg-surface px-3 pr-10 text-sm text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
+                  passwordError
+                    ? "border-error focus:border-error"
+                    : "border-border-strong focus:border-primary"
+                }`}
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={loading}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                className="absolute right-2 p-1.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {showPassword ? (
+                  <svg
+                    aria-hidden="true"
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="1" y1="1" x2="23" y2="23" />
+                  </svg>
+                ) : (
+                  <svg
+                    aria-hidden="true"
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
+
+            <p id={passwordHintId} className="text-xs text-muted-foreground">
+              Must be at least {MIN_SIGNUP_PASSWORD_LENGTH} characters.
+            </p>
+
+            {passwordError && (
+              <p
+                id={passwordErrorId}
+                role="alert"
+                className="text-xs text-error"
+              >
+                {passwordError}
+              </p>
+            )}
           </div>
 
-          <button
+          <Button
             type="submit"
-            disabled={loading}
-            className="flex w-full items-center justify-center rounded-md bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            variant="primary"
+            size="lg"
+            loading={loading}
+            loadingText="Creating account..."
+            className="w-full"
           >
-            {loading ? (
-              <span role="status">Creating account...</span>
-            ) : (
-              "Sign up"
-            )}
-          </button>
+            Sign up
+          </Button>
         </form>
+
+        <p className="border-t border-border pt-4 text-center text-sm text-muted-foreground">
+          Already have an account?{" "}
+          <Link
+            href="/sign-in"
+            className="font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+          >
+            Sign in
+          </Link>
+        </p>
       </div>
     </main>
   );

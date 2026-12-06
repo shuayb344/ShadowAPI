@@ -56,6 +56,7 @@ describe("SignInPage", () => {
   it("1. renders ShadowAPI brand mark, heading, description, submit button, and link to sign-up", () => {
     render(<SignInPage />);
 
+    expect(screen.queryByText("Authentication")).toBeNull();
     expect(screen.getByText("ShadowAPI")).toBeDefined();
     expect(
       screen.getByRole("heading", { name: "Sign in" }),
@@ -353,6 +354,10 @@ describe("SignInPage", () => {
 
     const showButton = screen.getByRole("button", { name: "Show password" });
     expect(passwordInput.type).toBe("password");
+    expect(showButton.textContent).toBe("");
+    expect(
+      showButton.querySelector("svg")?.getAttribute("aria-hidden"),
+    ).toBe("true");
     expect(showButton.getAttribute("aria-pressed")).toBe("false");
     expect(showButton.className).toContain("focus-visible:ring-2");
     expect(showButton.className).toContain("focus-visible:ring-primary");
@@ -363,6 +368,10 @@ describe("SignInPage", () => {
     const hideButton = screen.getByRole("button", { name: "Hide password" });
     expect(passwordInput.type).toBe("text");
     expect(passwordInput.value).toBe("MySecret123!");
+    expect(hideButton.textContent).toBe("");
+    expect(
+      hideButton.querySelector("svg")?.getAttribute("aria-hidden"),
+    ).toBe("true");
     expect(hideButton.getAttribute("aria-pressed")).toBe("true");
     expect(signIn.email).not.toHaveBeenCalled();
 
