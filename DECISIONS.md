@@ -196,7 +196,7 @@ deployment (Phase 6).
 
 ## ADR-007 — Best-effort asynchronous request history without a queue
 
-- **Status:** Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, and seven-day request-history retention cleanup service & scheduler implemented and verified; frontend dashboard views pending
+- **Status:** Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, seven-day request-history retention cleanup service and scheduler, and endpoint-level frontend history view implemented and locally verified; Request Tester UI pending
 - **Context:** History is required in the first release, but blocking responses on persistence is
   undesirable and a broker/worker is out of scope.
 - **Decision:** After preparing/sending the mock response, record history asynchronously in the
@@ -232,7 +232,8 @@ deployment (Phase 6).
   - **In-Process Scheduler:** Runs cleanup once 10 seconds after HTTP server starts (`initialDelayMs = 10,000`), then hourly (`intervalMs = 3,600,000`). Enforces local `isRunning` overlap guard. All timers use `.unref()` so background intervals do not keep the Node process alive artificially.
   - **Graceful Shutdown:** Extended `ShutdownDependencies` with `stopBackgroundJobs?: () => Promise<void> | void` and `drainPendingWork?: () => Promise<void>` (`34fcaae`, backed by `apps/api/src/history/history.tracker.ts`). Graceful shutdown invokes `retentionScheduler.stop()`, closes the HTTP server, drains all pending mock history writes, and then closes the database connection pool.
   - **Non-blocking & Safe:** Deletion runs completely decoupled from public mock serving. Failures are caught with `.catch(...)` and logged via `console.error` without throwing unhandled rejections or terminating the API server.
-  - **Frontend dashboard views:** Request history dashboard views in Next.js remain future work.
+  - **Frontend dashboard view (2026-12-06):** Implemented `apps/web/src/components/endpoints/RequestHistorySection.tsx` and mounted it on the endpoint detail page. The read-only view requests 20 metadata-only records per page and supports loading, empty, error/retry, and previous/next pagination states. It handles endpoint/project changes and stale request cancellation. Verified with 7 dedicated component tests, the full frontend suite (33 files, 377 tests), frontend typecheck, and production build. This is local verification; the change has not been committed or deployed.
+  - **Remaining frontend work:** The built-in Request Tester UI is still pending.
   - **Verified:** 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`).
 
 ## ADR-008 — Proposed deployment targets and free-tier validation

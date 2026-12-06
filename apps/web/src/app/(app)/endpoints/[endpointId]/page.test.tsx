@@ -43,6 +43,10 @@ vi.mock("../../../../lib/api", async () => {
         update: vi.fn(),
         delete: vi.fn(),
       },
+      history: {
+        ...actual.api.history,
+        list: vi.fn(),
+      },
     },
   };
 });
@@ -100,6 +104,10 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(api.routes.list).mockResolvedValue([]);
+    vi.mocked(api.history.list).mockResolvedValue({
+      history: [],
+      pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
+    });
     vi.mocked(useParams).mockReturnValue({ endpointId: ENDPOINT_ONE_ID });
     vi.mocked(useRouter).mockReturnValue({
       push: pushMock,
@@ -704,6 +712,50 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       expect(screen.queryByRole("button", { name: "Disable" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+      expect(
+        screen.queryByRole("heading", { name: "Request History" }),
+      ).toBeNull();
+    });
+
+    it("renders the Request History section underneath EndpointRoutesSection for a loaded endpoint", async () => {
+      mockProjectState();
+      vi.mocked(api.endpoints.get).mockResolvedValueOnce(ENDPOINT_ONE);
+      vi.mocked(api.history.list).mockResolvedValueOnce({
+        history: [
+          {
+            id: "hist-page-1",
+            projectId: PROJECT_ONE.id,
+            endpointId: ENDPOINT_ONE.id,
+            routeId: null,
+            scenarioId: null,
+            scenarioName: null,
+            httpMethod: "GET",
+            path: "/health",
+            statusCode: 200,
+            durationMs: 12,
+            delayMs: 0,
+            matched: true,
+            failureType: null,
+            createdAt: "2026-12-01T10:00:00.000Z",
+          },
+        ],
+        pagination: { limit: 20, offset: 0, total: 1, hasMore: false },
+      });
+
+      render(<EndpointDetailsPage />);
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("heading", { name: "Request History" }),
+        ).toBeDefined();
+        expect(screen.getByText("/health")).toBeDefined();
+      });
+      expect(api.history.list).toHaveBeenCalledWith(
+        PROJECT_ONE.id,
+        ENDPOINT_ONE.id,
+        { limit: 20, offset: 0 },
+        { signal: expect.any(AbortSignal) },
+      );
     });
   });
 });
