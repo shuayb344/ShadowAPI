@@ -36,6 +36,13 @@ vi.mock("../../../../lib/api", async () => {
         update: vi.fn(),
         delete: vi.fn(),
       },
+      routes: {
+        ...actual.api.routes,
+        list: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+      },
     },
   };
 });
@@ -92,6 +99,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(api.routes.list).mockResolvedValue([]);
     vi.mocked(useParams).mockReturnValue({ endpointId: ENDPOINT_ONE_ID });
     vi.mocked(useRouter).mockReturnValue({
       push: pushMock,
@@ -293,10 +301,11 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
         expect(
           screen.getByRole("heading", { name: ENDPOINT_ONE.name }),
         ).toBeDefined();
+        expect(screen.getByRole("heading", { name: "No routes yet" })).toBeDefined();
       });
 
       expect(screen.getByText(/Project: Payments Sandbox/)).toBeDefined();
-      expect(screen.getByText("Enabled")).toBeDefined();
+      expect(screen.getByText("Enabled", { selector: "span" })).toBeDefined();
       expect(screen.getByText(ENDPOINT_ONE.publicId)).toBeDefined();
       expect(screen.getByText(ENDPOINT_ONE.id)).toBeDefined();
       expect(screen.getByText(`/mock/${ENDPOINT_ONE.publicId}`)).toBeDefined();
@@ -359,6 +368,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
       await waitFor(() => {
         expect(screen.getByRole("button", { name: "Disable" })).toBeDefined();
+        expect(screen.getByRole("heading", { name: "No routes yet" })).toBeDefined();
       });
 
       // Disable endpoint
@@ -371,7 +381,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
         );
       });
       await waitFor(() => {
-        expect(screen.getByText("Disabled")).toBeDefined();
+        expect(screen.getByText("Disabled", { selector: "span" })).toBeDefined();
         expect(screen.getByRole("button", { name: "Enable" })).toBeDefined();
       });
 
@@ -385,7 +395,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       expect(
         screen.getByRole("heading", { name: ENDPOINT_ONE.name }),
       ).toBeDefined();
-      expect(screen.getByText("Disabled")).toBeDefined();
+      expect(screen.getByText("Disabled", { selector: "span" })).toBeDefined();
 
       // Duplicate toggle protection while pending
       const enableBtn = screen.getByRole("button", { name: "Enable" });
@@ -396,7 +406,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
       resolveEnable(reenabledEndpoint);
       await waitFor(() => {
-        expect(screen.getByText("Enabled")).toBeDefined();
+        expect(screen.getByText("Enabled", { selector: "span" })).toBeDefined();
       });
     });
 
@@ -548,6 +558,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
       await waitFor(() => {
         expect(screen.getByRole("button", { name: "Disable" })).toBeDefined();
+        expect(screen.getByRole("heading", { name: "No routes yet" })).toBeDefined();
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Disable" }));
@@ -615,6 +626,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
       await waitFor(() => {
         expect(screen.getByRole("button", { name: "Disable" })).toBeDefined();
+        expect(screen.getByRole("heading", { name: "No routes yet" })).toBeDefined();
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Disable" }));

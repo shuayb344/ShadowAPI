@@ -12,6 +12,7 @@ import {
 
 import { DeleteEndpointDialog } from "../../../../components/endpoints/DeleteEndpointDialog";
 import { EndpointMetadataCard } from "../../../../components/endpoints/EndpointMetadataCard";
+import { EndpointRoutesSection } from "../../../../components/endpoints/EndpointRoutesSection";
 import { RenameEndpointDialog } from "../../../../components/endpoints/RenameEndpointDialog";
 import { EmptyProjectsState } from "../../../../components/projects/EmptyProjectsState";
 import { useProjectDialogs } from "../../../../components/shell/AppShell";
@@ -503,7 +504,13 @@ export default function EndpointDetailsPage() {
           </Button>
         </section>
       ) : visibleEndpoint ? (
-        <EndpointMetadataCard endpoint={visibleEndpoint} />
+        <>
+          <EndpointMetadataCard endpoint={visibleEndpoint} />
+          <EndpointRoutesSection
+            projectId={activeProjectId}
+            endpointId={visibleEndpoint.id}
+          />
+        </>
       ) : null}
 
       <RenameEndpointDialog
