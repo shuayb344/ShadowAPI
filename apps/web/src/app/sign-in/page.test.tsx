@@ -2,16 +2,16 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  cleanup,
+  fireEvent,
   render,
   screen,
-  fireEvent,
   waitFor,
-  cleanup,
 } from "@testing-library/react";
-
-import SignInPage from "./page";
-import { signIn } from "../../lib/auth-client";
 import { useRouter } from "next/navigation";
+
+import { signIn } from "../../lib/auth-client";
+import SignInPage from "./page";
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
@@ -43,9 +43,10 @@ describe("SignInPage", () => {
     });
   });
 
-  it("1. renders heading, description, submit button, and link to sign-up", () => {
+  it("1. renders ShadowAPI brand mark, heading, description, submit button, and link to sign-up", () => {
     render(<SignInPage />);
 
+    expect(screen.getByText("ShadowAPI")).toBeDefined();
     expect(
       screen.getByRole("heading", { name: "Sign in" }),
     ).toBeDefined();
@@ -62,14 +63,16 @@ describe("SignInPage", () => {
   it("2. renders email and password fields with correct labels, types, and autocomplete attributes", () => {
     render(<SignInPage />);
 
-    const emailInput = screen.getByLabelText("Email") as HTMLInputElement;
+    const emailInput = screen.getByLabelText(/^Email/) as HTMLInputElement;
     expect(emailInput).toBeDefined();
     expect(emailInput.type).toBe("email");
     expect(emailInput.id).toBe("email");
     expect(emailInput.name).toBe("email");
     expect(emailInput.autocomplete).toBe("email");
 
-    const passwordInput = screen.getByLabelText("Password") as HTMLInputElement;
+    const passwordInput = screen.getByLabelText(
+      /^Password/,
+    ) as HTMLInputElement;
     expect(passwordInput).toBeDefined();
     expect(passwordInput.type).toBe("password");
     expect(passwordInput.id).toBe("password");
@@ -80,11 +83,11 @@ describe("SignInPage", () => {
   it("3. enforces required attribute on both email and password inputs", () => {
     render(<SignInPage />);
 
-    expect((screen.getByLabelText("Email") as HTMLInputElement).required).toBe(
+    expect((screen.getByLabelText(/^Email/) as HTMLInputElement).required).toBe(
       true,
     );
     expect(
-      (screen.getByLabelText("Password") as HTMLInputElement).required,
+      (screen.getByLabelText(/^Password/) as HTMLInputElement).required,
     ).toBe(true);
   });
 
@@ -98,10 +101,10 @@ describe("SignInPage", () => {
 
     render(<SignInPage />);
 
-    fireEvent.change(screen.getByLabelText("Email"), {
+    fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "   jane@example.com   " },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/), {
       target: { value: "   passwordWithSpaces!   " },
     });
 
@@ -127,10 +130,10 @@ describe("SignInPage", () => {
 
     render(<SignInPage />);
 
-    fireEvent.change(screen.getByLabelText("Email"), {
+    fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/), {
       target: { value: "Password123!" },
     });
 
@@ -154,10 +157,10 @@ describe("SignInPage", () => {
 
     render(<SignInPage />);
 
-    fireEvent.change(screen.getByLabelText("Email"), {
+    fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/), {
       target: { value: "WrongPassword" },
     });
 
@@ -180,10 +183,10 @@ describe("SignInPage", () => {
 
     render(<SignInPage />);
 
-    fireEvent.change(screen.getByLabelText("Email"), {
+    fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/), {
       target: { value: "Password123!" },
     });
 
@@ -213,26 +216,33 @@ describe("SignInPage", () => {
 
     render(<SignInPage />);
 
-    fireEvent.change(screen.getByLabelText("Email"), {
+    fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/), {
       target: { value: "Password123!" },
     });
 
-    const submitButton = screen.getByRole("button", { name: "Sign in" });
+    const submitButton = screen.getByRole("button", {
+      name: "Sign in",
+    }) as HTMLButtonElement;
     const form = submitButton.closest("form")!;
     fireEvent.click(submitButton);
 
     expect(screen.getByRole("status").textContent).toBe("Signing in...");
-    expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    expect((screen.getByLabelText("Email") as HTMLInputElement).disabled).toBe(
+    expect(submitButton.disabled).toBe(true);
+    expect((screen.getByLabelText(/^Email/) as HTMLInputElement).disabled).toBe(
       true,
     );
     expect(
-      (screen.getByLabelText("Password") as HTMLInputElement).disabled,
+      (screen.getByLabelText(/^Password/) as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Show password",
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
 
     // Trigger another submit event directly on the form while request is pending
@@ -259,10 +269,10 @@ describe("SignInPage", () => {
 
     render(<SignInPage />);
 
-    fireEvent.change(screen.getByLabelText("Email"), {
+    fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/), {
       target: { value: "WrongPass" },
     });
 
@@ -277,5 +287,81 @@ describe("SignInPage", () => {
     // Second attempt clears error immediately
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("10. validates empty email, malformed email, and whitespace-only password before submitting", () => {
+    render(<SignInPage />);
+
+    const emailInput = screen.getByLabelText(/^Email/) as HTMLInputElement;
+    const passwordInput = screen.getByLabelText(
+      /^Password/,
+    ) as HTMLInputElement;
+    const submitButton = screen.getByRole("button", { name: "Sign in" });
+
+    // Both empty / whitespace-only
+    fireEvent.change(emailInput, { target: { value: "   " } });
+    fireEvent.change(passwordInput, { target: { value: "   " } });
+    fireEvent.click(submitButton);
+
+    expect(signIn.email).not.toHaveBeenCalled();
+    expect(emailInput.getAttribute("aria-invalid")).toBe("true");
+    const emailErrorId = emailInput.getAttribute("aria-describedby")!;
+    expect(document.getElementById(emailErrorId)?.textContent).toBe(
+      "Email is required.",
+    );
+
+    expect(passwordInput.getAttribute("aria-invalid")).toBe("true");
+    const passwordErrorId = passwordInput.getAttribute("aria-describedby")!;
+    expect(document.getElementById(passwordErrorId)?.textContent).toBe(
+      "Password is required.",
+    );
+
+    // Malformed email + valid password
+    fireEvent.change(emailInput, { target: { value: "not-an-email" } });
+    fireEvent.change(passwordInput, { target: { value: "Secret123!" } });
+    fireEvent.click(submitButton);
+
+    expect(signIn.email).not.toHaveBeenCalled();
+    expect(document.getElementById(emailErrorId)?.textContent).toBe(
+      "Enter a valid email address.",
+    );
+    expect(passwordInput.getAttribute("aria-invalid")).toBeNull();
+
+    // Typing valid email clears field error
+    fireEvent.change(emailInput, { target: { value: "jane@example.com" } });
+    expect(emailInput.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("11. toggles password visibility accessibly without modifying password value or submitting", () => {
+    render(<SignInPage />);
+
+    const passwordInput = screen.getByLabelText(
+      /^Password/,
+    ) as HTMLInputElement;
+    fireEvent.change(passwordInput, { target: { value: "MySecret123!" } });
+
+    const showButton = screen.getByRole("button", { name: "Show password" });
+    expect(passwordInput.type).toBe("password");
+    expect(showButton.getAttribute("aria-pressed")).toBe("false");
+    expect(showButton.className).toContain("focus-visible:ring-2");
+    expect(showButton.className).toContain("focus-visible:ring-primary");
+    expect(showButton.className).toContain("hover:text-foreground");
+
+    fireEvent.click(showButton);
+
+    const hideButton = screen.getByRole("button", { name: "Hide password" });
+    expect(passwordInput.type).toBe("text");
+    expect(passwordInput.value).toBe("MySecret123!");
+    expect(hideButton.getAttribute("aria-pressed")).toBe("true");
+    expect(signIn.email).not.toHaveBeenCalled();
+
+    fireEvent.click(hideButton);
+    expect(passwordInput.type).toBe("password");
+    expect(
+      screen
+        .getByRole("button", { name: "Show password" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
   });
 });

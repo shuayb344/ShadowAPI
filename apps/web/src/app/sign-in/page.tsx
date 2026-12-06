@@ -1,15 +1,25 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { BrandMark } from "../../components/BrandMark";
+import { Button } from "../../components/ui/Button";
+import { Input } from "../../components/ui/Input";
 import { signIn } from "../../lib/auth-client";
+
+const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SignInPage() {
   const router = useRouter();
+  const passwordErrorId = useId();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,12 +30,31 @@ export default function SignInPage() {
       return;
     }
 
-    setLoading(true);
+    const trimmedEmail = email.trim();
+    let nextEmailError: string | null = null;
+    if (!trimmedEmail) {
+      nextEmailError = "Email is required.";
+    } else if (!BASIC_EMAIL_REGEX.test(trimmedEmail)) {
+      nextEmailError = "Enter a valid email address.";
+    }
+
+    const nextPasswordError = password.trim()
+      ? null
+      : "Password is required.";
+
+    setEmailError(nextEmailError);
+    setPasswordError(nextPasswordError);
     setError(null);
+
+    if (nextEmailError || nextPasswordError) {
+      return;
+    }
+
+    setLoading(true);
 
     try {
       const response = await signIn.email({
-        email: email.trim(),
+        email: trimmedEmail,
         password,
       });
 
@@ -46,87 +75,130 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md space-y-6 rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="space-y-2 text-center">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Sign in
-          </h1>
-          <p className="text-sm text-slate-600">
-            Enter your credentials to access your account
-          </p>
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8">
+      <div className="w-full max-w-md space-y-6 border border-border bg-surface p-8 clip-angular">
+        <div className="space-y-3 text-center">
+          <div className="flex justify-center">
+            <BrandMark />
+          </div>
+          <div className="space-y-1.5">
+            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
+              Authentication
+            </p>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
+              Sign in
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Enter your credentials to access your account
+            </p>
+          </div>
         </div>
 
         {error && (
           <div
             role="alert"
-            className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            className="border border-error/50 bg-error/10 px-4 py-3 text-sm text-error"
           >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1">
-            <label
-              htmlFor="email"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Email
-            </label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={loading}
-              placeholder="jane@example.com"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
-            />
-          </div>
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            label="Email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (emailError) {
+                setEmailError(null);
+              }
+            }}
+            disabled={loading}
+            error={emailError ?? undefined}
+            placeholder="jane@example.com"
+          />
 
-          <div className="space-y-1">
+          <div className="w-full space-y-1.5">
             <label
               htmlFor="password"
-              className="block text-sm font-medium text-slate-700"
+              className="block text-sm font-medium text-foreground"
             >
               Password
+              <span aria-hidden="true" className="ml-1 text-error">
+                *
+              </span>
             </label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={loading}
-              placeholder="••••••••"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60"
-            />
+
+            <div className="relative flex items-center">
+              <input
+                id="password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (passwordError) {
+                    setPasswordError(null);
+                  }
+                }}
+                disabled={loading}
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={passwordError ? passwordErrorId : undefined}
+                placeholder="••••••••"
+                className={`h-9 w-full border bg-surface px-3 pr-16 text-sm text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
+                  passwordError
+                    ? "border-error focus:border-error"
+                    : "border-border-strong focus:border-primary"
+                }`}
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={loading}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                className="absolute right-2 px-2 py-1 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+
+            {passwordError && (
+              <p
+                id={passwordErrorId}
+                role="alert"
+                className="text-xs text-error"
+              >
+                {passwordError}
+              </p>
+            )}
           </div>
 
-          <button
+          <Button
             type="submit"
-            disabled={loading}
-            className="flex w-full items-center justify-center rounded-md bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            variant="primary"
+            size="lg"
+            loading={loading}
+            loadingText="Signing in..."
+            className="w-full"
           >
-            {loading ? (
-              <span role="status">Signing in...</span>
-            ) : (
-              "Sign in"
-            )}
-          </button>
+            Sign in
+          </Button>
         </form>
 
-        <p className="text-center text-sm text-slate-600">
+        <p className="border-t border-border pt-4 text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
           <Link
             href="/sign-up"
-            className="font-medium text-slate-900 underline hover:text-slate-700"
+            className="font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
           >
             Sign up
           </Link>

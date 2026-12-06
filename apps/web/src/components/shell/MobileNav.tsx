@@ -7,8 +7,9 @@ import { usePathname } from "next/navigation";
 import type { Project } from "../../lib/api";
 import { Button } from "../ui/Button";
 import { useDialogController } from "../ui/useDialogController";
+import { BrandMark } from "../BrandMark";
 import { ProjectSwitcher } from "./ProjectSwitcher";
-import { BrandMark, isNavItemActive, NAV_ITEMS } from "./Sidebar";
+import { isNavItemActive, NAV_ITEMS } from "./Sidebar";
 
 export interface MobileNavProps {
   id: string;
