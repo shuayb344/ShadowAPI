@@ -17,6 +17,7 @@ vi.mock("../../../lib/api", async () => {
       scenarios: {
         ...actual.api.scenarios,
         list: vi.fn(),
+        update: vi.fn(),
       },
     },
   };
@@ -344,5 +345,64 @@ describe("RouteScenariosSection", () => {
     resolveList([DEFAULT_SCENARIO]);
     await Promise.resolve();
     await Promise.resolve();
+  });
+
+  it("edits only the default scenario via DefaultScenarioDrawer and updates the list from the server response", async () => {
+    const updatedDefault: Scenario = {
+      ...DEFAULT_SCENARIO,
+      statusCode: 202,
+      delayMs: 50,
+      failureType: null,
+      responseBody: '{"accepted":true}',
+    };
+
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([
+      DEFAULT_SCENARIO,
+      CONDITIONAL_SCENARIO,
+    ]);
+    vi.mocked(api.scenarios.update).mockResolvedValueOnce(updatedDefault);
+
+    const { rerender } = render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("success")).toBeDefined();
+    });
+
+    // Only 1 Edit button (on default scenario, not conditional)
+    const editButtons = screen.getAllByRole("button", { name: "Edit" });
+    expect(editButtons.length).toBe(1);
+
+    fireEvent.click(editButtons[0]);
+    expect(screen.getByRole("heading", { name: "Edit success" })).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText(/HTTP Status Code/i), {
+      target: { value: "202" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("HTTP 202")).toBeDefined();
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Open drawer again, then switch route -> drawer closes
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("heading", { name: "Edit success" })).toBeDefined();
+
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([ROUTE_TWO_SCENARIO]);
+    rerender(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_TWO}
+      />,
+    );
+    expect(screen.queryByRole("heading", { name: "Edit success" })).toBeNull();
   });
 });

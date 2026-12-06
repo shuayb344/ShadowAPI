@@ -19,6 +19,7 @@ import {
 } from "../../lib/api";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { DefaultScenarioDrawer } from "./DefaultScenarioDrawer";
 
 export const MAX_SCENARIOS_PER_ROUTE = 20;
 
@@ -104,6 +105,8 @@ export function RouteScenariosSection({
   const [scenariosState, setScenariosState] = useState<ScenarioListState>(
     INITIAL_SCENARIO_LIST_STATE,
   );
+  const [editingDefaultScenario, setEditingDefaultScenario] =
+    useState<Scenario | null>(null);
 
   const isMountedRef = useRef(true);
   const activeTargetRef = useRef<{
@@ -218,6 +221,7 @@ export function RouteScenariosSection({
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
     requestGenerationRef.current += 1;
+    setEditingDefaultScenario(null);
 
     if (!projectId || !endpointId || !routeId) {
       setScenariosState(INITIAL_SCENARIO_LIST_STATE);
@@ -245,6 +249,30 @@ export function RouteScenariosSection({
   const visibleScenarios = hasCurrentTargetState ? scenariosState.items : [];
   const visibleError = hasCurrentTargetState ? scenariosState.error : null;
   const showLoading = !hasCurrentTargetState || scenariosState.isLoading;
+
+  function handleScenarioUpdated(updated: Scenario) {
+    if (
+      !isMountedRef.current ||
+      activeTargetRef.current.projectId !== projectId ||
+      activeTargetRef.current.endpointId !== endpointId ||
+      activeTargetRef.current.routeId !== updated.routeId
+    ) {
+      return;
+    }
+
+    setScenariosState((prev) =>
+      prev.projectId === projectId &&
+      prev.endpointId === endpointId &&
+      prev.routeId === updated.routeId
+        ? {
+            ...prev,
+            items: prev.items.map((item) =>
+              item.id === updated.id ? updated : item,
+            ),
+          }
+        : prev,
+    );
+  }
 
   return (
     <section
@@ -341,6 +369,15 @@ export function RouteScenariosSection({
                   <Badge variant="outline">HTTP {scenario.statusCode}</Badge>
                   <span>Delay: {scenario.delayMs} ms</span>
                   <span>Failure: {formatFailureType(scenario.failureType)}</span>
+                  {scenario.isDefault && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setEditingDefaultScenario(scenario)}
+                    >
+                      Edit
+                    </Button>
+                  )}
                 </div>
               </div>
 
@@ -374,6 +411,20 @@ export function RouteScenariosSection({
           ))}
         </ul>
       )}
+
+      <DefaultScenarioDrawer
+        projectId={projectId}
+        endpointId={endpointId}
+        routeId={route.id}
+        scenario={editingDefaultScenario}
+        open={editingDefaultScenario !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setEditingDefaultScenario(null);
+          }
+        }}
+        onUpdated={handleScenarioUpdated}
+      />
     </section>
   );
 }
