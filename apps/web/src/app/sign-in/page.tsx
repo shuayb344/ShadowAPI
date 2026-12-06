@@ -1,19 +1,25 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { BrandMark } from "../../components/BrandMark";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
-import { signIn } from "../../lib/auth-client";
+import { signIn, useSession } from "../../lib/auth-client";
 
 const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SignInPage() {
   const router = useRouter();
   const passwordErrorId = useId();
+  const { data: session, isPending: isSessionPending } = useSession();
+
+  const isMountedRef = useRef(true);
+  const isSubmittingRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const hasRedirectedRef = useRef(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,10 +29,26 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      requestIdRef.current += 1;
+      isSubmittingRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isSessionPending && session?.user && !hasRedirectedRef.current) {
+      hasRedirectedRef.current = true;
+      router.replace("/dashboard");
+    }
+  }, [isSessionPending, session, router]);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (loading) {
+    if (isSubmittingRef.current || loading) {
       return;
     }
 
@@ -50,6 +72,8 @@ export default function SignInPage() {
       return;
     }
 
+    const requestId = ++requestIdRef.current;
+    isSubmittingRef.current = true;
     setLoading(true);
 
     try {
@@ -57,6 +81,10 @@ export default function SignInPage() {
         email: trimmedEmail,
         password,
       });
+
+      if (!isMountedRef.current || requestIdRef.current !== requestId) {
+        return;
+      }
 
       if (response.error) {
         setError(
@@ -68,10 +96,52 @@ export default function SignInPage() {
 
       router.push("/dashboard");
     } catch {
+      if (!isMountedRef.current || requestIdRef.current !== requestId) {
+        return;
+      }
       setError("Network error. Please check your connection and try again.");
     } finally {
-      setLoading(false);
+      isSubmittingRef.current = false;
+      if (isMountedRef.current && requestIdRef.current === requestId) {
+        setLoading(false);
+      }
     }
+  }
+
+  if (isSessionPending) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8">
+        <div className="w-full max-w-md border border-border bg-surface p-8 text-center clip-angular">
+          <div className="flex justify-center">
+            <BrandMark />
+          </div>
+          <p
+            role="status"
+            className="mt-4 text-sm font-medium text-muted-foreground"
+          >
+            Checking session...
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  if (session?.user) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8">
+        <div className="w-full max-w-md border border-border bg-surface p-8 text-center clip-angular">
+          <div className="flex justify-center">
+            <BrandMark />
+          </div>
+          <p
+            role="status"
+            className="mt-4 text-sm font-medium text-muted-foreground"
+          >
+            Redirecting to dashboard...
+          </p>
+        </div>
+      </main>
+    );
   }
 
   return (

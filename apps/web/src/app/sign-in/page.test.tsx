@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -10,7 +11,7 @@ import {
 } from "@testing-library/react";
 import { useRouter } from "next/navigation";
 
-import { signIn } from "../../lib/auth-client";
+import { signIn, useSession } from "../../lib/auth-client";
 import SignInPage from "./page";
 
 vi.mock("next/navigation", () => ({
@@ -21,10 +22,12 @@ vi.mock("../../lib/auth-client", () => ({
   signIn: {
     email: vi.fn(),
   },
+  useSession: vi.fn(),
 }));
 
 describe("SignInPage", () => {
   const pushMock = vi.fn();
+  const replaceMock = vi.fn();
 
   afterEach(() => {
     cleanup();
@@ -32,9 +35,16 @@ describe("SignInPage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useSession).mockReturnValue({
+      data: null,
+      isPending: false,
+      error: null,
+      isRefetching: false,
+      refetch: vi.fn(),
+    });
     vi.mocked(useRouter).mockReturnValue({
       push: pushMock,
-      replace: vi.fn(),
+      replace: replaceMock,
       back: vi.fn(),
       forward: vi.fn(),
       refresh: vi.fn(),
@@ -363,5 +373,179 @@ describe("SignInPage", () => {
         .getByRole("button", { name: "Show password" })
         .getAttribute("aria-pressed"),
     ).toBe("false");
+  });
+
+  it("12. waits while session is loading and redirects authenticated users once to /dashboard", async () => {
+    vi.mocked(useSession).mockReturnValue({
+      data: null,
+      isPending: true,
+      error: null,
+      isRefetching: false,
+      refetch: vi.fn(),
+    });
+
+    const { rerender } = render(<SignInPage />);
+
+    expect(screen.getByRole("status").textContent).toBe("Checking session...");
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+    expect(replaceMock).not.toHaveBeenCalled();
+
+    // Session resolves as authenticated -> redirects once via router.replace
+    const authenticatedSession = {
+      data: {
+        user: {
+          id: "user_1",
+          name: "Jane Doe",
+          email: "jane@example.com",
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        session: {
+          id: "sess_1",
+          userId: "user_1",
+          token: "tok_1",
+          expiresAt: new Date(Date.now() + 3600_000),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+      isPending: false,
+      error: null,
+      isRefetching: false,
+      refetch: vi.fn(),
+    };
+    vi.mocked(useSession).mockReturnValue(authenticatedSession);
+
+    rerender(<SignInPage />);
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "Redirecting to dashboard...",
+    );
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith("/dashboard");
+    });
+
+    // Re-rendering with an authenticated session does not trigger duplicate redirects
+    rerender(<SignInPage />);
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("13. enforces synchronous duplicate-submit lock in the same tick and releases after completion", async () => {
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+
+    vi.mocked(signIn.email)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }) as never,
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }) as never,
+      );
+
+    render(<SignInPage />);
+
+    fireEvent.change(screen.getByLabelText(/^Email/), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/), {
+      target: { value: "Password123!" },
+    });
+
+    const form = screen
+      .getByRole("button", { name: "Sign in" })
+      .closest("form")!;
+
+    // Two synchronous submits in the same tick must only invoke signIn.email once
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(signIn.email).toHaveBeenCalledTimes(1);
+
+    resolveFirst({
+      data: null,
+      error: { message: "Invalid credentials", status: 401 },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Invalid credentials",
+      );
+    });
+
+    // Lock released: subsequent submission is permitted
+    fireEvent.submit(form);
+    expect(signIn.email).toHaveBeenCalledTimes(2);
+
+    resolveSecond({ data: { user: { id: "user_1" } }, error: null });
+    await waitFor(() => {
+      expect(pushMock).toHaveBeenCalledWith("/dashboard");
+    });
+  });
+
+  it("14. ignores pending sign-in resolution and rejection after unmount and supports StrictMode", async () => {
+    let resolvePending!: (value: unknown) => void;
+    let rejectPending!: (err: Error) => void;
+
+    vi.mocked(signIn.email)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve;
+          }) as never,
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectPending = reject;
+          }) as never,
+      );
+
+    const firstRender = render(
+      <StrictMode>
+        <SignInPage />
+      </StrictMode>,
+    );
+
+    fireEvent.change(screen.getByLabelText(/^Email/), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/), {
+      target: { value: "Password123!" },
+    });
+
+    // Even under StrictMode double-mount, sign-in works and unmount suppresses late resolution
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(signIn.email).toHaveBeenCalledTimes(1);
+
+    firstRender.unmount();
+    resolvePending({ data: { user: { id: "user_1" } }, error: null });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(pushMock).not.toHaveBeenCalled();
+
+    // Unmount during pending rejection
+    const secondRender = render(<SignInPage />);
+    fireEvent.change(screen.getByLabelText(/^Email/), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/), {
+      target: { value: "Password123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(signIn.email).toHaveBeenCalledTimes(2);
+
+    secondRender.unmount();
+    rejectPending(new Error("Network error after unmount"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(pushMock).not.toHaveBeenCalled();
   });
 });
