@@ -196,4 +196,165 @@ describe("DeleteScenarioDialog", () => {
 
     unmount();
   });
+
+  it("disables deletion and blocks api.scenarios.delete when scenario isDefault is true", () => {
+    const defaultScenario: Scenario = {
+      ...CONDITIONAL_SCENARIO,
+      id: "sc-default",
+      name: "success",
+      isDefault: true,
+      priority: null,
+    };
+
+    render(
+      <DeleteScenarioDialog
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={defaultScenario}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(/default scenario cannot be deleted/i),
+    ).toBeDefined();
+
+    const deleteBtn = screen.getByRole("button", {
+      name: "Delete Scenario",
+    }) as HTMLButtonElement;
+    expect(deleteBtn.disabled).toBe(true);
+
+    fireEvent.click(deleteBtn);
+    expect(api.scenarios.delete).not.toHaveBeenCalled();
+  });
+
+  it("disables Cancel, blocks close/Escape, and prevents duplicate submits while deletion is pending", async () => {
+    let resolveDelete!: () => void;
+    const onOpenChange = vi.fn();
+    const onDeleted = vi.fn();
+
+    vi.mocked(api.scenarios.delete).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve;
+        }),
+    );
+
+    render(
+      <DeleteScenarioDialog
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={CONDITIONAL_SCENARIO}
+        open={true}
+        onOpenChange={onOpenChange}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    const deleteBtn = screen.getByRole("button", { name: "Delete Scenario" });
+    fireEvent.click(deleteBtn);
+    fireEvent.click(deleteBtn);
+
+    expect(api.scenarios.delete).toHaveBeenCalledTimes(1);
+
+    const cancelBtn = screen.getByRole("button", {
+      name: "Cancel",
+    }) as HTMLButtonElement;
+    expect(cancelBtn.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    resolveDelete();
+    await waitFor(() => {
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+    expect(onDeleted).toHaveBeenCalledWith(CONDITIONAL_SCENARIO.id);
+  });
+
+  it("suppresses stale success and error responses when projectId or endpointId switches during pending deletion", async () => {
+    let resolveProjectSwitch!: () => void;
+    let rejectEndpointSwitch!: (err: Error) => void;
+    const onOpenChange = vi.fn();
+    const onDeleted = vi.fn();
+
+    vi.mocked(api.scenarios.delete)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveProjectSwitch = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectEndpointSwitch = reject;
+          }),
+      );
+
+    const { rerender } = render(
+      <DeleteScenarioDialog
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={CONDITIONAL_SCENARIO}
+        open={true}
+        onOpenChange={onOpenChange}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    // Switch projectId while deletion is pending
+    fireEvent.click(screen.getByRole("button", { name: "Delete Scenario" }));
+    rerender(
+      <DeleteScenarioDialog
+        projectId="22222222-2222-4222-8222-222222222222"
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={CONDITIONAL_SCENARIO}
+        open={true}
+        onOpenChange={onOpenChange}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    resolveProjectSwitch();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(onDeleted).not.toHaveBeenCalled();
+
+    // Switch endpointId while deletion is pending -> stale error suppressed
+    fireEvent.click(screen.getByRole("button", { name: "Delete Scenario" }));
+    rerender(
+      <DeleteScenarioDialog
+        projectId="22222222-2222-4222-8222-222222222222"
+        endpointId="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        routeId={ROUTE_ID}
+        scenario={CONDITIONAL_SCENARIO}
+        open={true}
+        onOpenChange={onOpenChange}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    rejectEndpointSwitch(
+      new ApiError({
+        status: 500,
+        message: "Stale delete error",
+        isNetworkError: false,
+      }),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
 });

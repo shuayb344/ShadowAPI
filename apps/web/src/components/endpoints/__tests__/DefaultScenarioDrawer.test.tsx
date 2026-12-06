@@ -561,4 +561,258 @@ describe("DefaultScenarioDrawer", () => {
       '{"__proto__":"custom-value"}',
     );
   });
+
+  it("rejects non-null responseBody for 205 and 304 and accepts null-body configurations", async () => {
+    vi.mocked(api.scenarios.update).mockResolvedValue(DEFAULT_SCENARIO);
+
+    render(
+      <DefaultScenarioDrawer
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={DEFAULT_SCENARIO}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    const statusInput = screen.getByLabelText(/HTTP Status Code/i);
+    const noBodyCheckbox = screen.getByLabelText("No response body (null)");
+    const saveBtn = screen.getByRole("button", { name: "Save Changes" });
+
+    for (const code of ["205", "304"]) {
+      fireEvent.change(statusInput, { target: { value: code } });
+      fireEvent.click(saveBtn);
+      expect(screen.getByRole("alert").textContent).toContain(
+        `Status code ${code} cannot have a response body`,
+      );
+    }
+    expect(api.scenarios.update).not.toHaveBeenCalled();
+
+    // Checking noBody allows 204, 205, and 304
+    fireEvent.click(noBodyCheckbox);
+    for (const [idx, code] of [204, 205, 304].entries()) {
+      fireEvent.change(statusInput, { target: { value: String(code) } });
+      fireEvent.click(saveBtn);
+      await waitFor(() => {
+        expect(api.scenarios.update).toHaveBeenCalledTimes(idx + 1);
+      });
+      expect(vi.mocked(api.scenarios.update).mock.calls[idx][4]).toMatchObject({
+        statusCode: code,
+        responseBody: null,
+      });
+    }
+  });
+
+  it("validates status code and delay boundaries including fractional and negative values", async () => {
+    vi.mocked(api.scenarios.update).mockResolvedValue(DEFAULT_SCENARIO);
+
+    render(
+      <DefaultScenarioDrawer
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={DEFAULT_SCENARIO}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    const statusInput = screen.getByLabelText(/HTTP Status Code/i);
+    const delayInput = screen.getByLabelText(/Artificial Delay/i);
+    const saveBtn = screen.getByRole("button", { name: "Save Changes" });
+
+    // Fractional status rejected
+    fireEvent.change(statusInput, { target: { value: "200.5" } });
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole("alert").textContent).toContain("200 and 599");
+
+    // Negative and fractional delay rejected
+    fireEvent.change(statusInput, { target: { value: "200" } });
+    fireEvent.change(delayInput, { target: { value: "-1" } });
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole("alert").textContent).toContain("0 and 30000");
+
+    fireEvent.change(delayInput, { target: { value: "12.5" } });
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole("alert").textContent).toContain("0 and 30000");
+
+    expect(api.scenarios.update).not.toHaveBeenCalled();
+
+    // Valid boundaries: status 200 & delay 0, then status 599 & delay 30000
+    fireEvent.change(delayInput, { target: { value: "0" } });
+    fireEvent.click(saveBtn);
+    await waitFor(() => {
+      expect(api.scenarios.update).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(api.scenarios.update).mock.calls[0][4]).toMatchObject({
+      statusCode: 200,
+      delayMs: 0,
+    });
+
+    fireEvent.change(statusInput, { target: { value: "599" } });
+    fireEvent.change(delayInput, { target: { value: "30000" } });
+    fireEvent.click(saveBtn);
+    await waitFor(() => {
+      expect(api.scenarios.update).toHaveBeenCalledTimes(2);
+    });
+    expect(vi.mocked(api.scenarios.update).mock.calls[1][4]).toMatchObject({
+      statusCode: 599,
+      delayMs: 30000,
+    });
+  });
+
+  it("validates header name syntax, control characters, and byte-size limits", () => {
+    render(
+      <DefaultScenarioDrawer
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={{ ...DEFAULT_SCENARIO, responseHeaders: null }}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Header" }));
+    const nameInput = screen.getByLabelText("Header 1 Name");
+    const valueInput = screen.getByLabelText("Header 1 Value");
+    const saveBtn = screen.getByRole("button", { name: "Save Changes" });
+
+    // Invalid header-name syntax (space / colon)
+    fireEvent.change(nameInput, { target: { value: "Invalid Header" } });
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole("alert").textContent).toBe(
+      'Invalid HTTP header name: "Invalid Header"',
+    );
+
+    // Header name > 256 bytes
+    fireEvent.change(nameInput, { target: { value: "x".repeat(257) } });
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "exceeds maximum size of 256 bytes",
+    );
+
+    // Header value containing prohibited control character
+    fireEvent.change(nameInput, { target: { value: "X-Custom" } });
+    fireEvent.change(valueInput, { target: { value: "bad\x07value" } });
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole("alert").textContent).toBe(
+      'Invalid character in HTTP header "X-Custom" value',
+    );
+
+    // Header value > 8 KiB
+    fireEvent.change(valueInput, { target: { value: "v".repeat(8 * 1024 + 1) } });
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole("alert").textContent).toBe(
+      'HTTP header "X-Custom" value exceeds maximum size of 8 KiB',
+    );
+
+    // Aggregate headers > 256 KiB (33 headers * 8 KiB = 264 KiB)
+    const largeHeaders: Record<string, string> = {};
+    const eightKiBValue = "v".repeat(8 * 1024);
+    for (let i = 0; i < 33; i += 1) {
+      largeHeaders[`x-large-${i}`] = eightKiBValue;
+    }
+
+    cleanup();
+    render(
+      <DefaultScenarioDrawer
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={{ ...DEFAULT_SCENARIO, responseHeaders: largeHeaders }}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Aggregate response headers cannot exceed 256 KiB",
+    );
+    expect(api.scenarios.update).not.toHaveBeenCalled();
+  });
+
+  it("suppresses stale success and error responses when project or endpoint switches during pending update", async () => {
+    let resolveProjectSwitch!: (scenario: Scenario) => void;
+    let rejectEndpointSwitch!: (err: Error) => void;
+    const onOpenChange = vi.fn();
+    const onUpdated = vi.fn();
+
+    vi.mocked(api.scenarios.update)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveProjectSwitch = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectEndpointSwitch = reject;
+          }),
+      );
+
+    const { rerender } = render(
+      <DefaultScenarioDrawer
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={DEFAULT_SCENARIO}
+        open={true}
+        onOpenChange={onOpenChange}
+        onUpdated={onUpdated}
+      />,
+    );
+
+    // Switch project while pending -> stale resolution ignored
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    rerender(
+      <DefaultScenarioDrawer
+        projectId="22222222-2222-4222-8222-222222222222"
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={DEFAULT_SCENARIO}
+        open={true}
+        onOpenChange={onOpenChange}
+        onUpdated={onUpdated}
+      />,
+    );
+
+    resolveProjectSwitch({ ...DEFAULT_SCENARIO, statusCode: 202 });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(onUpdated).not.toHaveBeenCalled();
+
+    // Switch endpoint while pending -> stale error does not appear in new target's form
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    rerender(
+      <DefaultScenarioDrawer
+        projectId="22222222-2222-4222-8222-222222222222"
+        endpointId="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        routeId={ROUTE_ID}
+        scenario={DEFAULT_SCENARIO}
+        open={true}
+        onOpenChange={onOpenChange}
+        onUpdated={onUpdated}
+      />,
+    );
+
+    rejectEndpointSwitch(
+      new ApiError({
+        status: 500,
+        message: "Stale endpoint failure",
+        isNetworkError: false,
+      }),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(onUpdated).not.toHaveBeenCalled();
+  });
 });

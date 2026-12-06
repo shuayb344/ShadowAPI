@@ -722,4 +722,332 @@ describe("ConditionalScenarioDrawer", () => {
       /Configured delay, status code, response\s+headers, and response body are ignored/i,
     );
   });
+
+  it("accepts 1-char and 100-char scenario names and enforces condition property and priority rules", async () => {
+    vi.mocked(api.scenarios.create).mockResolvedValue(
+      EXISTING_CONDITIONAL_SCENARIO,
+    );
+
+    render(
+      <ConditionalScenarioDrawer
+        mode="create"
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        routeId={ROUTE_ONE_ID}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    const nameInput = screen.getByLabelText(/Scenario Name/i);
+    const priorityInput = screen.getByLabelText(/Priority \(1–1000\)/i);
+    const propertyInput = screen.getByLabelText(/Condition Property/i);
+    const submitBtn = screen.getByRole("button", { name: "Create Scenario" });
+
+    // Negative and non-numeric priority rejected
+    fireEvent.change(nameInput, { target: { value: "a" } });
+    fireEvent.change(propertyInput, { target: { value: "role" } });
+    fireEvent.change(priorityInput, { target: { value: "-5" } });
+    fireEvent.click(submitBtn);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Priority must be an integer between 1 and 1000",
+    );
+
+    fireEvent.change(priorityInput, { target: { value: "abc" } });
+    fireEvent.click(submitBtn);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Priority must be an integer between 1 and 1000",
+    );
+
+    // Empty and whitespace-only condition property rejected
+    fireEvent.change(priorityInput, { target: { value: "100" } });
+    fireEvent.change(propertyInput, { target: { value: "" } });
+    fireEvent.click(submitBtn);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Condition property is required",
+    );
+
+    fireEvent.change(propertyInput, { target: { value: "   " } });
+    fireEvent.click(submitBtn);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Condition property is required",
+    );
+
+    // 256-char condition property rejected
+    fireEvent.change(propertyInput, { target: { value: "p".repeat(256) } });
+    fireEvent.click(submitBtn);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Condition property must be 255 characters or fewer",
+    );
+    expect(api.scenarios.create).not.toHaveBeenCalled();
+
+    // 1-char name and 255-char condition property accepted
+    const prop255 = "p".repeat(255);
+    fireEvent.change(propertyInput, { target: { value: prop255 } });
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(api.scenarios.create).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(api.scenarios.create).mock.calls[0][3]).toMatchObject({
+      name: "a",
+      conditions: [{ property: prop255 }],
+    });
+
+    // 100-char name accepted
+    const name100 = "n".repeat(100);
+    fireEvent.change(nameInput, { target: { value: name100 } });
+    fireEvent.change(propertyInput, { target: { value: "role" } });
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(api.scenarios.create).toHaveBeenCalledTimes(2);
+    });
+    expect(vi.mocked(api.scenarios.create).mock.calls[1][3].name).toBe(name100);
+  });
+
+  it("validates body numeric condition edge cases and sends header equals/not_equals payloads", async () => {
+    vi.mocked(api.scenarios.create).mockResolvedValue(
+      EXISTING_CONDITIONAL_SCENARIO,
+    );
+
+    render(
+      <ConditionalScenarioDrawer
+        mode="create"
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        routeId={ROUTE_ONE_ID}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Scenario Name/i), {
+      target: { value: "Numeric & header test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Condition Property/i), {
+      target: { value: "amount" },
+    });
+    fireEvent.change(screen.getByLabelText("Condition Source"), {
+      target: { value: "body" },
+    });
+    fireEvent.change(screen.getByLabelText("Condition Value Type"), {
+      target: { value: "number" },
+    });
+
+    const valueInput = screen.getByLabelText("Condition Value");
+    const submitBtn = screen.getByRole("button", { name: "Create Scenario" });
+
+    // Reject NaN, Infinity, and non-numeric input
+    for (const invalid of ["NaN", "Infinity", "abc"]) {
+      fireEvent.change(valueInput, { target: { value: invalid } });
+      fireEvent.click(submitBtn);
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Condition value must be a valid finite number",
+      );
+    }
+    expect(api.scenarios.create).not.toHaveBeenCalled();
+
+    // Accept zero, negative, and decimal numbers
+    for (const [index, [raw, expected]] of [
+      ["0", 0],
+      ["-12", -12],
+      ["3.14", 3.14],
+    ].entries()) {
+      fireEvent.change(valueInput, { target: { value: raw } });
+      fireEvent.click(submitBtn);
+      await waitFor(() => {
+        expect(api.scenarios.create).toHaveBeenCalledTimes(index + 1);
+      });
+      expect(
+        vi.mocked(api.scenarios.create).mock.calls[index][3].conditions[0],
+      ).toEqual({
+        source: "body",
+        property: "amount",
+        operator: "equals",
+        value: expected,
+      });
+    }
+
+    // Header equals and not_equals with string values
+    fireEvent.change(screen.getByLabelText("Condition Source"), {
+      target: { value: "header" },
+    });
+    fireEvent.change(screen.getByLabelText(/Condition Property/i), {
+      target: { value: "x-env" },
+    });
+    fireEvent.change(screen.getByLabelText("Condition Operator"), {
+      target: { value: "equals" },
+    });
+    fireEvent.change(screen.getByLabelText("Condition Value"), {
+      target: { value: "staging" },
+    });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(api.scenarios.create).toHaveBeenCalledTimes(4);
+    });
+    expect(vi.mocked(api.scenarios.create).mock.calls[3][3].conditions[0]).toEqual({
+      source: "header",
+      property: "x-env",
+      operator: "equals",
+      value: "staging",
+    });
+
+    fireEvent.change(screen.getByLabelText("Condition Operator"), {
+      target: { value: "not_equals" },
+    });
+    fireEvent.change(screen.getByLabelText("Condition Value"), {
+      target: { value: "production" },
+    });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(api.scenarios.create).toHaveBeenCalledTimes(5);
+    });
+    expect(vi.mocked(api.scenarios.create).mock.calls[4][3].conditions[0]).toEqual({
+      source: "header",
+      property: "x-env",
+      operator: "not_equals",
+      value: "production",
+    });
+  });
+
+  it("rejects non-null responseBody for 204, 205, and 304 and accepts valid configurations", async () => {
+    vi.mocked(api.scenarios.create).mockResolvedValue(
+      EXISTING_CONDITIONAL_SCENARIO,
+    );
+
+    render(
+      <ConditionalScenarioDrawer
+        mode="create"
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        routeId={ROUTE_ONE_ID}
+        open={true}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Scenario Name/i), {
+      target: { value: "Status check" },
+    });
+    fireEvent.change(screen.getByLabelText(/Condition Property/i), {
+      target: { value: "role" },
+    });
+
+    const noBodyCheckbox = screen.getByLabelText("No response body (null)");
+    const statusInput = screen.getByLabelText(/HTTP Status Code/i);
+    const submitBtn = screen.getByRole("button", { name: "Create Scenario" });
+
+    // Uncheck noBody so responseBody is non-null ("")
+    fireEvent.click(noBodyCheckbox);
+
+    for (const code of ["204", "205", "304"]) {
+      fireEvent.change(statusInput, { target: { value: code } });
+      fireEvent.click(submitBtn);
+      expect(screen.getByRole("alert").textContent).toContain(
+        `Status code ${code} cannot have a response body`,
+      );
+    }
+    expect(api.scenarios.create).not.toHaveBeenCalled();
+
+    // Checking noBody allows 204
+    fireEvent.change(statusInput, { target: { value: "204" } });
+    fireEvent.click(noBodyCheckbox);
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(api.scenarios.create).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(api.scenarios.create).mock.calls[0][3]).toMatchObject({
+      statusCode: 204,
+      responseBody: null,
+    });
+  });
+
+  it("handles HTTP 409 duplicate scenario name with retry and blocks Cancel/close while pending", async () => {
+    let rejectConflict!: (err: Error) => void;
+    let resolveRetry!: (scenario: Scenario) => void;
+    const onOpenChange = vi.fn();
+    const onCreated = vi.fn();
+
+    vi.mocked(api.scenarios.create)
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectConflict = reject;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetry = resolve;
+          }),
+      );
+
+    render(
+      <ConditionalScenarioDrawer
+        mode="create"
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        routeId={ROUTE_ONE_ID}
+        open={true}
+        onOpenChange={onOpenChange}
+        onCreated={onCreated}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Scenario Name/i), {
+      target: { value: "duplicate-name" },
+    });
+    fireEvent.change(screen.getByLabelText(/Condition Property/i), {
+      target: { value: "role" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
+
+    // Cancel disabled and Close button hidden while submitting
+    const cancelBtn = screen.getByRole("button", {
+      name: "Cancel",
+    }) as HTMLButtonElement;
+    expect(cancelBtn.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    rejectConflict(
+      new ApiError({
+        status: 409,
+        message: "A scenario with this name already exists on this route",
+        isNetworkError: false,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "A scenario with this name already exists on this route",
+      );
+    });
+
+    // Entered values remain intact and drawer stays open
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(
+      (screen.getByLabelText(/Scenario Name/i) as HTMLInputElement).value,
+    ).toBe("duplicate-name");
+    expect(
+      (screen.getByLabelText(/Condition Property/i) as HTMLInputElement).value,
+    ).toBe("role");
+
+    // Rename and retry succeeds
+    fireEvent.change(screen.getByLabelText(/Scenario Name/i), {
+      target: { value: "unique-name" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
+    expect(api.scenarios.create).toHaveBeenCalledTimes(2);
+
+    resolveRetry({ ...EXISTING_CONDITIONAL_SCENARIO, name: "unique-name" });
+    await waitFor(() => {
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
 });

@@ -530,4 +530,290 @@ describe("RouteScenariosSection", () => {
     expect(screen.getByText("1 / 20")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
+
+  it("disables Add Scenario at the 20-scenario limit and prevents opening create drawer", async () => {
+    const twentyScenarios: Scenario[] = [
+      DEFAULT_SCENARIO,
+      ...Array.from({ length: 19 }, (_, idx) => ({
+        ...CONDITIONAL_SCENARIO,
+        id: `sc-cond-${idx + 1}`,
+        name: `cond-${idx + 1}`,
+        priority: 900 - idx,
+      })),
+    ];
+
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce(twentyScenarios);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("20 / 20")).toBeDefined();
+    });
+
+    const addBtn = screen.getByRole("button", {
+      name: "Add Scenario",
+    }) as HTMLButtonElement;
+    expect(addBtn.disabled).toBe(true);
+
+    fireEvent.click(addBtn);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.scenarios.create).not.toHaveBeenCalled();
+  });
+
+  it("disables Add Scenario during loading and error states, and re-enables after retry", async () => {
+    let rejectLoad!: (err: Error) => void;
+    vi.mocked(api.scenarios.list)
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectLoad = reject;
+          }),
+      )
+      .mockResolvedValueOnce([DEFAULT_SCENARIO]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    const addBtnDuringLoad = screen.getByRole("button", {
+      name: "Add Scenario",
+    }) as HTMLButtonElement;
+    expect(addBtnDuringLoad.disabled).toBe(true);
+
+    rejectLoad(
+      new ApiError({
+        status: 500,
+        message: "Load failed",
+        isNetworkError: false,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe("Load failed");
+    });
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Add Scenario",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(screen.getByText("success")).toBeDefined();
+    });
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Add Scenario",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+
+  it("keeps scenario visible and count unchanged on failed deletion, then removes on retry", async () => {
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([
+      DEFAULT_SCENARIO,
+      CONDITIONAL_SCENARIO,
+    ]);
+    vi.mocked(api.scenarios.delete)
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 500,
+          message: "Cannot delete right now",
+          isNetworkError: false,
+        }),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("rate-limited")).toBeDefined();
+    });
+    expect(screen.getByText("2 / 20")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const deleteDialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(deleteDialog).getByRole("button", { name: "Delete Scenario" }),
+    );
+
+    await waitFor(() => {
+      expect(within(deleteDialog).getByRole("alert").textContent).toBe(
+        "Cannot delete right now",
+      );
+    });
+    // Visible in both the scenario list and the still-open delete dialog
+    expect(screen.getAllByText("rate-limited").length).toBe(2);
+    expect(screen.getByText("2 / 20")).toBeDefined();
+
+    // Retry succeeds
+    fireEvent.click(
+      within(deleteDialog).getByRole("button", { name: "Delete Scenario" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("rate-limited")).toBeNull();
+    });
+    expect(screen.getByText("1 / 20")).toBeDefined();
+    expect(api.scenarios.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces error and recovers via Retry when post-mutation scenario reload fails", async () => {
+    const createdScenario: Scenario = {
+      ...CONDITIONAL_SCENARIO,
+      id: "sc-cond-new",
+      name: "post-reload-check",
+      priority: 700,
+    };
+
+    vi.mocked(api.scenarios.list)
+      .mockResolvedValueOnce([DEFAULT_SCENARIO])
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 503,
+          message: "Reload temporarily unavailable",
+          isNetworkError: false,
+        }),
+      )
+      .mockResolvedValueOnce([DEFAULT_SCENARIO, createdScenario]);
+    vi.mocked(api.scenarios.create).mockResolvedValueOnce(createdScenario);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("success")).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
+    const createDrawer = screen.getByRole("dialog");
+    fireEvent.change(within(createDrawer).getByLabelText(/Scenario Name/i), {
+      target: { value: "post-reload-check" },
+    });
+    fireEvent.change(
+      within(createDrawer).getByLabelText(/Condition Property/i),
+      {
+        target: { value: "role" },
+      },
+    );
+    fireEvent.click(
+      within(createDrawer).getByRole("button", { name: "Create Scenario" }),
+    );
+
+    // Create succeeded (drawer closed), but reload failed
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Reload temporarily unavailable",
+      );
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.scenarios.create).toHaveBeenCalledTimes(1);
+
+    // Retry reloads without re-creating
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(screen.getByText("post-reload-check")).toBeDefined();
+    });
+    expect(screen.getByText("2 / 20")).toBeDefined();
+    expect(api.scenarios.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes create, edit, and delete child dialogs when route, endpoint, or project changes", async () => {
+    vi.mocked(api.scenarios.list).mockResolvedValue([
+      DEFAULT_SCENARIO,
+      CONDITIONAL_SCENARIO,
+    ]);
+
+    const { rerender } = render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("rate-limited")).toBeDefined();
+    });
+
+    // 1. Open Create drawer, then switch routeId -> drawer closes
+    fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
+    expect(
+      screen.getByRole("heading", { name: "Create Conditional Scenario" }),
+    ).toBeDefined();
+    rerender(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_TWO}
+      />,
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Create Conditional Scenario" }),
+    ).toBeNull();
+
+    await waitFor(() => {
+      expect(screen.getByText("rate-limited")).toBeDefined();
+    });
+
+    // 2. Open Edit conditional drawer, then switch endpointId -> drawer closes
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]);
+    expect(
+      screen.getByRole("heading", { name: "Edit Conditional Scenario" }),
+    ).toBeDefined();
+    rerender(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_TWO_ID}
+        route={ROUTE_TWO}
+      />,
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Edit Conditional Scenario" }),
+    ).toBeNull();
+
+    await waitFor(() => {
+      expect(screen.getByText("rate-limited")).toBeDefined();
+    });
+
+    // 3. Open Delete dialog, then switch projectId -> dialog closes
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(
+      screen.getByRole("heading", { name: "Delete Conditional Scenario?" }),
+    ).toBeDefined();
+    rerender(
+      <RouteScenariosSection
+        projectId={PROJECT_TWO_ID}
+        endpointId={ENDPOINT_TWO_ID}
+        route={ROUTE_TWO}
+      />,
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Delete Conditional Scenario?" }),
+    ).toBeNull();
+  });
 });
