@@ -5,11 +5,18 @@ import { createDatabaseConnection } from "./db/client.js";
 import { getDatabaseUrl } from "./db/config.js";
 import { createRetentionScheduler } from "./history/history.retention.js";
 import { createPendingHistoryTracker } from "./history/history.tracker.js";
-import { getPort } from "./server-config.js";
+import {
+  getMockRateLimitConfig,
+  getPort,
+  getTrustProxyHops,
+  resolveTrustProxySetting,
+} from "./server-config.js";
 import { createShutdownHandler } from "./shutdown.js";
 
-// Validate PORT first so an invalid port fails before creating any pool.
+// Validate startup configuration first so invalid env vars fail before creating any pool.
 const port = getPort();
+const trustProxyHops = getTrustProxyHops();
+const mockRateLimitConfig = getMockRateLimitConfig();
 
 // Auth configuration is validated first so a missing or malformed secret or
 // base URL throws before creating the database pool.
@@ -24,7 +31,13 @@ const historyTracker = createPendingHistoryTracker();
 let app: ReturnType<typeof createApp>;
 try {
   const auth = createAuth(database.db, authConfig);
-  app = createApp({ auth, db: database.db, historyTracker });
+  app = createApp({
+    auth,
+    db: database.db,
+    historyTracker,
+    trustProxy: resolveTrustProxySetting(trustProxyHops),
+    mockRateLimit: mockRateLimitConfig,
+  });
 } catch (error) {
   console.error(
     "Failed to initialize application dependencies:",

@@ -12,8 +12,14 @@ import type { PendingHistoryTracker } from "./history/history.tracker.js";
 import { createMockRouter } from "./mock/mock.router.js";
 import type { MockDispatchHandler } from "./mock/mock.types.js";
 import { createProjectsRouter } from "./projects/projects.router.js";
+import { createMockRateLimiter } from "./rate-limit/rate-limit.middleware.js";
+import type { RateLimitOptions } from "./rate-limit/rate-limit.types.js";
 import { createRoutesRouter } from "./routes/routes.router.js";
 import { createScenariosRouter } from "./scenarios/scenarios.router.js";
+import {
+  resolveTrustProxySetting,
+  type TrustProxySetting,
+} from "./server-config.js";
 
 export interface AppOptions {
   auth: Auth;
@@ -21,6 +27,13 @@ export interface AppOptions {
   generateEndpointPublicId?: () => string;
   mockDispatchHandler?: MockDispatchHandler;
   historyTracker?: PendingHistoryTracker;
+  /**
+   * Express `trust proxy` configuration (`false` or validated hop count `0..10`).
+   * Defaults to `false` so spoofed forwarding headers are ignored by default.
+   */
+  trustProxy?: TrustProxySetting;
+  /** Optional configuration overrides for the public `/mock` rate limiter. */
+  mockRateLimit?: RateLimitOptions;
 }
 
 /**
@@ -34,39 +47,41 @@ export interface AppOptions {
 export function createApp(options: AppOptions): Express {
   const app = express();
 
-  // Better Auth handler must be mounted before any body-parsing middleware
+  // 1. Trusted proxy setting (defaults to false; validated numeric hops convert cleanly)
+  const trustProxySetting =
+    options.trustProxy === undefined || options.trustProxy === false
+      ? false
+      : resolveTrustProxySetting(options.trustProxy);
+  app.set("trust proxy", trustProxySetting);
+
+  // 2. Better Auth handler must be mounted before any body-parsing middleware
   // so the raw request stream is not consumed beforehand.
   app.all("/api/auth/*splat", toNodeHandler(options.auth));
 
+  // 3. Health check probe (always exempt from /mock rate limiting)
   app.get("/health", (_req, res) => {
     res.status(200).json({ status: "ok", service: "shadowapi-api" });
   });
 
+  // 4. Management routes
   // Scenario endpoints support up to 1 MiB decoded UTF-8 response bodies.
   // In the worst case where a 1 MiB response body consists of escaped control
   // characters (e.g. \u0001 requiring 6 ASCII bytes per character in JSON), the
   // raw JSON string requires ~6.0 MiB, plus scenario metadata, headers, and conditions.
   // Configured with an 8 MiB limit to accommodate this bound with headroom, mounted
-  // ahead of the general 1 MiB parser so unrelated management endpoints remain restricted to 1 MiB.
+  // ahead of the general 1 MiB `/api` parser so unrelated management endpoints remain restricted to 1 MiB.
   if (options.db) {
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios",
       express.json({ limit: "8mb" }),
       createScenariosRouter({ db: options.db, auth: options.auth }),
     );
-    app.use(
-      "/mock",
-      express.json({ limit: "1mb", strict: false }),
-      createMockRouter({
-        db: options.db,
-        dispatchHandler: options.mockDispatchHandler,
-        historyTracker: options.historyTracker,
-      }),
-    );
   }
 
-  // Default body parsing for general JSON management APIs (1 MiB limit)
-  app.use(express.json({ limit: "1mb" }));
+  // Scoped JSON body parsing for remaining /api management routes (1 MiB limit),
+  // keeping /mock independent so `/mock` can apply rate limiting before parsing
+  // and preserve `strict: false` for JSON primitives.
+  app.use("/api", express.json({ limit: "1mb" }));
 
   if (options.db) {
     app.use(
@@ -110,6 +125,21 @@ export function createApp(options: AppOptions): Express {
       message: "Route not found",
     });
   });
+
+  // 5–7. Public mock serving: /mock rate limiter -> /mock JSON parser -> mock router
+  if (options.db) {
+    const mockRateLimiter = createMockRateLimiter(options.mockRateLimit);
+    app.use(
+      "/mock",
+      mockRateLimiter,
+      express.json({ limit: "1mb", strict: false }),
+      createMockRouter({
+        db: options.db,
+        dispatchHandler: options.mockDispatchHandler,
+        historyTracker: options.historyTracker,
+      }),
+    );
+  }
 
   // Safe error handler: catch malformed JSON and prevent leaking internal stack traces
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

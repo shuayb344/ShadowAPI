@@ -70,12 +70,19 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
     });
 
     // 1. App with real default scenario response dispatcher (Task 2 default behavior)
-    defaultApp = createApp({ auth, db: connection.db });
+    // Rate limiting is explicitly disabled on shared bulk functional fixtures so 160+
+    // loopback tests do not couple to burst thresholds; Suite 15 tests rate limiting directly.
+    defaultApp = createApp({
+      auth,
+      db: connection.db,
+      mockRateLimit: { enabled: false },
+    });
 
     // 2. App with spy dispatch handler for inspecting internal resolution context
     spyApp = createApp({
       auth,
       db: connection.db,
+      mockRateLimit: { enabled: false },
       mockDispatchHandler: (req, res) => {
         lastCapturedRequest = req;
         return defaultMockDispatchHandler(req, res);
@@ -5179,6 +5186,199 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       expect(drainSettled).toBe(true);
       expect(tracker.pendingCount()).toBe(0);
       expect(logError).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("15. Mock Rate Limiting & Trusted Proxy Integration (Task 1A)", () => {
+    it("does not consume monthly project quota or create request history records for rejected 429 requests", async () => {
+      const [project] = await connection.db
+        .insert(projects)
+        .values({
+          ownerId: testUserId,
+          name: "Rate Limit Quota Isolation Project",
+        })
+        .returning();
+
+      const publicId = `ep_rl_quota_${crypto.randomBytes(8).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: project.id,
+          name: "Rate Limit Quota Endpoint",
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/items",
+        scenario: {
+          statusCode: 200,
+          responseBody: '{"ok":true}',
+        },
+      });
+
+      const tracker = createPendingHistoryTracker({ logError: vi.fn() });
+      const rateLimitedApp = createApp({
+        auth,
+        db: connection.db,
+        historyTracker: tracker,
+        mockRateLimit: {
+          windowMs: 60_000,
+          maxRequests: 2,
+          now: () => 1_000_000,
+        },
+      });
+
+      const r1 = await request(rateLimitedApp).get(`/mock/${publicId}/items`);
+      expect(r1.status).toBe(200);
+      expect(r1.headers["ratelimit-remaining"]).toBe("1");
+
+      const r2 = await request(rateLimitedApp).get(`/mock/${publicId}/items`);
+      expect(r2.status).toBe(200);
+      expect(r2.headers["ratelimit-remaining"]).toBe("0");
+
+      // 3rd GET and 4th HEAD request must be rate-limited before quota & history
+      const r3 = await request(rateLimitedApp).get(`/mock/${publicId}/items`);
+      expect(r3.status).toBe(429);
+      expect(r3.body).toEqual({
+        error: "Too Many Requests",
+        message: "Too many mock requests, please try again later",
+      });
+      expect(r3.headers["retry-after"]).toBe("60");
+
+      const r4 = await request(rateLimitedApp).head(`/mock/${publicId}/items`);
+      expect(r4.status).toBe(429);
+      expect(r4.text).toBeUndefined();
+      expect(r4.body).toEqual({});
+      expect(r4.headers["retry-after"]).toBe("60");
+
+      // Drain all tracked async history writes deterministically
+      await tracker.drain();
+
+      const { periodStart } = calculateMonthlyQuotaPeriod(new Date());
+      const [usage] = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(
+          and(
+            eq(usageRecords.projectId, project.id),
+            eq(usageRecords.periodStart, periodStart),
+          ),
+        );
+      expect(usage).toBeDefined();
+      expect(usage.requestCount).toBe(2);
+
+      const historyRows = await connection.db
+        .select()
+        .from(requestHistory)
+        .where(eq(requestHistory.endpointId, endpoint.id));
+      expect(historyRows).toHaveLength(2);
+    });
+
+    it("counts OPTIONS requests toward the rate limit while preserving CORS preflight and actual CORS behavior below the limit", async () => {
+      const [project] = await connection.db
+        .insert(projects)
+        .values({
+          ownerId: testUserId,
+          name: "Rate Limit CORS Project",
+        })
+        .returning();
+
+      const publicId = `ep_rl_cors_${crypto.randomBytes(8).toString("base64url")}`;
+      const [endpoint] = await connection.db
+        .insert(endpoints)
+        .values({
+          projectId: project.id,
+          name: "Rate Limit CORS Endpoint",
+          publicId,
+          isEnabled: true,
+        })
+        .returning();
+
+      await connection.db.insert(endpointCors).values({
+        endpointId: endpoint.id,
+        origin: "https://app.example.com",
+        allowCredentials: false,
+      });
+
+      await insertRoute({
+        endpointId: endpoint.id,
+        method: "GET",
+        path: "/data",
+        scenario: {
+          statusCode: 200,
+          responseBody: '{"cors":true}',
+        },
+      });
+
+      const tracker = createPendingHistoryTracker({ logError: vi.fn() });
+      const rateLimitedApp = createApp({
+        auth,
+        db: connection.db,
+        historyTracker: tracker,
+        mockRateLimit: {
+          windowMs: 60_000,
+          maxRequests: 2,
+          now: () => 2_000_000,
+        },
+      });
+
+      // 1st request: CORS preflight OPTIONS -> succeeds (204) with full CORS + RateLimit headers
+      const preflightRes = await request(rateLimitedApp)
+        .options(`/mock/${publicId}/data`)
+        .set("Origin", "https://app.example.com")
+        .set("Access-Control-Request-Method", "GET");
+      expect(preflightRes.status).toBe(204);
+      expect(preflightRes.headers["access-control-allow-origin"]).toBe(
+        "https://app.example.com",
+      );
+      expect(preflightRes.headers["ratelimit-limit"]).toBe("2");
+      expect(preflightRes.headers["ratelimit-remaining"]).toBe("1");
+
+      // 2nd request: actual GET with Origin -> succeeds (200) with CORS + RateLimit-Remaining: 0
+      const getRes = await request(rateLimitedApp)
+        .get(`/mock/${publicId}/data`)
+        .set("Origin", "https://app.example.com");
+      expect(getRes.status).toBe(200);
+      expect(getRes.headers["access-control-allow-origin"]).toBe(
+        "https://app.example.com",
+      );
+      expect(getRes.headers["ratelimit-remaining"]).toBe("0");
+
+      // 3rd request: subsequent OPTIONS preflight is blocked with 429 (counted toward limit)
+      const blockedPreflight = await request(rateLimitedApp)
+        .options(`/mock/${publicId}/data`)
+        .set("Origin", "https://app.example.com")
+        .set("Access-Control-Request-Method", "GET");
+      expect(blockedPreflight.status).toBe(429);
+      expect(blockedPreflight.headers["retry-after"]).toBe("60");
+      // Runs before endpoint/CORS DB lookup, so endpoint-specific CORS headers are intentionally absent on 429
+      expect(blockedPreflight.headers["access-control-allow-origin"]).toBeUndefined();
+
+      // Drain tracked async history writes deterministically
+      await tracker.drain();
+
+      const { periodStart } = calculateMonthlyQuotaPeriod(new Date());
+      const [usage] = await connection.db
+        .select()
+        .from(usageRecords)
+        .where(
+          and(
+            eq(usageRecords.projectId, project.id),
+            eq(usageRecords.periodStart, periodStart),
+          ),
+        );
+      expect(usage).toBeDefined();
+      expect(usage.requestCount).toBe(1);
+
+      const historyRows = await connection.db
+        .select()
+        .from(requestHistory)
+        .where(eq(requestHistory.endpointId, endpoint.id));
+      expect(historyRows).toHaveLength(1);
     });
   });
 });
