@@ -11,7 +11,9 @@ import {
   type SetStateAction,
 } from "react";
 
+import { DashboardEndpointsPanel } from "../../../components/dashboard/DashboardEndpointsPanel";
 import { DashboardOverviewStats } from "../../../components/dashboard/DashboardOverviewStats";
+import { RecentProjectsPanel } from "../../../components/dashboard/RecentProjectsPanel";
 import { CreateEndpointDialog } from "../../../components/endpoints/CreateEndpointDialog";
 import { EmptyProjectsState } from "../../../components/projects/EmptyProjectsState";
 import { useProjectDialogs } from "../../../components/shell/AppShell";
@@ -136,6 +138,7 @@ export default function DashboardPage() {
     projects,
     activeProject,
     activeProjectId,
+    setActiveProjectId,
     isLoading: isProjectsLoading,
     error: projectsError,
     refreshProjects,
@@ -314,21 +317,46 @@ export default function DashboardPage() {
       ) : projects.length === 0 ? (
         <EmptyProjectsState onCreateProject={openCreateProject} />
       ) : (
-        <DashboardOverviewStats
-          projectName={activeProject?.name ?? null}
-          projectCount={projects.length}
-          usage={visibleUsage}
-          usageLoading={showUsageLoading}
-          usageError={visibleUsageError}
-          onRetryUsage={handleRetryUsage}
-          endpoints={visibleEndpoints}
-          endpointsLoading={showEndpointsLoading}
-          endpointsError={visibleEndpointsError}
-          onRetryEndpoints={handleRetryEndpoints}
-          onCreateProject={openCreateProject}
-          onCreateEndpoint={() => setCreateEndpointOpen(true)}
-          canCreateEndpoint={Boolean(activeProjectId)}
-        />
+        <>
+          <DashboardOverviewStats
+            projectName={activeProject?.name ?? null}
+            projectCount={projects.length}
+            usage={visibleUsage}
+            usageLoading={showUsageLoading}
+            usageError={visibleUsageError}
+            onRetryUsage={handleRetryUsage}
+            endpoints={visibleEndpoints}
+            endpointsLoading={showEndpointsLoading}
+            endpointsError={visibleEndpointsError}
+            onRetryEndpoints={handleRetryEndpoints}
+            onCreateProject={openCreateProject}
+            onCreateEndpoint={() => setCreateEndpointOpen(true)}
+            canCreateEndpoint={Boolean(activeProjectId)}
+          />
+
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+            <RecentProjectsPanel
+              projects={projects}
+              activeProjectId={activeProjectId}
+              activeEndpointCount={
+                !showEndpointsLoading && !visibleEndpointsError
+                  ? visibleEndpoints.length
+                  : null
+              }
+              onSelectProject={setActiveProjectId}
+            />
+
+            <DashboardEndpointsPanel
+              projectId={activeProjectId}
+              projectName={activeProject?.name ?? null}
+              endpoints={visibleEndpoints}
+              isLoading={showEndpointsLoading}
+              error={visibleEndpointsError}
+              onRetry={handleRetryEndpoints}
+              onCreateEndpoint={() => setCreateEndpointOpen(true)}
+            />
+          </div>
+        </>
       )}
 
       <CreateEndpointDialog

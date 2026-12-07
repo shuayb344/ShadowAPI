@@ -40,6 +40,11 @@ vi.mock("../../../lib/api", async () => {
         create: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
+        usage: vi.fn(),
+      },
+      endpoints: {
+        ...actual.api.endpoints,
+        list: vi.fn(),
       },
     },
   };
@@ -74,6 +79,16 @@ describe("Shell project management integration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    vi.mocked(api.projects.usage).mockResolvedValue({
+      projectId: PROJECT_A.id,
+      periodStart: "2026-12-01T00:00:00.000Z",
+      periodEnd: "2027-01-01T00:00:00.000Z",
+      requestCount: 0,
+      quotaLimit: 10000,
+      remainingRequests: 10000,
+      percentUsed: 0,
+    });
+    vi.mocked(api.endpoints.list).mockResolvedValue([]);
     vi.mocked(useRouter).mockReturnValue({
       push: vi.fn(),
       replace: vi.fn(),
@@ -386,6 +401,16 @@ describe("Shell project management integration", () => {
 
     vi.mocked(api.projects.list).mockResolvedValueOnce([]);
     vi.mocked(api.projects.create).mockResolvedValueOnce(createdProject);
+    vi.mocked(api.projects.usage).mockResolvedValueOnce({
+      projectId: createdProject.id,
+      periodStart: "2026-12-01T00:00:00.000Z",
+      periodEnd: "2027-01-01T00:00:00.000Z",
+      requestCount: 0,
+      quotaLimit: 10000,
+      remainingRequests: 10000,
+      percentUsed: 0,
+    });
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([]);
 
     render(
       <AppShell>
@@ -424,7 +449,31 @@ describe("Shell project management integration", () => {
     expect(
       screen.queryByRole("heading", { name: "Create your first project" }),
     ).toBeNull();
-    expect(within(main).getByText("First Workspace")).toBeDefined();
+    expect(
+      within(
+        within(main).getByRole("region", { name: "Overview Statistics" }),
+      ).getByText("First Workspace"),
+    ).toBeDefined();
+    expect(
+      within(
+        within(main).getByRole("region", { name: "Recent Projects" }),
+      ).getByText("First Workspace"),
+    ).toBeDefined();
+    await waitFor(() => {
+      expect(
+        within(
+          within(main).getByRole("region", { name: "Endpoints" }),
+        ).getByRole("heading", { name: "No endpoints yet" }),
+      ).toBeDefined();
+    });
     expect(within(screen.getByRole("banner")).getByText("First Workspace")).toBeDefined();
+    expect(api.projects.usage).toHaveBeenCalledWith(
+      createdProject.id,
+      expect.any(Object),
+    );
+    expect(api.endpoints.list).toHaveBeenCalledWith(
+      createdProject.id,
+      expect.any(Object),
+    );
   });
 });

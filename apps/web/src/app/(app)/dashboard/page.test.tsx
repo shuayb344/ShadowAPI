@@ -7,9 +7,15 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 import { useProjectDialogs } from "../../../components/shell/AppShell";
+import {
+  formatUpdatedDateUtc,
+  RecentProjectsPanel,
+  selectRecentProjects,
+} from "../../../components/dashboard/RecentProjectsPanel";
 import { useProjectContext } from "../../../components/shell/ProjectProvider";
 import {
   api,
@@ -205,8 +211,13 @@ describe("DashboardPage", () => {
     expect(
       screen.getByRole("heading", { name: "Overview Statistics" }),
     ).toBeDefined();
-    expect(screen.getByText("Payments Sandbox")).toBeDefined();
-    const projectsCard = screen.getByRole("article", { name: "Projects" });
+    const overviewSection = screen.getByRole("region", {
+      name: "Overview Statistics",
+    });
+    expect(within(overviewSection).getByText("Payments Sandbox")).toBeDefined();
+    const projectsCard = within(overviewSection).getByRole("article", {
+      name: "Projects",
+    });
     expect(projectsCard.textContent).toContain("2");
     expect(projectsCard.textContent).toContain("projects in your account");
     expect(projectsCard.textContent).toContain("Account-wide");
@@ -357,31 +368,54 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />);
 
-    await waitFor(() => {
-      expect(screen.getByText("Usage service unavailable")).toBeDefined();
-      expect(screen.getByText("Failed to fetch endpoints")).toBeDefined();
+    const overviewSection = screen.getByRole("region", {
+      name: "Overview Statistics",
+    });
+    const endpointsSummarySection = screen.getByRole("region", {
+      name: "Endpoints",
     });
 
-    const retryButtons = screen.getAllByRole("button", { name: "Retry" });
-    expect(retryButtons).toHaveLength(2);
+    await waitFor(() => {
+      expect(
+        within(overviewSection).getByText("Usage service unavailable"),
+      ).toBeDefined();
+      expect(
+        within(overviewSection).getByText("Failed to fetch endpoints"),
+      ).toBeDefined();
+      expect(
+        within(endpointsSummarySection).getByText("Failed to fetch endpoints"),
+      ).toBeDefined();
+    });
+
+    const overviewRetries = within(overviewSection).getAllByRole("button", {
+      name: "Retry",
+    });
+    expect(overviewRetries).toHaveLength(2);
 
     // Retry Monthly Usage only
-    fireEvent.click(retryButtons[0]);
+    fireEvent.click(overviewRetries[0]);
     await waitFor(() => {
-      expect(screen.getByText("3,420")).toBeDefined();
+      expect(within(overviewSection).getByText("3,420")).toBeDefined();
     });
     expect(api.projects.usage).toHaveBeenCalledTimes(2);
     expect(api.endpoints.list).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("Failed to fetch endpoints")).toBeDefined();
+    expect(
+      within(overviewSection).getByText("Failed to fetch endpoints"),
+    ).toBeDefined();
 
-    // Retry Endpoints only
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    // Retry Endpoints from Endpoints Summary panel and confirm both recover
+    fireEvent.click(
+      within(endpointsSummarySection).getByRole("button", { name: "Retry" }),
+    );
     await waitFor(() => {
-      expect(screen.getByText("1 enabled")).toBeDefined();
+      expect(within(overviewSection).getByText("1 enabled")).toBeDefined();
     });
     expect(api.endpoints.list).toHaveBeenCalledTimes(2);
     expect(api.projects.usage).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("1 disabled")).toBeDefined();
+    expect(within(overviewSection).getByText("1 disabled")).toBeDefined();
+    expect(
+      within(endpointsSummarySection).getByText("Checkout API"),
+    ).toBeDefined();
   });
 
   it("wires Quick Actions for Create Project, Create Endpoint dialog, and disabled Test Request coming soon state", async () => {
@@ -526,7 +560,16 @@ describe("DashboardPage", () => {
     expect(screen.getByText("1,200")).toBeDefined();
     expect(screen.queryByText("3,420")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText("Orders Sandbox")).toBeDefined();
+    expect(
+      within(
+        screen.getByRole("region", { name: "Overview Statistics" }),
+      ).getByText("Orders Sandbox"),
+    ).toBeDefined();
+    expect(
+      within(screen.getByRole("region", { name: "Endpoints" })).getByText(
+        "Orders Stream",
+      ),
+    ).toBeDefined();
   });
 
   it("displays plural wording for zero endpoints in the active project", async () => {
@@ -588,7 +631,11 @@ describe("DashboardPage", () => {
       expect(screen.getByText("1,200")).toBeDefined();
       expect(screen.getByText("1 enabled")).toBeDefined();
     });
-    expect(screen.getByText("Orders Sandbox")).toBeDefined();
+    expect(
+      within(
+        screen.getByRole("region", { name: "Overview Statistics" }),
+      ).getByText("Orders Sandbox"),
+    ).toBeDefined();
 
     const updatedProjectsCard = screen.getByRole("article", {
       name: "Projects",
@@ -617,5 +664,490 @@ describe("DashboardPage", () => {
       screen.getByRole("article", { name: "Projects" }).textContent,
     ).toContain("2projects in your account");
     expect(api.projects.list).not.toHaveBeenCalled();
+  });
+
+  it("renders up to 5 Recent Projects ordered by latest timestamp with deterministic tie-breaking and always includes the active project", async () => {
+    const setActiveProjectIdMock = vi.fn();
+    const projectList: Project[] = [
+      {
+        id: "proj-oldest-active",
+        name: "Legacy Active",
+        ownerId: "user_456",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        updatedAt: "2026-11-01T00:00:00.000Z",
+      },
+      {
+        id: "proj-a",
+        name: "Tie Breaker Alpha",
+        ownerId: "user_456",
+        createdAt: "2026-12-03T00:00:00.000Z",
+        updatedAt: "2026-12-03T00:00:00.000Z",
+      },
+      {
+        id: "proj-z",
+        name: "Tie Breaker Zulu",
+        ownerId: "user_456",
+        createdAt: "2026-12-03T00:00:00.000Z",
+        updatedAt: "2026-12-03T00:00:00.000Z",
+      },
+      {
+        id: "proj-updated-latest",
+        name: "Recently Renamed",
+        ownerId: "user_456",
+        createdAt: "2026-11-10T00:00:00.000Z",
+        updatedAt: "2026-12-06T00:00:00.000Z",
+      },
+      {
+        id: "proj-mid-1",
+        name: "Mid Project One",
+        ownerId: "user_456",
+        createdAt: "2026-12-04T00:00:00.000Z",
+        updatedAt: "2026-12-04T00:00:00.000Z",
+      },
+      {
+        id: "proj-mid-2",
+        name: "Mid Project Two",
+        ownerId: "user_456",
+        createdAt: "2026-12-05T00:00:00.000Z",
+        updatedAt: "2026-12-05T00:00:00.000Z",
+      },
+    ];
+
+    mockProjectState({
+      projects: projectList,
+      activeProject: projectList[0],
+      activeProjectId: projectList[0].id,
+      setActiveProjectId: setActiveProjectIdMock,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([
+      ENDPOINT_ONE,
+      ENDPOINT_TWO,
+    ]);
+
+    render(<DashboardPage />);
+
+    const recentSection = screen.getByRole("region", {
+      name: "Recent Projects",
+    });
+    expect(within(recentSection).getByText("6 total")).toBeDefined();
+
+    await waitFor(() => {
+      expect(within(recentSection).getByText(/2 endpoints/)).toBeDefined();
+    });
+
+    const buttons = within(recentSection).getAllByRole("button");
+    expect(buttons).toHaveLength(5);
+
+    // Top 4 sorted: Recently Renamed (Dec 6), Mid Two (Dec 5), Mid One (Dec 4), Tie Breaker Zulu (Dec 3, id proj-z > proj-a), plus active Legacy Active
+    expect(buttons[0].textContent).toContain("Recently Renamed");
+    expect(buttons[0].textContent).toContain("Updated Dec 6, 2026 UTC");
+    expect(buttons[0].textContent).toContain("SWITCH");
+    expect(buttons[0].getAttribute("aria-pressed")).toBe("false");
+    expect(buttons[0].textContent).not.toContain("endpoint");
+
+    expect(buttons[1].textContent).toContain("Mid Project Two");
+    expect(buttons[2].textContent).toContain("Mid Project One");
+    expect(buttons[3].textContent).toContain("Tie Breaker Zulu");
+
+    expect(buttons[4].textContent).toContain("Legacy Active");
+    expect(buttons[4].textContent).toContain("ACTIVE");
+    expect(buttons[4].getAttribute("aria-pressed")).toBe("true");
+    expect(buttons[4].textContent).toContain("2 endpoints");
+    expect(buttons[4].textContent).not.toContain("last accessed");
+
+    // Clicking active project does not re-trigger setActiveProjectId; clicking inactive switches once
+    fireEvent.click(buttons[4]);
+    expect(setActiveProjectIdMock).not.toHaveBeenCalled();
+
+    fireEvent.click(buttons[0]);
+    expect(setActiveProjectIdMock).toHaveBeenCalledTimes(1);
+    expect(setActiveProjectIdMock).toHaveBeenCalledWith("proj-updated-latest");
+
+    // No N+1 requests: list called once (active project only) and api.projects.list never called
+    expect(api.endpoints.list).toHaveBeenCalledTimes(1);
+    expect(api.endpoints.list).toHaveBeenCalledWith(
+      "proj-oldest-active",
+      expect.any(Object),
+    );
+    expect(api.projects.list).not.toHaveBeenCalled();
+  });
+
+  it("renders Endpoints Summary capped at 6 rows with View all link, copy feedback, deep links, and no Test button", async () => {
+    const eightEndpoints: Endpoint[] = Array.from({ length: 8 }, (_, idx) => ({
+      id: `ep-${idx + 1}`,
+      projectId: PROJECT_ONE.id,
+      name: `Endpoint ${idx + 1}`,
+      publicId: `ep_pub_${idx + 1}`,
+      isEnabled: idx % 2 === 0,
+      createdAt: `2026-12-0${Math.min(idx + 1, 9)}T00:00:00.000Z`,
+      updatedAt: `2026-12-0${Math.min(idx + 1, 9)}T00:00:00.000Z`,
+    }));
+
+    const writeTextMock = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard blocked"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    mockProjectState();
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce(eightEndpoints);
+
+    render(<DashboardPage />);
+
+    const endpointsSection = screen.getByRole("region", { name: "Endpoints" });
+
+    await waitFor(() => {
+      expect(within(endpointsSection).getByText("Showing 6 of 8")).toBeDefined();
+    });
+
+    const viewAllLink = within(endpointsSection).getByRole("link", {
+      name: "View all",
+    });
+    expect(viewAllLink.getAttribute("href")).toBe("/endpoints");
+
+    const table = within(endpointsSection).getByRole("table", {
+      name: "Endpoints summary",
+    });
+    const bodyRows = table.querySelectorAll("tbody tr");
+    expect(bodyRows).toHaveLength(6);
+    expect(within(endpointsSection).queryByText("Endpoint 7")).toBeNull();
+    expect(
+      within(endpointsSection).queryByRole("button", { name: /Test/i }),
+    ).toBeNull();
+
+    const routesLinks = within(endpointsSection).getAllByRole("link", {
+      name: "Routes",
+    });
+    const historyLinks = within(endpointsSection).getAllByRole("link", {
+      name: "History",
+    });
+    expect(routesLinks[0].getAttribute("href")).toBe(
+      "/endpoints/ep-1#endpoint-routes-heading",
+    );
+    expect(historyLinks[0].getAttribute("href")).toBe(
+      "/endpoints/ep-1#request-history-heading",
+    );
+
+    // Copy success then failure
+    fireEvent.click(
+      within(endpointsSection).getByRole("button", { name: "Copy ep_pub_1" }),
+    );
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith("ep_pub_1");
+      expect(within(endpointsSection).getByRole("status").textContent).toBe(
+        "Copied",
+      );
+    });
+
+    fireEvent.click(
+      within(endpointsSection).getByRole("button", { name: "Copy ep_pub_2" }),
+    );
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith("ep_pub_2");
+      expect(within(endpointsSection).getByRole("status").textContent).toBe(
+        "Copy failed",
+      );
+    });
+  });
+
+  it("renders Endpoints Summary empty state without View all link and opens Create Endpoint dialog from empty CTA", async () => {
+    mockProjectState();
+    const createdEndpoint: Endpoint = {
+      id: "ep-created-from-summary",
+      projectId: PROJECT_ONE.id,
+      name: "First Summary Endpoint",
+      publicId: "ep_first001",
+      isEnabled: true,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    };
+
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([createdEndpoint]);
+    vi.mocked(api.endpoints.create).mockResolvedValueOnce(createdEndpoint);
+
+    render(<DashboardPage />);
+
+    const endpointsSection = screen.getByRole("region", { name: "Endpoints" });
+
+    await waitFor(() => {
+      expect(
+        within(endpointsSection).getByRole("heading", {
+          name: "No endpoints yet",
+        }),
+      ).toBeDefined();
+    });
+
+    expect(within(endpointsSection).getByText("Showing 0 of 0")).toBeDefined();
+    expect(
+      within(endpointsSection).queryByRole("link", { name: "View all" }),
+    ).toBeNull();
+
+    fireEvent.click(
+      within(endpointsSection).getByRole("button", { name: "Create Endpoint" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Create Endpoint" }),
+    ).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText(/Endpoint Name/i), {
+      target: { value: "First Summary Endpoint" },
+    });
+    const dialog = screen.getByRole("dialog", { name: "Create Endpoint" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create Endpoint" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        within(endpointsSection).getByText("First Summary Endpoint"),
+      ).toBeDefined();
+    });
+    expect(within(endpointsSection).getByText("Showing 1 of 1")).toBeDefined();
+    expect(
+      within(endpointsSection).queryByRole("link", { name: "View all" }),
+    ).toBeNull();
+  });
+
+  it("shows loading state and suppresses previous project's endpoints in Endpoints Summary on project switch", async () => {
+    let resolveProjectTwoEndpoints!: (list: Endpoint[]) => void;
+
+    mockProjectState({
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage)
+      .mockResolvedValueOnce(USAGE_ONE)
+      .mockResolvedValueOnce(USAGE_TWO);
+    vi.mocked(api.endpoints.list)
+      .mockResolvedValueOnce([ENDPOINT_ONE])
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveProjectTwoEndpoints = resolve;
+          }),
+      );
+
+    const { rerender } = render(<DashboardPage />);
+
+    const endpointsSection = screen.getByRole("region", { name: "Endpoints" });
+    await waitFor(() => {
+      expect(within(endpointsSection).getByText("Checkout API")).toBeDefined();
+    });
+
+    // Switch to Project 2 while Project 2 endpoints are pending
+    mockProjectState({
+      activeProject: PROJECT_TWO,
+      activeProjectId: PROJECT_TWO.id,
+    });
+    rerender(<DashboardPage />);
+
+    expect(within(endpointsSection).queryByText("Checkout API")).toBeNull();
+    expect(within(endpointsSection).getByRole("status").textContent).toBe(
+      "Loading endpoints summary...",
+    );
+
+    resolveProjectTwoEndpoints([PROJECT_TWO_ENDPOINT]);
+    await waitFor(() => {
+      expect(within(endpointsSection).getByText("Orders Stream")).toBeDefined();
+    });
+    expect(within(endpointsSection).queryByText("Checkout API")).toBeNull();
+  });
+
+  it("selectRecentProjects handles invalid timestamps, equal timestamps, and non-mutation deterministically", () => {
+    const invalidA: Project = {
+      id: "proj-a",
+      name: "Invalid A",
+      ownerId: "user_456",
+      createdAt: "not-a-date",
+      updatedAt: "also-invalid",
+    };
+    const invalidZ: Project = {
+      id: "proj-z",
+      name: "Invalid Z",
+      ownerId: "user_456",
+      createdAt: "invalid-created",
+      updatedAt: "invalid-updated",
+    };
+    const validOlder: Project = {
+      id: "proj-b",
+      name: "Valid Older",
+      ownerId: "user_456",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const validTieLow: Project = {
+      id: "proj-1",
+      name: "Valid Tie Low",
+      ownerId: "user_456",
+      createdAt: "2026-12-05T00:00:00.000Z",
+      updatedAt: "invalid-updated-falls-back-to-created",
+    };
+    const validTieHigh: Project = {
+      id: "proj-9",
+      name: "Valid Tie High",
+      ownerId: "user_456",
+      createdAt: "2026-12-02T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+
+    // Both invalid -> deterministic descending ID without NaN comparator issues or input mutation
+    const invalidOnly = [invalidA, invalidZ];
+    const invalidSnapshot = [...invalidOnly];
+    expect(selectRecentProjects(invalidOnly, null).map((p) => p.id)).toEqual([
+      "proj-z",
+      "proj-a",
+    ]);
+    expect(invalidOnly).toEqual(invalidSnapshot);
+
+    // Mixed valid + invalid + equal timestamps
+    const mixed = [invalidA, validOlder, validTieLow, invalidZ, validTieHigh];
+    expect(selectRecentProjects(mixed, null).map((p) => p.id)).toEqual([
+      "proj-9",
+      "proj-1",
+      "proj-b",
+      "proj-z",
+      "proj-a",
+    ]);
+
+    // Caps at 5 and keeps active project even when its timestamps are invalid
+    const extraValid1: Project = { ...validOlder, id: "proj-x1" };
+    const extraValid2: Project = { ...validOlder, id: "proj-x2" };
+    const sevenProjects = [
+      invalidA,
+      validTieHigh,
+      validTieLow,
+      extraValid1,
+      extraValid2,
+      validOlder,
+      invalidZ,
+    ];
+    const selected = selectRecentProjects(sevenProjects, invalidA.id);
+    expect(selected).toHaveLength(5);
+    expect(selected.some((p) => p.id === invalidA.id)).toBe(true);
+  });
+
+  it("ignores pending clipboard resolution after project switch and after unmount without scheduling state updates", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    let resolveSwitchCopy!: () => void;
+    let resolveUnmountCopy!: () => void;
+
+    const writeTextMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSwitchCopy = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveUnmountCopy = resolve;
+          }),
+      );
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    try {
+      mockProjectState({
+        activeProject: PROJECT_ONE,
+        activeProjectId: PROJECT_ONE.id,
+      });
+      vi.mocked(api.projects.usage)
+        .mockResolvedValueOnce(USAGE_ONE)
+        .mockResolvedValueOnce(USAGE_TWO);
+      vi.mocked(api.endpoints.list)
+        .mockResolvedValueOnce([ENDPOINT_ONE])
+        .mockResolvedValueOnce([PROJECT_TWO_ENDPOINT]);
+
+      const { rerender, unmount } = render(<DashboardPage />);
+
+      const endpointsSection = screen.getByRole("region", { name: "Endpoints" });
+      await waitFor(() => {
+        expect(within(endpointsSection).getByText("Checkout API")).toBeDefined();
+      });
+
+      // Trigger clipboard write on Project 1, then switch to Project 2 before it resolves
+      fireEvent.click(
+        within(endpointsSection).getByRole("button", {
+          name: `Copy ${ENDPOINT_ONE.publicId}`,
+        }),
+      );
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+
+      mockProjectState({
+        activeProject: PROJECT_TWO,
+        activeProjectId: PROJECT_TWO.id,
+      });
+      rerender(<DashboardPage />);
+
+      await waitFor(() => {
+        expect(within(endpointsSection).getByText("Orders Stream")).toBeDefined();
+      });
+
+      // Resolving Project 1's clipboard promise after switching projects must not render status
+      resolveSwitchCopy();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(within(endpointsSection).queryByRole("status")).toBeNull();
+
+      // Trigger clipboard write on Project 2, then unmount before it resolves
+      fireEvent.click(
+        within(endpointsSection).getByRole("button", {
+          name: `Copy ${PROJECT_TWO_ENDPOINT.publicId}`,
+        }),
+      );
+      expect(writeTextMock).toHaveBeenCalledTimes(2);
+
+      unmount();
+      resolveUnmountCopy();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('returns "Date unavailable" from formatUpdatedDateUtc and renders it when both timestamps are invalid', () => {
+    const invalidProject: Project = {
+      id: "proj-invalid-dates",
+      name: "Corrupt Timestamp Project",
+      ownerId: "user_456",
+      createdAt: "raw-invalid-created",
+      updatedAt: "raw-invalid-updated",
+    };
+
+    expect(formatUpdatedDateUtc(invalidProject)).toBe("Date unavailable");
+
+    render(
+      <RecentProjectsPanel
+        projects={[invalidProject]}
+        activeProjectId={invalidProject.id}
+        activeEndpointCount={null}
+        onSelectProject={vi.fn()}
+      />,
+    );
+
+    const recentSection = screen.getByRole("region", {
+      name: "Recent Projects",
+    });
+    expect(within(recentSection).getByText("Updated Date unavailable")).toBeDefined();
+    expect(within(recentSection).queryByText(/raw-invalid-created/)).toBeNull();
+    expect(within(recentSection).queryByText(/raw-invalid-updated/)).toBeNull();
   });
 });
