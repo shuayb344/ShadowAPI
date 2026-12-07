@@ -339,7 +339,7 @@ export function RequestBuilder({
   return (
     <section
       aria-labelledby="request-builder-heading"
-      className="clip-angular-lg border border-border bg-surface p-6"
+      className="clip-angular-lg border border-border bg-surface p-4 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div>
@@ -546,8 +546,8 @@ export function RequestBuilder({
           </div>
 
           <div className="space-y-3 border border-border bg-surface-elevated p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
                 <h3 className="text-sm font-medium text-foreground">
                   Query Parameters
                 </h3>
@@ -558,6 +558,7 @@ export function RequestBuilder({
               <Button
                 variant="secondary"
                 size="sm"
+                className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3"
                 disabled={isExecuting}
                 onClick={addQueryRow}
               >
@@ -597,6 +598,7 @@ export function RequestBuilder({
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-9 w-full px-3.5 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3"
                       disabled={isExecuting}
                       aria-label={`Remove query param ${index + 1}`}
                       onClick={() => removeQueryRow(row.id)}
@@ -610,8 +612,8 @@ export function RequestBuilder({
           </div>
 
           <div className="space-y-3 border border-border bg-surface-elevated p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
                 <h3 className="text-sm font-medium text-foreground">
                   Custom Headers
                 </h3>
@@ -622,6 +624,7 @@ export function RequestBuilder({
               <Button
                 variant="secondary"
                 size="sm"
+                className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3"
                 disabled={isExecuting}
                 onClick={addHeaderRow}
               >
@@ -661,6 +664,7 @@ export function RequestBuilder({
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-9 w-full px-3.5 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3"
                       disabled={isExecuting}
                       aria-label={`Remove header ${index + 1}`}
                       onClick={() => removeHeaderRow(row.id)}
@@ -704,10 +708,11 @@ export function RequestBuilder({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:pt-1">
             <Button
               type="submit"
               variant="primary"
+              className="h-11 w-full px-5 whitespace-nowrap sm:h-9 sm:w-auto sm:px-4"
               disabled={!canSend}
               loading={isExecuting}
               loadingText="Sending..."
@@ -718,6 +723,7 @@ export function RequestBuilder({
             <Button
               type="button"
               variant="secondary"
+              className="h-10 w-full px-4 whitespace-nowrap sm:h-9 sm:w-auto"
               disabled={!isExecuting}
               onClick={() => onCancel?.()}
             >

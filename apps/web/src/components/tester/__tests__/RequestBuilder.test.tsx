@@ -447,4 +447,68 @@ describe("RequestBuilder", () => {
     expect(screen.getByText("ep_orders1234567")).toBeDefined();
     expect(screen.queryByText("Checkout API")).toBeNull();
   });
+
+  it("gives Add Query Param, Add Header, Remove, Send, and Cancel comfortable single-line mobile touch targets while preserving desktop sizing", async () => {
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENABLED_ENDPOINT]);
+
+    render(<RequestBuilder />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Add Query Param" }),
+      ).toBeDefined();
+    });
+
+    const addQueryBtn = screen.getByRole("button", { name: "Add Query Param" });
+    const addHeaderBtn = screen.getByRole("button", { name: "Add Header" });
+
+    for (const btn of [addQueryBtn, addHeaderBtn]) {
+      expect(btn.className).toContain("h-10");
+      expect(btn.className).toContain("w-full");
+      expect(btn.className).toContain("px-4");
+      expect(btn.className).toContain("whitespace-nowrap");
+      expect(btn.className).toContain("sm:h-8");
+      expect(btn.className).toContain("sm:w-auto");
+      expect(btn.className).toContain("sm:px-3");
+      expect(btn.parentElement?.className).toContain("flex-col");
+      expect(btn.parentElement?.className).toContain("sm:flex-row");
+    }
+
+    fireEvent.click(addQueryBtn);
+    fireEvent.click(addHeaderBtn);
+
+    const removeQueryBtn = screen.getByRole("button", {
+      name: "Remove query param 1",
+    });
+    const removeHeaderBtn = screen.getByRole("button", {
+      name: "Remove header 1",
+    });
+    for (const btn of [removeQueryBtn, removeHeaderBtn]) {
+      expect(btn.className).toContain("h-9");
+      expect(btn.className).toContain("w-full");
+      expect(btn.className).toContain("whitespace-nowrap");
+      expect(btn.className).toContain("sm:h-8");
+      expect(btn.className).toContain("sm:w-auto");
+    }
+
+    const sendBtn = screen.getByRole("button", { name: "Send" });
+    expect(sendBtn.className).toContain("h-11");
+    expect(sendBtn.className).toContain("w-full");
+    expect(sendBtn.className).toContain("px-5");
+    expect(sendBtn.className).toContain("whitespace-nowrap");
+    expect(sendBtn.className).toContain("sm:h-9");
+    expect(sendBtn.className).toContain("sm:w-auto");
+    expect(sendBtn.className).toContain("sm:px-4");
+
+    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    expect(cancelBtn.className).toContain("h-10");
+    expect(cancelBtn.className).toContain("w-full");
+    expect(cancelBtn.className).toContain("px-4");
+    expect(cancelBtn.className).toContain("whitespace-nowrap");
+    expect(cancelBtn.className).toContain("sm:h-9");
+    expect(cancelBtn.className).toContain("sm:w-auto");
+    expect(sendBtn.parentElement?.className).toContain("flex-col");
+    expect(sendBtn.parentElement?.className).toContain("sm:flex-row");
+  });
 });
