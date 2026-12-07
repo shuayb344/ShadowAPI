@@ -1,21 +1,268 @@
 "use client";
 
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from "react";
+
+import { DashboardOverviewStats } from "../../../components/dashboard/DashboardOverviewStats";
+import { CreateEndpointDialog } from "../../../components/endpoints/CreateEndpointDialog";
 import { EmptyProjectsState } from "../../../components/projects/EmptyProjectsState";
 import { useProjectDialogs } from "../../../components/shell/AppShell";
 import { useProjectContext } from "../../../components/shell/ProjectProvider";
 import { Button } from "../../../components/ui/Button";
+import {
+  api,
+  isApiError,
+  type Endpoint,
+  type ProjectUsage,
+} from "../../../lib/api";
 import { useSession } from "../../../lib/auth-client";
+
+interface ProjectScopedState<T> {
+  projectId: string | null;
+  data: T;
+  error: string | null;
+  isLoading: boolean;
+}
+
+const INITIAL_USAGE_STATE: ProjectScopedState<ProjectUsage | null> = {
+  projectId: null,
+  data: null,
+  error: null,
+  isLoading: false,
+};
+
+const INITIAL_ENDPOINTS_STATE: ProjectScopedState<Endpoint[]> = {
+  projectId: null,
+  data: [],
+  error: null,
+  isLoading: false,
+};
+
+async function executeProjectScopedFetch<T>({
+  projectId,
+  abortRef,
+  generationRef,
+  activeProjectIdRef,
+  isMountedRef,
+  initialData,
+  fallbackError,
+  fetcher,
+  setState,
+}: {
+  projectId: string;
+  abortRef: MutableRefObject<AbortController | null>;
+  generationRef: MutableRefObject<number>;
+  activeProjectIdRef: MutableRefObject<string | null>;
+  isMountedRef: MutableRefObject<boolean>;
+  initialData: T;
+  fallbackError: string;
+  fetcher: (targetProjectId: string, signal: AbortSignal) => Promise<T>;
+  setState: Dispatch<SetStateAction<ProjectScopedState<T>>>;
+}): Promise<void> {
+  abortRef.current?.abort();
+  const controller = new AbortController();
+  abortRef.current = controller;
+  const generation = ++generationRef.current;
+
+  setState({
+    projectId,
+    data: initialData,
+    error: null,
+    isLoading: true,
+  });
+
+  try {
+    const data = await fetcher(projectId, controller.signal);
+
+    if (
+      !isMountedRef.current ||
+      controller.signal.aborted ||
+      generationRef.current !== generation ||
+      activeProjectIdRef.current !== projectId
+    ) {
+      return;
+    }
+
+    setState({
+      projectId,
+      data,
+      error: null,
+      isLoading: false,
+    });
+  } catch (err) {
+    if (
+      !isMountedRef.current ||
+      controller.signal.aborted ||
+      generationRef.current !== generation ||
+      activeProjectIdRef.current !== projectId ||
+      (err instanceof Error && err.name === "AbortError")
+    ) {
+      return;
+    }
+
+    setState({
+      projectId,
+      data: initialData,
+      error: isApiError(err) ? err.message : fallbackError,
+      isLoading: false,
+    });
+  } finally {
+    if (
+      isMountedRef.current &&
+      abortRef.current === controller &&
+      generationRef.current === generation
+    ) {
+      abortRef.current = null;
+      setState((prev) =>
+        prev.projectId === projectId && prev.isLoading
+          ? { ...prev, isLoading: false }
+          : prev,
+      );
+    }
+  }
+}
 
 export default function DashboardPage() {
   const { data: session } = useSession();
   const {
     projects,
     activeProject,
+    activeProjectId,
     isLoading: isProjectsLoading,
     error: projectsError,
     refreshProjects,
   } = useProjectContext();
   const { openCreateProject } = useProjectDialogs();
+
+  const [usageState, setUsageState] = useState(INITIAL_USAGE_STATE);
+  const [endpointsState, setEndpointsState] = useState(INITIAL_ENDPOINTS_STATE);
+  const [createEndpointOpen, setCreateEndpointOpen] = useState(false);
+
+  const isMountedRef = useRef(true);
+  const activeProjectIdRef = useRef<string | null>(activeProjectId);
+
+  const usageAbortRef = useRef<AbortController | null>(null);
+  const usageGenerationRef = useRef(0);
+
+  const endpointsAbortRef = useRef<AbortController | null>(null);
+  const endpointsGenerationRef = useRef(0);
+
+  useLayoutEffect(() => {
+    activeProjectIdRef.current = activeProjectId;
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const loadUsage = useCallback((projectId: string) => {
+    return executeProjectScopedFetch<ProjectUsage | null>({
+      projectId,
+      abortRef: usageAbortRef,
+      generationRef: usageGenerationRef,
+      activeProjectIdRef,
+      isMountedRef,
+      initialData: null,
+      fallbackError: "Failed to load monthly usage.",
+      fetcher: (targetProjectId, signal) =>
+        api.projects.usage(targetProjectId, { signal }),
+      setState: setUsageState,
+    });
+  }, []);
+
+  const loadEndpoints = useCallback((projectId: string) => {
+    return executeProjectScopedFetch<Endpoint[]>({
+      projectId,
+      abortRef: endpointsAbortRef,
+      generationRef: endpointsGenerationRef,
+      activeProjectIdRef,
+      isMountedRef,
+      initialData: [],
+      fallbackError: "Failed to load endpoints.",
+      fetcher: (targetProjectId, signal) =>
+        api.endpoints.list(targetProjectId, { signal }),
+      setState: setEndpointsState,
+    });
+  }, []);
+
+  useEffect(() => {
+    usageAbortRef.current?.abort();
+    usageAbortRef.current = null;
+    usageGenerationRef.current += 1;
+
+    endpointsAbortRef.current?.abort();
+    endpointsAbortRef.current = null;
+    endpointsGenerationRef.current += 1;
+
+    setCreateEndpointOpen(false);
+
+    if (!activeProjectId) {
+      setUsageState(INITIAL_USAGE_STATE);
+      setEndpointsState(INITIAL_ENDPOINTS_STATE);
+      return;
+    }
+
+    void loadUsage(activeProjectId);
+    void loadEndpoints(activeProjectId);
+
+    return () => {
+      usageAbortRef.current?.abort();
+      usageAbortRef.current = null;
+      usageGenerationRef.current += 1;
+
+      endpointsAbortRef.current?.abort();
+      endpointsAbortRef.current = null;
+      endpointsGenerationRef.current += 1;
+    };
+  }, [activeProjectId, loadUsage, loadEndpoints]);
+
+  const isUsageStale =
+    activeProjectId !== null && usageState.projectId !== activeProjectId;
+  const visibleUsage = isUsageStale ? null : usageState.data;
+  const visibleUsageError = isUsageStale ? null : usageState.error;
+  const showUsageLoading =
+    Boolean(activeProjectId) && (isUsageStale || usageState.isLoading);
+
+  const isEndpointsStale =
+    activeProjectId !== null && endpointsState.projectId !== activeProjectId;
+  const visibleEndpoints = isEndpointsStale ? [] : endpointsState.data;
+  const visibleEndpointsError = isEndpointsStale ? null : endpointsState.error;
+  const showEndpointsLoading =
+    Boolean(activeProjectId) && (isEndpointsStale || endpointsState.isLoading);
+
+  function handleRetryUsage() {
+    if (activeProjectIdRef.current) {
+      void loadUsage(activeProjectIdRef.current);
+    }
+  }
+
+  function handleRetryEndpoints() {
+    if (activeProjectIdRef.current) {
+      void loadEndpoints(activeProjectIdRef.current);
+    }
+  }
+
+  function handleEndpointCreated(created: Endpoint) {
+    if (
+      !isMountedRef.current ||
+      created.projectId !== activeProjectIdRef.current
+    ) {
+      return;
+    }
+
+    void loadEndpoints(created.projectId);
+  }
 
   const user = session?.user;
 
@@ -67,38 +314,29 @@ export default function DashboardPage() {
       ) : projects.length === 0 ? (
         <EmptyProjectsState onCreateProject={openCreateProject} />
       ) : (
-        <section className="border border-border bg-surface p-6 clip-angular">
-          <h2 className="font-display text-lg font-semibold text-foreground">
-            Account & Workspace Overview
-          </h2>
-          <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="border border-border bg-surface-elevated p-4">
-              <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                Email
-              </dt>
-              <dd className="mt-1 text-sm font-medium text-foreground">
-                {user?.email ?? "—"}
-              </dd>
-            </div>
-            <div className="border border-border bg-surface-elevated p-4">
-              <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                User ID
-              </dt>
-              <dd className="mt-1 font-mono text-xs text-muted-foreground">
-                {user?.id ?? "—"}
-              </dd>
-            </div>
-            <div className="border border-border bg-surface-elevated p-4">
-              <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                Active Project
-              </dt>
-              <dd className="mt-1 text-sm font-medium text-foreground">
-                {activeProject?.name ?? "—"}
-              </dd>
-            </div>
-          </dl>
-        </section>
+        <DashboardOverviewStats
+          projectName={activeProject?.name ?? null}
+          projectCount={projects.length}
+          usage={visibleUsage}
+          usageLoading={showUsageLoading}
+          usageError={visibleUsageError}
+          onRetryUsage={handleRetryUsage}
+          endpoints={visibleEndpoints}
+          endpointsLoading={showEndpointsLoading}
+          endpointsError={visibleEndpointsError}
+          onRetryEndpoints={handleRetryEndpoints}
+          onCreateProject={openCreateProject}
+          onCreateEndpoint={() => setCreateEndpointOpen(true)}
+          canCreateEndpoint={Boolean(activeProjectId)}
+        />
       )}
+
+      <CreateEndpointDialog
+        projectId={activeProjectId}
+        open={createEndpointOpen}
+        onOpenChange={setCreateEndpointOpen}
+        onCreated={handleEndpointCreated}
+      />
     </div>
   );
 }

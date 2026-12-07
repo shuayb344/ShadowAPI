@@ -283,7 +283,7 @@ quotas are enforced; the built-in tester executes and displays mock requests.
 > is implemented and verified with 51 tests (10 route tests and 41 runner unit tests), enforcing server-side `API_BASE_URL` validation, streaming size
 > bounds (8 MiB envelope, 1 MiB body, 2 MiB response), safe path normalization preventing traversal and double percent-encoding, header filtering,
 > client cancellation propagation with structured HTTP 499 responses, and high-resolution duration measurement.
-> The endpoint detail page's read-only, paginated request-history view is implemented and locally verified (7 dedicated component tests; full frontend suite: 33 files, 377 tests; typecheck and production build passed). Stage 2 (the frontend Request Tester UI) remains outstanding. Phase 4 is not complete.
+> The endpoint detail page's read-only, paginated request-history view is implemented and locally verified (`apps/web/src/components/endpoints/RequestHistorySection.tsx`, committed in `c1b5dc9`). Dashboard Task 1 (Overview Statistics: account-wide `Projects`, `Monthly Usage`, `Endpoints`, and `Quick Actions` in `apps/web/src/components/dashboard/DashboardOverviewStats.tsx` and `apps/web/src/app/(app)/dashboard/page.tsx`) is completed locally (uncommitted on top of `3642b1a`) and verified with the full frontend suite (34 files, 412 tests), frontend typecheck, and production build. Dashboard Task 2 (Recent Projects + Endpoints Summary) and Stage 2 (the frontend Request Tester UI) remain outstanding. Phase 4 is not complete.
 
 Tasks:
 
@@ -293,8 +293,10 @@ Tasks:
 - Implement authenticated request-history retrieval endpoint (complete: implemented in `apps/api/src/history/` and mounted at `GET /api/projects/:projectId/endpoints/:endpointId/history`, verified with 37 integration tests).
 - Implement seven-day retention cleanup (complete: implemented in `apps/api/src/history/history.retention.ts` with bounded batch deletion, transaction-level advisory locking, and background scheduler; verified with 18 tests).
 - Implement authenticated project monthly usage and quota retrieval endpoint (complete: implemented in `apps/api/src/quota/quota.service.ts` and `apps/api/src/projects/projects.router.ts` at `GET /api/projects/:projectId/usage`, verified with 49 integration tests; committed in `9fe0897`).
+- Implement Dashboard Overview Statistics (Task 1) (`Projects`, `Monthly Usage`, `Endpoints`, and `Quick Actions` in `DashboardOverviewStats.tsx` and `dashboard/page.tsx`) (complete locally / uncommitted: verified with 10 dashboard tests and full frontend suite of 34 files / 412 tests, frontend typecheck, and production build).
+- Implement Dashboard Overview panels (Task 2) (Recent Projects + Endpoints Summary) (pending).
 - Implement the built-in request tester (Stage 1 complete: secure Next.js server-side request execution route and runner in `apps/web/src/app/api/test-mock` and `apps/web/src/lib/test-runner.ts` implemented and verified with 51 tests; Stage 2 Request Tester UI pending).
-- Add frontend history dashboard views (complete: read-only, paginated history section integrated into the endpoint detail page; 7 dedicated component tests, full frontend suite of 33 files / 377 tests, frontend typecheck, and production build verified locally).
+- Add frontend history dashboard views (complete: read-only, paginated history section integrated into the endpoint detail page; endpoint detail history verified in `c1b5dc9`, full frontend suite now 34 files / 412 tests passing).
 - Test history failures, failure simulations, and quota correctness (complete: verified across unit, integration, and router suites; 66 tests in `src/history/`, 21 in `src/quota/`, and 101 in `src/mock/`).
 
 **Exit criteria**
