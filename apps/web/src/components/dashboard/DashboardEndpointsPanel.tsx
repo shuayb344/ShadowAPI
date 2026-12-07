@@ -162,16 +162,16 @@ export function DashboardEndpointsPanel({
   return (
     <section
       aria-labelledby="dashboard-endpoints-heading"
-      className="xl:col-span-8 min-w-0 clip-angular-lg flex flex-col gap-4 border border-border bg-surface p-6"
+      className="xl:col-span-7 2xl:col-span-8 min-w-0 clip-angular-lg flex flex-col gap-6 border border-border bg-surface p-6 lg:p-7"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="font-mono text-[11px] uppercase tracking-wider text-primary">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+        <div className="flex items-center gap-3">
+          <span className="border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold tracking-[0.12em] text-primary">
             03
           </span>
           <h2
             id="dashboard-endpoints-heading"
-            className="font-display text-lg font-semibold text-foreground"
+            className="font-display text-xl font-bold tracking-tight text-foreground"
           >
             Endpoints
           </h2>
@@ -238,20 +238,23 @@ export function DashboardEndpointsPanel({
         <div className="w-full overflow-x-auto border border-border">
           <table
             aria-label="Endpoints summary"
-            className="w-full min-w-[600px] border-collapse text-left text-sm"
+            className="w-full min-w-[480px] border-collapse text-left text-sm"
           >
             <thead>
               <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
                   Endpoint Name
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
                   Public ID
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
                   Status
                 </th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">
+                <th
+                  scope="col"
+                  className="px-3 py-3.5 text-right font-medium 2xl:px-4"
+                >
                   Quick Actions
                 </th>
               </tr>
@@ -270,11 +273,11 @@ export function DashboardEndpointsPanel({
                     key={endpoint.id}
                     className="transition-colors hover:bg-surface-elevated/60"
                   >
-                    <td className="px-4 py-3 font-medium text-foreground">
+                    <td className="px-3 py-3.5 font-medium text-foreground 2xl:px-4">
                       {endpoint.name}
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3.5 2xl:px-4">
                       <div className="inline-flex items-center gap-2">
                         <div className="inline-flex items-center gap-1.5 border border-border bg-background px-2 py-1 font-mono text-xs text-foreground">
                           <code>{endpoint.publicId}</code>
@@ -308,7 +311,7 @@ export function DashboardEndpointsPanel({
                       </div>
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3.5 2xl:px-4">
                       <Badge
                         variant={endpoint.isEnabled ? "success" : "outline"}
                         className="clip-angular-sm"
@@ -317,7 +320,7 @@ export function DashboardEndpointsPanel({
                       </Badge>
                     </td>
 
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-3 py-3.5 text-right 2xl:px-4">
                       <div className="inline-flex items-center gap-1.5">
                         <Link
                           href={`/endpoints/${endpoint.id}#endpoint-routes-heading`}

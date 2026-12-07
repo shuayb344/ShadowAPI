@@ -10,6 +10,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from "react";
+import Link from "next/link";
 
 import { DashboardEndpointsPanel } from "../../../components/dashboard/DashboardEndpointsPanel";
 import { DashboardOverviewStats } from "../../../components/dashboard/DashboardOverviewStats";
@@ -47,6 +48,74 @@ const INITIAL_ENDPOINTS_STATE: ProjectScopedState<Endpoint[]> = {
   error: null,
   isLoading: false,
 };
+
+function PlusIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="square"
+    >
+      <path d="M8 3v10M3 8h10" />
+    </svg>
+  );
+}
+
+function ArrowRightIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="square"
+    >
+      <path d="M3 8H13M13 8L9 4M13 8L9 12" />
+    </svg>
+  );
+}
+
+function LinkIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0 text-primary"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6.5 9.5a3.5 3.5 0 0 0 5 0l1.5-1.5a3.5 3.5 0 0 0-5-5L6.8 4.2" />
+      <path d="M9.5 6.5a3.5 3.5 0 0 0-5 0L3 8a3.5 3.5 0 0 0 5 5l1.2-1.2" />
+    </svg>
+  );
+}
+
+function TerminalIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0 text-primary"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="m3.5 4.5 3.5 3.5-3.5 3.5" />
+      <path d="M8.5 11.5h4" />
+    </svg>
+  );
+}
 
 async function executeProjectScopedFetch<T>({
   projectId,
@@ -270,26 +339,68 @@ export default function DashboardPage() {
   const user = session?.user;
 
   return (
-    <div className="space-y-6">
-      <section className="border border-border bg-surface p-6 clip-angular">
-        <p className="font-mono text-xs uppercase tracking-wider text-primary">
-          Overview
-        </p>
-        <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-foreground">
-          Dashboard
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Welcome back
-          {user ? (
-            <>
-              ,{" "}
-              <span className="font-medium text-foreground">
-                {user.name || user.email}
-              </span>
-            </>
-          ) : null}
-          .
-        </p>
+    <div className="space-y-8">
+      <section className="clip-angular border border-border bg-surface p-6 sm:p-7 lg:p-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+              Overview
+            </p>
+            <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+              Dashboard
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Welcome back
+              {user ? (
+                <>
+                  ,{" "}
+                  <span className="font-medium text-foreground">
+                    {user.name || user.email}
+                  </span>
+                </>
+              ) : null}
+              .
+            </p>
+          </div>
+
+          {projects.length > 0 && (
+            <div
+              role="group"
+              aria-label="Quick Actions"
+              className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center lg:shrink-0 lg:justify-end"
+            >
+              <Button
+                variant="primary"
+                size="sm"
+                className="h-9 w-full sm:h-8 sm:w-auto"
+                leadingIcon={<PlusIcon />}
+                trailingIcon={<ArrowRightIcon />}
+                onClick={openCreateProject}
+              >
+                Create Project
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full sm:w-auto"
+                leadingIcon={<LinkIcon />}
+                disabled={!activeProjectId}
+                onClick={() => setCreateEndpointOpen(true)}
+              >
+                Create Endpoint
+              </Button>
+
+              <Link
+                href="/tester"
+                className="inline-flex h-8 w-full items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:border-primary/70 hover:bg-surface active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:w-auto"
+              >
+                <TerminalIcon />
+                <span>Test Request</span>
+              </Link>
+            </div>
+          )}
+        </div>
       </section>
 
       {isProjectsLoading && projects.length === 0 ? (
@@ -309,6 +420,7 @@ export default function DashboardPage() {
           <Button
             variant="secondary"
             size="sm"
+            className="h-9 sm:h-8"
             onClick={() => void refreshProjects()}
           >
             Retry
@@ -329,12 +441,9 @@ export default function DashboardPage() {
             endpointsLoading={showEndpointsLoading}
             endpointsError={visibleEndpointsError}
             onRetryEndpoints={handleRetryEndpoints}
-            onCreateProject={openCreateProject}
-            onCreateEndpoint={() => setCreateEndpointOpen(true)}
-            canCreateEndpoint={Boolean(activeProjectId)}
           />
 
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12 2xl:gap-8">
             <RecentProjectsPanel
               projects={projects}
               activeProjectId={activeProjectId}

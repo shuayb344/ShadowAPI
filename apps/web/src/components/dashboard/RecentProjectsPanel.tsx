@@ -108,16 +108,16 @@ export function RecentProjectsPanel({
   return (
     <section
       aria-labelledby="recent-projects-heading"
-      className="xl:col-span-4 clip-angular-lg flex flex-col gap-4 border border-border bg-surface p-6"
+      className="xl:col-span-5 2xl:col-span-4 clip-angular-lg flex flex-col gap-6 border border-border bg-surface p-6 lg:p-7"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="font-mono text-[11px] uppercase tracking-wider text-primary">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+        <div className="flex items-center gap-3">
+          <span className="border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold tracking-[0.12em] text-primary">
             02
           </span>
           <h2
             id="recent-projects-heading"
-            className="font-display text-lg font-semibold text-foreground"
+            className="font-display text-xl font-bold tracking-tight text-foreground"
           >
             Recent Projects
           </h2>
@@ -128,7 +128,7 @@ export function RecentProjectsPanel({
         </span>
       </div>
 
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2.5">
         {recentProjects.map((project) => {
           const isActive = project.id === activeProjectId;
           const updatedLabel = `Updated ${formatUpdatedDateUtc(project)}`;
@@ -151,8 +151,8 @@ export function RecentProjectsPanel({
                 }}
                 className={
                   isActive
-                    ? "clip-angular-sm flex w-full items-start justify-between gap-3 border border-primary bg-surface-elevated p-4 text-left transition-colors"
-                    : "clip-angular-sm flex w-full cursor-pointer items-start justify-between gap-3 border border-border bg-background p-4 text-left transition-colors hover:border-border-strong hover:bg-surface-elevated"
+                    ? "flex w-full items-start justify-between gap-3 border border-primary bg-surface-elevated px-4 py-3.5 text-left transition-colors"
+                    : "flex w-full cursor-pointer items-start justify-between gap-3 border border-border bg-background px-4 py-3.5 text-left transition-colors hover:border-border-strong hover:bg-surface-elevated"
                 }
               >
                 <div className="flex min-w-0 items-start gap-2.5">

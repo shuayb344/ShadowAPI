@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import type { Endpoint, ProjectUsage } from "../../lib/api";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -15,9 +13,6 @@ export interface DashboardOverviewStatsProps {
   endpointsLoading: boolean;
   endpointsError: string | null;
   onRetryEndpoints: () => void;
-  onCreateProject: () => void;
-  onCreateEndpoint: () => void;
-  canCreateEndpoint: boolean;
 }
 
 const NUMBER_FORMATTER = new Intl.NumberFormat("en-US");
@@ -106,96 +101,10 @@ function EndpointsIcon() {
   );
 }
 
-function BoltIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-5 w-5 shrink-0 text-primary"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-    </svg>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="square"
-    >
-      <path d="M8 3v10M3 8h10" />
-    </svg>
-  );
-}
-
-function ArrowRightIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="square"
-    >
-      <path d="M3 8H13M13 8L9 4M13 8L9 12" />
-    </svg>
-  );
-}
-
-function LinkIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 text-primary"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M6.5 9.5a3.5 3.5 0 0 0 5 0l1.5-1.5a3.5 3.5 0 0 0-5-5L6.8 4.2" />
-      <path d="M9.5 6.5a3.5 3.5 0 0 0-5 0L3 8a3.5 3.5 0 0 0 5 5l1.2-1.2" />
-    </svg>
-  );
-}
-
-function TerminalIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 text-primary"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="m3.5 4.5 3.5 3.5-3.5 3.5" />
-      <path d="M8.5 11.5h4" />
-    </svg>
-  );
-}
-
 /**
  * Renders Section 01 (Overview Statistics) on the authenticated dashboard:
- * account-wide project count, monthly project quota usage, active-project
- * endpoint breakdown, and workspace quick-action shortcuts aligned with
- * the Stitch Terracotta design.
+ * account-wide project count, monthly project quota usage, and active-project
+ * endpoint breakdown aligned with the Stitch Terracotta design.
  */
 export function DashboardOverviewStats({
   projectName,
@@ -208,9 +117,6 @@ export function DashboardOverviewStats({
   endpointsLoading,
   endpointsError,
   onRetryEndpoints,
-  onCreateProject,
-  onCreateEndpoint,
-  canCreateEndpoint,
 }: DashboardOverviewStatsProps) {
   const totalEndpoints = endpoints.length;
   const enabledEndpoints = endpoints.filter(
@@ -223,16 +129,16 @@ export function DashboardOverviewStats({
   return (
     <section
       aria-labelledby="overview-stats-heading"
-      className="space-y-4"
+      className="clip-angular-lg flex flex-col gap-6 border border-border bg-surface p-6 lg:p-7"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="font-mono text-[11px] uppercase tracking-wider text-primary">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+        <div className="flex items-center gap-3">
+          <span className="border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold tracking-[0.12em] text-primary">
             01
           </span>
           <h2
             id="overview-stats-heading"
-            className="font-display text-lg font-semibold text-foreground"
+            className="font-display text-xl font-bold tracking-tight text-foreground"
           >
             Overview Statistics
           </h2>
@@ -245,18 +151,18 @@ export function DashboardOverviewStats({
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
         <article
           aria-label="Projects"
-          className="clip-angular-lg flex flex-col justify-between gap-4 border border-border bg-surface p-6"
+          className="flex min-h-[172px] flex-col justify-between gap-5 border border-border bg-surface-elevated p-5 sm:p-6"
         >
           <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
                 Projects
               </p>
               <div className="flex items-baseline gap-2">
-                <span className="font-display text-2xl font-semibold text-foreground">
+                <span className="font-display text-3xl font-bold tracking-tight tabular-nums text-foreground">
                   {NUMBER_FORMATTER.format(projectCount)}
                 </span>
                 <span className="text-xs text-muted-foreground">
@@ -285,19 +191,19 @@ export function DashboardOverviewStats({
 
         <article
           aria-label="Monthly Usage"
-          className="clip-angular-lg flex flex-col justify-between gap-4 border border-border bg-surface p-6"
+          className="flex min-h-[172px] flex-col justify-between gap-5 border border-border bg-surface-elevated p-5 sm:p-6"
         >
           <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
                 Monthly Usage
               </p>
               {usage && !usageLoading && !usageError && (
                 <div className="flex items-baseline gap-2">
-                  <span className="font-display text-2xl font-semibold text-foreground">
+                  <span className="font-display text-3xl font-bold tracking-tight tabular-nums text-foreground">
                     {NUMBER_FORMATTER.format(usage.requestCount)}
                   </span>
-                  <span className="font-mono text-xs text-muted-foreground">
+                  <span className="font-mono text-xs tabular-nums text-muted-foreground">
                     / {NUMBER_FORMATTER.format(usage.quotaLimit)}
                   </span>
                 </div>
@@ -327,14 +233,14 @@ export function DashboardOverviewStats({
               </Button>
             </div>
           ) : usage ? (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <div
                 role="progressbar"
                 aria-label="Monthly quota usage"
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(progressWidth * 10) / 10}
-                className="h-2 w-full overflow-hidden border border-border bg-surface-elevated"
+                className="h-2 w-full overflow-hidden border border-border bg-background"
               >
                 <div
                   className="h-full bg-primary transition-all duration-300"
@@ -342,7 +248,7 @@ export function DashboardOverviewStats({
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-1 2xl:flex-row 2xl:flex-wrap 2xl:items-center 2xl:justify-between 2xl:gap-2">
                 <span className="text-xs text-muted-foreground">
                   {NUMBER_FORMATTER.format(usage.remainingRequests)} remaining (
                   {formatPercentage(usage.percentUsed)})
@@ -361,16 +267,16 @@ export function DashboardOverviewStats({
 
         <article
           aria-label="Endpoint Statistics"
-          className="clip-angular-lg flex flex-col justify-between gap-4 border border-border bg-surface p-6"
+          className="flex min-h-[172px] flex-col justify-between gap-5 border border-border bg-surface-elevated p-5 sm:p-6 md:col-span-2 xl:col-span-1"
         >
           <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
                 Endpoints
               </p>
               {!endpointsLoading && !endpointsError && (
                 <div className="flex items-baseline gap-2">
-                  <span className="font-display text-2xl font-semibold text-foreground">
+                  <span className="font-display text-3xl font-bold tracking-tight tabular-nums text-foreground">
                     {NUMBER_FORMATTER.format(totalEndpoints)}
                   </span>
                   <span className="text-xs text-muted-foreground">
@@ -425,53 +331,6 @@ export function DashboardOverviewStats({
               </Badge>
             </div>
           )}
-        </article>
-
-        <article
-          aria-label="Quick Actions"
-          className="clip-angular-lg flex flex-col justify-between gap-4 border border-border bg-surface p-6"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                Quick Actions
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Workspace shortcuts
-              </p>
-            </div>
-            <BoltIcon />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              leadingIcon={<PlusIcon />}
-              trailingIcon={<ArrowRightIcon />}
-              onClick={onCreateProject}
-            >
-              Create Project
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={<LinkIcon />}
-              disabled={!canCreateEndpoint}
-              onClick={onCreateEndpoint}
-            >
-              Create Endpoint
-            </Button>
-
-            <Link
-              href="/tester"
-              className="inline-flex h-8 items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:border-primary/70 hover:bg-surface active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <TerminalIcon />
-              <span>Test Request</span>
-            </Link>
-          </div>
         </article>
       </div>
     </section>

@@ -214,6 +214,8 @@ describe("DashboardPage", () => {
     const overviewSection = screen.getByRole("region", {
       name: "Overview Statistics",
     });
+    expect(overviewSection.querySelectorAll("article")).toHaveLength(3);
+    expect(within(overviewSection).queryByLabelText("Quick Actions")).toBeNull();
     expect(within(overviewSection).getByText("Payments Sandbox")).toBeDefined();
     const projectsCard = within(overviewSection).getByRole("article", {
       name: "Projects",
@@ -283,7 +285,10 @@ describe("DashboardPage", () => {
       screen.queryByRole("heading", { name: "Create your first project" }),
     ).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    expect(retryButton.className).toContain("h-9");
+    expect(retryButton.className).toContain("sm:h-8");
+    fireEvent.click(retryButton);
     expect(refreshProjectsMock).toHaveBeenCalledTimes(1);
     expect(api.projects.usage).not.toHaveBeenCalled();
     expect(api.endpoints.list).not.toHaveBeenCalled();
@@ -442,8 +447,28 @@ describe("DashboardPage", () => {
       expect(screen.getByText("1 enabled")).toBeDefined();
     });
 
+    // Hero contains Quick Actions group (outside Overview Statistics)
+    const overviewSection = screen.getByRole("region", {
+      name: "Overview Statistics",
+    });
+    const heroQuickActions = screen.getByRole("group", {
+      name: "Quick Actions",
+    });
+    expect(
+      within(overviewSection).queryByRole("button", { name: "Create Project" }),
+    ).toBeNull();
+    const createProjectBtn = within(heroQuickActions).getByRole("button", {
+      name: "Create Project",
+    });
+    expect(createProjectBtn).toBeDefined();
+    expect(createProjectBtn.className).toContain("h-9");
+    expect(createProjectBtn.className).toContain("sm:h-8");
+    expect(
+      within(heroQuickActions).getByRole("button", { name: "Create Endpoint" }),
+    ).toBeDefined();
+
     // Test Request navigates to /tester with focus-visible styling and without Coming soon indication
-    const testRequestLink = screen.getByRole("link", {
+    const testRequestLink = within(heroQuickActions).getByRole("link", {
       name: "Test Request",
     });
     expect(testRequestLink.getAttribute("href")).toBe("/tester");
@@ -451,11 +476,15 @@ describe("DashboardPage", () => {
     expect(screen.queryByText("Coming soon")).toBeNull();
 
     // Create Project opens shared project dialog
-    fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
+    fireEvent.click(
+      within(heroQuickActions).getByRole("button", { name: "Create Project" }),
+    );
     expect(openCreateProjectMock).toHaveBeenCalledTimes(1);
 
     // Create Endpoint opens dialog, creates endpoint, and refreshes endpoint stats
-    fireEvent.click(screen.getByRole("button", { name: "Create Endpoint" }));
+    fireEvent.click(
+      within(heroQuickActions).getByRole("button", { name: "Create Endpoint" }),
+    );
     expect(
       screen.getByRole("dialog", { name: "Create Endpoint" }),
     ).toBeDefined();
