@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { api, ApiError } from "../../../lib/api";
 import {
@@ -160,8 +160,15 @@ describe("ProjectProvider & ProjectSwitcher", () => {
 
     expect(screen.getByTestId("active-id").textContent).toBe("none");
     expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBeNull();
-    const select = screen.getByLabelText("Active project") as HTMLSelectElement;
-    expect(select.disabled).toBe(true);
+    const trigger = screen.getByRole("button", {
+      name: /Active project/i,
+    }) as HTMLButtonElement;
+    expect(trigger.disabled).toBe(false);
+    expect(trigger.textContent).toContain("No projects available");
+
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("menu", { name: "Project selector menu" });
+    expect(within(menu).getByText("No projects available")).toBeDefined();
   });
 
   it("persists active project changes when switching via ProjectSwitcher", async () => {
@@ -177,9 +184,31 @@ describe("ProjectProvider & ProjectSwitcher", () => {
       expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
     });
 
-    const select = screen.getByLabelText("Active project") as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: PROJECT_B.id } });
+    const trigger = screen.getByRole("button", {
+      name: `Active project: ${PROJECT_A.name}`,
+    });
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu", { name: "Project selector menu" });
+    expect(trigger.getAttribute("aria-controls")).toBe(menu.id);
+
+    const activeOption = within(menu).getByRole("menuitemradio", {
+      name: PROJECT_A.name,
+    });
+    expect(activeOption.getAttribute("aria-checked")).toBe("true");
+    expect(activeOption.querySelector("svg")).not.toBeNull();
+
+    const secondOption = within(menu).getByRole("menuitemradio", {
+      name: PROJECT_B.name,
+    });
+    expect(secondOption.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(secondOption);
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_B.id);
     expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBe(
       PROJECT_B.id,
@@ -236,8 +265,13 @@ describe("ProjectProvider & ProjectSwitcher", () => {
       expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
     });
 
-    const select = screen.getByLabelText("Active project") as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: PROJECT_B.id } });
+    const trigger = screen.getByRole("button", {
+      name: `Active project: ${PROJECT_A.name}`,
+    });
+    fireEvent.click(trigger);
+    fireEvent.click(
+      screen.getByRole("menuitemradio", { name: PROJECT_B.name }),
+    );
     expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_B.id);
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -680,5 +714,63 @@ describe("ProjectProvider & ProjectSwitcher", () => {
       expect(screen.getByTestId("ids").textContent).toBe("");
     });
     expect(screen.getByTestId("active-id").textContent).toBe("none");
+  });
+
+  it("supports keyboard navigation, Escape focus restoration, and outside-click dismissal in ProjectSwitcher", async () => {
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A, PROJECT_B]);
+
+    render(
+      <ProjectProvider>
+        <TestConsumer />
+      </ProjectProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-id").textContent).toBe(PROJECT_A.id);
+    });
+
+    const trigger = screen.getByRole("button", {
+      name: `Active project: ${PROJECT_A.name}`,
+    });
+
+    // ArrowDown opens menu and navigates with ArrowDown/ArrowUp/Home/End
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const menu = screen.getByRole("menu", { name: "Project selector menu" });
+    const itemA = within(menu).getByRole("menuitemradio", {
+      name: PROJECT_A.name,
+    });
+    const itemB = within(menu).getByRole("menuitemradio", {
+      name: PROJECT_B.name,
+    });
+    expect(document.activeElement).toBe(itemA);
+
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(itemB);
+
+    fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(itemA);
+
+    fireEvent.keyDown(menu, { key: "End" });
+    expect(document.activeElement).toBe(itemB);
+
+    fireEvent.keyDown(menu, { key: "Home" });
+    expect(document.activeElement).toBe(itemA);
+
+    // Escape closes menu and restores focus to trigger
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // ArrowUp opens menu on last item, click/outside mousedown dismisses
+    fireEvent.keyDown(trigger, { key: "ArrowUp" });
+    const reopenedMenu = screen.getByRole("menu", {
+      name: "Project selector menu",
+    });
+    expect(document.activeElement).toBe(
+      within(reopenedMenu).getByRole("menuitemradio", { name: PROJECT_B.name }),
+    );
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });

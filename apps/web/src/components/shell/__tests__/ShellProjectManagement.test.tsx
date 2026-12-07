@@ -139,7 +139,7 @@ describe("Shell project management integration", () => {
     vi.restoreAllMocks();
   });
 
-  it("mounts only one instance of each project dialog and omits Rename/Delete when no projects exist", async () => {
+  it("mounts only one instance of each project dialog and shows only New Project in menu when no projects exist", async () => {
     vi.mocked(api.projects.list).mockResolvedValueOnce([]);
 
     const { container } = render(
@@ -148,27 +148,50 @@ describe("Shell project management integration", () => {
       </AppShell>,
     );
 
+    const sidebar = screen.getByRole("complementary", {
+      name: "Primary sidebar",
+    });
+
     await waitFor(() => {
       expect(
-        screen.getAllByRole("button", { name: "New Project" }).length,
-      ).toBeGreaterThanOrEqual(1);
+        within(sidebar).getByRole("button", {
+          name: "Active project: No projects available",
+        }),
+      ).toBeDefined();
     });
 
     // Only 1 MobileNav dialog + 3 project dialogs = 4 total <dialog> elements
     const dialogs = container.querySelectorAll("dialog");
     expect(dialogs).toHaveLength(4);
-    expect(
-      container.querySelectorAll("h2").length,
-    ).toBe(3);
+    expect(container.querySelectorAll("h2").length).toBe(3);
 
-    const sidebar = screen.getByRole("complementary", {
-      name: "Primary sidebar",
+    // Management actions stay hidden until dropdown opens
+    expect(
+      within(sidebar).queryByRole("menuitem", { name: "New Project" }),
+    ).toBeNull();
+
+    // Opening dropdown exposes New Project only, omitting Rename/Delete
+    fireEvent.click(
+      within(sidebar).getByRole("button", {
+        name: "Active project: No projects available",
+      }),
+    );
+    const menu = within(sidebar).getByRole("menu", {
+      name: "Project selector menu",
     });
-    expect(within(sidebar).queryByRole("button", { name: "Rename" })).toBeNull();
-    expect(within(sidebar).queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(within(menu).getByText("PROJECTS")).toBeDefined();
+    expect(
+      within(menu).getByRole("menuitem", { name: "New Project" }),
+    ).toBeDefined();
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Rename Project" }),
+    ).toBeNull();
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Delete Project" }),
+    ).toBeNull();
   });
 
-  it("switches projects, creates, renames, and deletes via Sidebar with single shared dialogs", async () => {
+  it("switches projects, creates, renames, and deletes via ProjectSwitcher dropdown with single shared dialogs", async () => {
     const createdProject = {
       id: "proj-3",
       name: "Billing Sandbox",
@@ -197,20 +220,49 @@ describe("Shell project management integration", () => {
 
     await waitFor(() => {
       expect(
-        within(sidebar).getByRole("button", { name: "Rename" }),
+        within(sidebar).getByRole("button", {
+          name: `Active project: ${PROJECT_A.name}`,
+        }),
       ).toBeDefined();
     });
 
-    // Switch project via Select
-    const select = within(sidebar).getByLabelText(
-      "Active project",
-    ) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: PROJECT_B.id } });
+    // Open dropdown and switch project
+    fireEvent.click(
+      within(sidebar).getByRole("button", {
+        name: `Active project: ${PROJECT_A.name}`,
+      }),
+    );
+    let menu = within(sidebar).getByRole("menu", {
+      name: "Project selector menu",
+    });
+    const projectItem = within(menu).getByRole("menuitemradio", {
+      name: PROJECT_B.name,
+    });
+    expect(projectItem.className).toContain("min-h-[36px]");
+    expect(projectItem.className).toContain("lg:min-h-0");
+
+    const createMenuItem = within(menu).getByRole("menuitem", {
+      name: "New Project",
+    });
+    expect(createMenuItem.className).toContain("min-h-[36px]");
+    expect(createMenuItem.className).toContain("lg:min-h-0");
+
+    fireEvent.click(projectItem);
+    expect(within(sidebar).queryByRole("menu")).toBeNull();
+
     const header = screen.getByRole("banner");
     expect(within(header).getByText(PROJECT_B.name)).toBeDefined();
 
-    // Create via Sidebar New Project button
-    fireEvent.click(within(sidebar).getByRole("button", { name: "New Project" }));
+    // Create via dropdown New Project action (dropdown closes before dialog opens)
+    fireEvent.click(
+      within(sidebar).getByRole("button", {
+        name: `Active project: ${PROJECT_B.name}`,
+      }),
+    );
+    menu = within(sidebar).getByRole("menu", { name: "Project selector menu" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "New Project" }));
+    expect(within(sidebar).queryByRole("menu")).toBeNull();
+
     const createDialog = screen.getByRole("dialog", { name: "Create Project" });
     fireEvent.change(within(createDialog).getByLabelText(/Project Name/i), {
       target: { value: "Billing Sandbox" },
@@ -226,8 +278,18 @@ describe("Shell project management integration", () => {
     });
     expect(within(header).getByText("Billing Sandbox")).toBeDefined();
 
-    // Rename active project
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Rename" }));
+    // Rename active project via dropdown Rename Project action
+    fireEvent.click(
+      within(sidebar).getByRole("button", {
+        name: "Active project: Billing Sandbox",
+      }),
+    );
+    menu = within(sidebar).getByRole("menu", { name: "Project selector menu" });
+    fireEvent.click(
+      within(menu).getByRole("menuitem", { name: "Rename Project" }),
+    );
+    expect(within(sidebar).queryByRole("menu")).toBeNull();
+
     const renameDialog = screen.getByRole("dialog", { name: "Rename Project" });
     const renameInput = within(renameDialog).getByLabelText(
       /Project Name/i,
@@ -245,8 +307,18 @@ describe("Shell project management integration", () => {
     });
     expect(within(header).getByText("Billing Prod")).toBeDefined();
 
-    // Delete active project -> falls back to newest remaining (PROJECT_A)
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Delete" }));
+    // Delete active project via dropdown Delete Project action -> falls back to newest remaining (PROJECT_A)
+    fireEvent.click(
+      within(sidebar).getByRole("button", {
+        name: "Active project: Billing Prod",
+      }),
+    );
+    menu = within(sidebar).getByRole("menu", { name: "Project selector menu" });
+    fireEvent.click(
+      within(menu).getByRole("menuitem", { name: "Delete Project" }),
+    );
+    expect(within(sidebar).queryByRole("menu")).toBeNull();
+
     const deleteDialog = screen.getByRole("dialog", {
       name: "Delete Project?",
     });
@@ -293,16 +365,30 @@ describe("Shell project management integration", () => {
 
     await waitFor(() => {
       expect(
-        within(sidebar).getByRole("button", { name: "New Project" }),
+        within(sidebar).getByRole("button", {
+          name: `Active project: ${PROJECT_A.name}`,
+        }),
       ).toBeDefined();
     });
 
-    // Open MobileNav, then click New Project inside MobileNav
+    // Open MobileNav, open dropdown, press Escape (closes dropdown without closing MobileNav), then open New Project
     fireEvent.click(trigger);
     expect(mobileDialog.open).toBe(true);
 
+    const mobileSwitcherBtn = within(mobileDialog).getByRole("button", {
+      name: `Active project: ${PROJECT_A.name}`,
+    });
+    fireEvent.click(mobileSwitcherBtn);
+    const mobileMenu = within(mobileDialog).getByRole("menu", {
+      name: "Project selector menu",
+    });
+    fireEvent.keyDown(mobileMenu, { key: "Escape" });
+    expect(within(mobileDialog).queryByRole("menu")).toBeNull();
+    expect(mobileDialog.open).toBe(true);
+
+    fireEvent.click(mobileSwitcherBtn);
     fireEvent.click(
-      within(mobileDialog).getByRole("button", { name: "New Project" }),
+      within(mobileDialog).getByRole("menuitem", { name: "New Project" }),
     );
 
     expect(mobileDialog.open).toBe(false);
@@ -336,7 +422,9 @@ describe("Shell project management integration", () => {
 
     await waitFor(() => {
       expect(
-        within(sidebar).getByRole("button", { name: "Rename" }),
+        within(sidebar).getByRole("button", {
+          name: `Active project: ${PROJECT_A.name}`,
+        }),
       ).toBeDefined();
     });
 
@@ -344,7 +432,12 @@ describe("Shell project management integration", () => {
     fireEvent.click(trigger);
     expect(mobileDialog.open).toBe(true);
     fireEvent.click(
-      within(mobileDialog).getByRole("button", { name: "Rename" }),
+      within(mobileDialog).getByRole("button", {
+        name: `Active project: ${PROJECT_A.name}`,
+      }),
+    );
+    fireEvent.click(
+      within(mobileDialog).getByRole("menuitem", { name: "Rename Project" }),
     );
     expect(mobileDialog.open).toBe(false);
 
@@ -367,7 +460,12 @@ describe("Shell project management integration", () => {
     fireEvent.click(trigger);
     expect(mobileDialog.open).toBe(true);
     fireEvent.click(
-      within(mobileDialog).getByRole("button", { name: "Delete" }),
+      within(mobileDialog).getByRole("button", {
+        name: `Active project: ${PROJECT_A.name}`,
+      }),
+    );
+    fireEvent.click(
+      within(mobileDialog).getByRole("menuitem", { name: "Delete Project" }),
     );
     expect(mobileDialog.open).toBe(false);
 
