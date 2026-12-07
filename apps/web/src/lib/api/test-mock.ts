@@ -1,10 +1,9 @@
 import type {
   SupportedHttpMethod,
   TestMockExecutionResult,
-  TestMockRequest,
 } from "../test-runner";
 import { ApiError } from "./client";
-import type { RequestOptions } from "./types";
+import type { RequestOptions, TestMockExecuteRequest } from "./types";
 
 export const TEST_MOCK_DEFAULT_UPSTREAM_TIMEOUT_MS = 35_000;
 export const TEST_MOCK_MAX_INCOMING_ENVELOPE_BYTES = 8_388_608; // 8 MiB
@@ -44,7 +43,8 @@ export const TEST_MOCK_FORBIDDEN_HEADERS = new Set([
   "proxy-authenticate",
 ]);
 
-const ENDPOINT_PUBLIC_ID_REGEX = /^ep_[A-Za-z0-9_-]{16,64}$/;
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEADER_NAME_REGEX = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
 const HEADER_VALUE_SAFE_REGEX = /^[\t\x20-\x7E\x80-\xFF]*$/;
 const CONTROL_CHARACTERS_REGEX = /[\x00-\x1f\x7f]/;
@@ -62,7 +62,8 @@ export interface TestMockKeyValueRow {
 }
 
 export interface BuildTestMockRequestInput {
-  endpointPublicId: string;
+  projectId: string;
+  endpointId: string;
   path: string;
   method: SupportedHttpMethod;
   queryRows?: TestMockKeyValueRow[];
@@ -71,7 +72,7 @@ export interface BuildTestMockRequestInput {
 }
 
 export interface BuildTestMockRequestResult {
-  payload?: TestMockRequest;
+  payload?: TestMockExecuteRequest;
   strippedForbiddenHeaders: string[];
   error?: string;
 }
@@ -141,7 +142,7 @@ function isExecutionResult(value: unknown): value is TestMockExecutionResult {
  * and preserves browser AbortError.
  */
 export async function executeTestMock(
-  input: TestMockRequest,
+  input: TestMockExecuteRequest,
   options?: RequestOptions,
 ): Promise<TestMockExecutionResult> {
   const signal = options?.signal;
@@ -253,18 +254,20 @@ export async function executeTestMock(
   });
 }
 
-export function validateTestMockEndpointPublicId(rawPublicId: string): {
-  endpointPublicId?: string;
+export function validateTestMockUuid(
+  rawId: string,
+  fieldName: string,
+): {
+  id?: string;
   error?: string;
 } {
-  const trimmed = rawPublicId.trim();
-  if (!ENDPOINT_PUBLIC_ID_REGEX.test(trimmed)) {
+  const trimmed = rawId.trim();
+  if (!UUID_REGEX.test(trimmed)) {
     return {
-      error:
-        "Invalid endpointPublicId format. Expected 'ep_' followed by 16-64 URL-safe characters",
+      error: `Invalid ${fieldName} format. Expected a valid UUID`,
     };
   }
-  return { endpointPublicId: trimmed };
+  return { id: trimmed.toLowerCase() };
 }
 
 export function validateAndNormalizeTestMockPath(rawPath: string): {
@@ -550,13 +553,19 @@ export function validateTestMockMethodAndBody(
 export function validateAndBuildTestMockRequest(
   input: BuildTestMockRequestInput,
 ): BuildTestMockRequestResult {
-  const publicIdResult = validateTestMockEndpointPublicId(
-    input.endpointPublicId,
-  );
-  if (publicIdResult.error || !publicIdResult.endpointPublicId) {
+  const projectIdResult = validateTestMockUuid(input.projectId, "projectId");
+  if (projectIdResult.error || !projectIdResult.id) {
     return {
       strippedForbiddenHeaders: [],
-      error: publicIdResult.error ?? "Invalid endpointPublicId",
+      error: projectIdResult.error ?? "Invalid projectId",
+    };
+  }
+
+  const endpointIdResult = validateTestMockUuid(input.endpointId, "endpointId");
+  if (endpointIdResult.error || !endpointIdResult.id) {
+    return {
+      strippedForbiddenHeaders: [],
+      error: endpointIdResult.error ?? "Invalid endpointId",
     };
   }
 
@@ -595,8 +604,9 @@ export function validateAndBuildTestMockRequest(
     };
   }
 
-  const payload: TestMockRequest = {
-    endpointPublicId: publicIdResult.endpointPublicId,
+  const payload: TestMockExecuteRequest = {
+    projectId: projectIdResult.id,
+    endpointId: endpointIdResult.id,
     path: pathResult.path,
     method: methodAndBodyResult.method,
     ...(queryResult.query ? { query: queryResult.query } : {}),

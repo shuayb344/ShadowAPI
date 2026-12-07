@@ -17,17 +17,19 @@ import {
   TEST_MOCK_MAX_REQUEST_BODY_BYTES,
   validateAndBuildTestMockRequest,
   validateAndNormalizeTestMockPath,
-  validateTestMockEndpointPublicId,
   validateTestMockHeaderRows,
   validateTestMockMethodAndBody,
   validateTestMockQueryRows,
+  validateTestMockUuid,
 } from "../test-mock";
-import type { TestMockExecutionResult, TestMockRequest } from "../types";
+import type { TestMockExecuteRequest, TestMockExecutionResult } from "../types";
 
-const VALID_PUBLIC_ID = "ep_1234567890abcdef";
+const VALID_PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+const VALID_ENDPOINT_ID = "22222222-2222-4222-8222-222222222222";
 
-const SAMPLE_REQUEST: TestMockRequest = {
-  endpointPublicId: VALID_PUBLIC_ID,
+const SAMPLE_REQUEST: TestMockExecuteRequest = {
+  projectId: VALID_PROJECT_ID,
+  endpointId: VALID_ENDPOINT_ID,
   path: "/users",
   method: "GET",
 };
@@ -124,12 +126,22 @@ describe("api.testMock client and validation helpers", () => {
       expect(result).toEqual(abortedResult);
     });
 
-    it("throws ApiError for HTTP 400, 413, and 500 runner errors", async () => {
+    it("throws ApiError for HTTP 400, 401, 404, 413, and 500 runner errors", async () => {
       const errorCases = [
         {
           status: 400,
           error: "Bad Request",
           message: "Path traversal segments are not permitted",
+        },
+        {
+          status: 401,
+          error: "Unauthorized",
+          message: "Authentication required",
+        },
+        {
+          status: 404,
+          error: "Not Found",
+          message: "Resource not found",
         },
         {
           status: 413,
@@ -195,16 +207,26 @@ describe("api.testMock client and validation helpers", () => {
     });
   });
 
-  describe("validateTestMockEndpointPublicId and validateAndNormalizeTestMockPath", () => {
-    it("validates endpointPublicId format matching backend", () => {
-      expect(validateTestMockEndpointPublicId(` ${VALID_PUBLIC_ID} `)).toEqual({
-        endpointPublicId: VALID_PUBLIC_ID,
+  describe("validateTestMockUuid and validateAndNormalizeTestMockPath", () => {
+    it("validates UUID format for projectId and endpointId and normalizes uppercase UUIDs to lowercase", () => {
+      expect(
+        validateTestMockUuid(` ${VALID_PROJECT_ID} `, "projectId"),
+      ).toEqual({
+        id: VALID_PROJECT_ID,
       });
-      expect(validateTestMockEndpointPublicId("bad-id").error).toContain(
-        "endpointPublicId",
+      expect(
+        validateTestMockUuid(
+          "  11111111-1111-4111-8111-AABBCCDDEEFF  ",
+          "endpointId",
+        ),
+      ).toEqual({
+        id: "11111111-1111-4111-8111-aabbccddeeff",
+      });
+      expect(validateTestMockUuid("bad-id", "projectId").error).toContain(
+        "projectId",
       );
-      expect(validateTestMockEndpointPublicId("ep_short").error).toContain(
-        "endpointPublicId",
+      expect(validateTestMockUuid("", "endpointId").error).toContain(
+        "endpointId",
       );
     });
 
@@ -433,9 +455,28 @@ describe("api.testMock client and validation helpers", () => {
       ).toContain("1 MiB");
     });
 
-    it("builds clean TestMockRequest payloads via validateAndBuildTestMockRequest", () => {
+    it("builds clean TestMockExecuteRequest payloads via validateAndBuildTestMockRequest and rejects invalid UUIDs", () => {
+      expect(
+        validateAndBuildTestMockRequest({
+          projectId: "bad-project",
+          endpointId: VALID_ENDPOINT_ID,
+          path: "orders",
+          method: "GET",
+        }).error,
+      ).toContain("projectId");
+
+      expect(
+        validateAndBuildTestMockRequest({
+          projectId: VALID_PROJECT_ID,
+          endpointId: "bad-endpoint",
+          path: "orders",
+          method: "GET",
+        }).error,
+      ).toContain("endpointId");
+
       const built = validateAndBuildTestMockRequest({
-        endpointPublicId: VALID_PUBLIC_ID,
+        projectId: VALID_PROJECT_ID,
+        endpointId: VALID_ENDPOINT_ID,
         path: "orders",
         method: "POST",
         queryRows: [{ key: "expand", value: "items" }],
@@ -449,7 +490,8 @@ describe("api.testMock client and validation helpers", () => {
       expect(built.error).toBeUndefined();
       expect(built.strippedForbiddenHeaders).toEqual(["cookie"]);
       expect(built.payload).toEqual({
-        endpointPublicId: VALID_PUBLIC_ID,
+        projectId: VALID_PROJECT_ID,
+        endpointId: VALID_ENDPOINT_ID,
         path: "/orders",
         method: "POST",
         query: { expand: "items" },
@@ -642,7 +684,8 @@ describe("api.testMock client and validation helpers", () => {
 
     it("strips duplicate forbidden headers without error and omits headers key when only forbidden headers are present", () => {
       const result = validateAndBuildTestMockRequest({
-        endpointPublicId: VALID_PUBLIC_ID,
+        projectId: VALID_PROJECT_ID,
+        endpointId: VALID_ENDPOINT_ID,
         path: "/users",
         method: "GET",
         headerRows: [
@@ -654,7 +697,8 @@ describe("api.testMock client and validation helpers", () => {
       expect(result.error).toBeUndefined();
       expect(result.strippedForbiddenHeaders).toEqual(["cookie", "cookie"]);
       expect(result.payload).toEqual({
-        endpointPublicId: VALID_PUBLIC_ID,
+        projectId: VALID_PROJECT_ID,
+        endpointId: VALID_ENDPOINT_ID,
         path: "/users",
         method: "GET",
       });

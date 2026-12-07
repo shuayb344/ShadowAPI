@@ -1011,7 +1011,7 @@ deployment (Phase 6).
 
 ## ADR-022 — Built-in request tester execution runner and server route
 
-- **Status:** Accepted (Stage 1 implemented and verified; Stage 2 UI pending)
+- **Status:** Accepted (Stage 1 execution infrastructure and Task 2A security hardening implemented locally; Task 2B Request Tester UI not started)
 - **Context:** The built-in request tester needs to safely execute HTTP requests from the Next.js frontend against the Express mock engine on behalf of developers inspecting mock behaviors. Running requests directly from the user's browser would subject tester requests to browser CORS restrictions, prevent inspection of forbidden headers, and risk SSRF or path traversal if not strictly mediated.
 - **Decision:**
   - **Architecture:** Browser client communicates with a secure Next.js server route (`POST /api/test-mock`), which executes upstream requests against the Express mock engine (`/mock/:publicId/:path`) via a dedicated server-side execution runner (`apps/web/src/lib/test-runner.ts`).
@@ -1047,7 +1047,13 @@ deployment (Phase 6).
     - `export const runtime = "nodejs"`
     - `export const dynamic = "force-dynamic"`
     - `export const maxDuration = 60`
-  - **Implementation Status:** Stage 1 (server route and execution runner) is implemented and verified with 51 automated tests (10 route handler tests and 41 runner unit tests). Stage 2 (the frontend Request Tester UI) is not yet implemented. **Nothing is deployed.**
+  - **Update (Task 2A Security Hardening — 2026-12-07):**
+    - **Authenticated Next.js Execution:** `POST /api/test-mock` rejects requests without a session cookie (`401`) and enforces authenticated execution rather than acting as an unauthenticated relay.
+    - **Required `projectId` and `endpointId`:** The browser client contract (`TestMockExecuteRequest` in `apps/web/src/lib/api/types.ts` and `validateAndBuildTestMockRequest` in `apps/web/src/lib/api/test-mock.ts`) requires valid trimmed, lowercased UUIDs for `projectId` and `endpointId` (plus validated path/method/body/headers/query checked pre-upstream). Any browser-supplied `endpointPublicId` is ignored and never trusted.
+    - **Express Session & Ownership Verification:** Before executing `/mock`, Next.js issues a server-to-server `GET /api/projects/:projectId/endpoints/:endpointId` call against `API_BASE_URL` forwarding only `cookie` and `accept: application/json` (`redirect: "manual"`, `cache: "no-store"`, `10_000 ms` bounded timeout via `AbortSignal.timeout` combined with `request.signal`). Express enforces `requireAuth` (Better Auth `401`) and single-query `INNER JOIN` project/endpoint ownership isolation (`404` generic `"Resource not found"`). Upstream verification failures/malformed payloads fail closed (`502` or `504` timeout, with client abort `499` taking precedence) without exposing `API_BASE_URL`.
+    - **Authoritative Server-Derived `endpointPublicId`:** `POST /api/test-mock` verifies `endpoint.id === endpointId && endpoint.projectId === projectId` and validates `endpoint.publicId` from Express's `200` response, then constructs the internal `TestMockRequest` passed to `executeTestRequest` exclusively from that verified `publicId`.
+    - **No Express or Schema Changes Required:** Achieved end-to-end authentication and multi-tenant ownership verification entirely by reusing Express's existing endpoint-detail API with zero backend or PostgreSQL schema changes.
+  - **Implementation Status:** Stage 1 (server execution runner) and Task 2A (authenticated ownership hardening, uncommitted on top of `2f938df`) are implemented and locally verified with 16 route handler tests (`apps/web/src/app/api/test-mock/route.test.ts`), 42 runner unit tests (`apps/web/src/lib/test-runner.test.ts`), and 18 API client tests (`apps/web/src/lib/api/__tests__/test-mock.test.ts`), within a full frontend suite pass of 426 tests across 34 files, `tsc`, and `next build`. Live multi-process integration remains unverified; Task 2B (the Request Tester UI) has not started. **Nothing is deployed.**
 
 ---
 
@@ -1076,4 +1082,4 @@ deployment (Phase 6).
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD, route path normalization, route CRUD, and public mock routing with HEAD/GET fallback implemented and verified |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted — atomic monthly quota admission service, failure simulation, and mock serving integration implemented and verified (429 Too Many Requests, HEAD suppression, fail closed) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
-| 022 | Built-in request tester execution runner and server route | Accepted — Stage 1 server execution route and runner implemented and tested; Request Tester UI pending |
+| 022 | Built-in request tester execution runner and server route | Accepted — Stage 1 execution infrastructure and Task 2A security hardening implemented locally (`projectId`/`endpointId` Express verification); Task 2B Request Tester UI pending |

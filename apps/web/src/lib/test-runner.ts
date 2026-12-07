@@ -50,6 +50,7 @@ const FORBIDDEN_HEADERS = new Set([
 ]);
 
 const ENDPOINT_PUBLIC_ID_REGEX = /^ep_[A-Za-z0-9_-]{16,64}$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEADER_NAME_REGEX = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
 const HEADER_VALUE_SAFE_REGEX = /^[\t\x20-\x7E\x80-\xFF]*$/;
 const CONTROL_CHARACTERS_REGEX = /[\x00-\x1f\x7f]/;
@@ -398,6 +399,56 @@ export function validateMethodAndBody(
   }
 
   return { method: upperMethod, body: undefined };
+}
+
+/**
+ * Validates that an identifier is a non-empty UUID string.
+ */
+export function validateUuid(rawId: unknown, fieldName: string): string {
+  if (typeof rawId !== "string" || !UUID_REGEX.test(rawId.trim())) {
+    throw new TestRunnerValidationError(`Invalid ${fieldName} format. Expected a valid UUID`);
+  }
+
+  return rawId.trim().toLowerCase();
+}
+
+export interface RawTestRequestPayload {
+  path?: unknown;
+  method?: unknown;
+  query?: unknown;
+  headers?: unknown;
+  body?: unknown;
+}
+
+/**
+ * Validates request execution fields without requiring an upstream call.
+ */
+export function validateTestRequestPayload(
+  payload: RawTestRequestPayload,
+): Omit<TestMockRequest, "endpointPublicId"> {
+  const path = validateAndNormalizePath(payload.path);
+  const { method, body } = validateMethodAndBody(payload.method, payload.body);
+  const headers = validateAndFilterHeaders(payload.headers);
+  const queryParams = validateAndBuildQuery(payload.query);
+
+  const query: Record<string, string | string[]> = {};
+  for (const key of new Set(queryParams.keys())) {
+    const values = queryParams.getAll(key);
+    Object.defineProperty(query, key, {
+      value: values.length === 1 ? values[0] : values,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  return {
+    path,
+    method,
+    ...(queryParams.size > 0 ? { query } : {}),
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    ...(body !== undefined ? { body } : {}),
+  };
 }
 
 /**

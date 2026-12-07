@@ -237,6 +237,16 @@ export interface HistoryListResponse {
   pagination: HistoryPagination;
 }
 
+export interface TestMockExecuteRequest {
+  projectId: string;
+  endpointId: string;
+  path: string;
+  method: import("../test-runner").SupportedHttpMethod;
+  query?: Record<string, string | string[]>;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
 export type {
   SupportedHttpMethod,
   TestMockExecutionResult,

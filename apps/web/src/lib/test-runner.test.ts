@@ -25,6 +25,7 @@ import {
   validateAndNormalizePath,
   validateEndpointPublicId,
   validateMethodAndBody,
+  validateUuid,
 } from "./test-runner";
 
 describe("Test Runner Unit Tests", () => {
@@ -690,6 +691,17 @@ describe("Test Runner Unit Tests", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("UUID normalization", () => {
+    it("trims whitespace and normalizes uppercase UUIDs to lowercase", () => {
+      expect(
+        validateUuid("  11111111-1111-4111-8111-AAAAAAAAAAAA  ", "projectId"),
+      ).toBe("11111111-1111-4111-8111-aaaaaaaaaaaa");
+      expect(() => validateUuid("not-a-uuid", "endpointId")).toThrow(
+        TestRunnerValidationError,
+      );
     });
   });
 });
