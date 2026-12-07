@@ -208,8 +208,8 @@ export default function EndpointsPage() {
   return (
     <div className="space-y-6">
       <section className="flex flex-col gap-4 border border-border bg-surface p-6 clip-angular sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-wider text-primary">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-xs uppercase tracking-wider text-primary">
             {activeProject ? `Project: ${activeProject.name}` : "Registry"}
           </p>
           <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-foreground">
@@ -222,6 +222,7 @@ export default function EndpointsPage() {
 
         <Button
           variant="primary"
+          className="w-full shrink-0 sm:w-auto"
           disabled={!activeProjectId}
           onClick={() => setCreateDialogOpen(true)}
         >
@@ -293,9 +294,9 @@ export default function EndpointsPage() {
           >
             No endpoints yet
           </h2>
-          <p className="mt-2 max-w-md text-sm text-muted-foreground">
+          <p className="mt-2 max-w-md break-words text-sm text-muted-foreground">
             Create your first mock endpoint in{" "}
-            <span className="font-medium text-foreground">
+            <span className="font-medium break-words text-foreground">
               {activeProject?.name ?? "this project"}
             </span>{" "}
             to generate a public routing ID and configure routes.

@@ -27,26 +27,38 @@ export function formatEndpointCreatedDate(isoDate: string): string {
 export function EndpointRegistryTable({ endpoints }: EndpointRegistryTableProps) {
   return (
     <div className="border border-border bg-surface clip-angular">
-      <div className="overflow-x-auto">
+      <div className="shadowapi-scrollbar overflow-x-auto">
         <table
           aria-label="Endpoints"
-          className="w-full min-w-[640px] border-collapse text-left text-sm"
+          className="w-full border-collapse text-left text-sm"
         >
           <thead>
             <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-              <th scope="col" className="px-4 py-3 font-medium">
+              <th scope="col" className="px-2.5 py-3 font-medium sm:px-4">
                 Name
               </th>
-              <th scope="col" className="px-4 py-3 font-medium">
+              <th
+                scope="col"
+                className="hidden px-2.5 py-3 font-medium sm:table-cell sm:px-4"
+              >
                 Public ID
               </th>
-              <th scope="col" className="px-4 py-3 font-medium">
+              <th
+                scope="col"
+                className="whitespace-nowrap px-2.5 py-3 font-medium sm:px-4"
+              >
                 Status
               </th>
-              <th scope="col" className="px-4 py-3 font-medium">
+              <th
+                scope="col"
+                className="hidden whitespace-nowrap px-2.5 py-3 font-medium xl:table-cell xl:px-4"
+              >
                 Created
               </th>
-              <th scope="col" className="px-4 py-3 text-right font-medium">
+              <th
+                scope="col"
+                className="whitespace-nowrap px-2.5 py-3 text-right font-medium sm:px-4"
+              >
                 Actions
               </th>
             </tr>
@@ -57,28 +69,44 @@ export function EndpointRegistryTable({ endpoints }: EndpointRegistryTableProps)
                 key={endpoint.id}
                 className="transition-colors hover:bg-surface-elevated/60"
               >
-                <td className="px-4 py-3.5 font-medium text-foreground">
-                  {endpoint.name}
+                <td className="px-2.5 py-3 font-medium text-foreground sm:px-4 sm:py-3.5">
+                  <span className="block max-w-[110px] break-words sm:max-w-[150px] xl:max-w-[260px] 2xl:max-w-sm">
+                    {endpoint.name}
+                  </span>
                 </td>
-                <td className="px-4 py-3.5">
-                  <code className="border border-border bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                <td className="hidden px-2.5 py-3 sm:table-cell sm:px-4 sm:py-3.5">
+                  <code
+                    title={endpoint.publicId}
+                    className="inline-block max-w-[140px] truncate align-middle border border-border bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground xl:max-w-[260px] 2xl:max-w-[340px]"
+                  >
                     {endpoint.publicId}
                   </code>
                 </td>
-                <td className="px-4 py-3.5">
+                <td className="whitespace-nowrap px-2.5 py-3 sm:px-4 sm:py-3.5">
                   <Badge variant={endpoint.isEnabled ? "success" : "outline"}>
                     {endpoint.isEnabled ? "Enabled" : "Disabled"}
                   </Badge>
                 </td>
-                <td className="px-4 py-3.5 font-mono text-xs text-muted-foreground">
+                <td className="hidden whitespace-nowrap px-2.5 py-3 font-mono text-xs text-muted-foreground xl:table-cell xl:px-4 xl:py-3.5">
                   {formatEndpointCreatedDate(endpoint.createdAt)}
                 </td>
-                <td className="px-4 py-3.5 text-right">
+                <td className="whitespace-nowrap px-2.5 py-3 text-right sm:px-4 sm:py-3.5">
                   <Link
                     href={`/endpoints/${endpoint.id}`}
-                    className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/70 hover:text-primary"
+                    className="inline-flex h-9 items-center justify-center gap-1.5 border border-primary/45 bg-primary/10 px-3 text-xs font-semibold text-primary transition-colors duration-150 hover:border-primary hover:bg-primary/20 active:bg-primary/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:h-8"
                   >
-                    Details
+                    <span>Details</span>
+                    <svg
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="square"
+                    >
+                      <path d="M3 8H13M13 8L9 4M13 8L9 12" />
+                    </svg>
                   </Link>
                 </td>
               </tr>

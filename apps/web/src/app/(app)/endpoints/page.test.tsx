@@ -269,6 +269,100 @@ describe("EndpointsPage (/endpoints)", () => {
       expect(detailLinks[2].getAttribute("href")).toBe(`/endpoints/${ENDPOINT_THREE.id}`);
     });
 
+    it("configures progressive responsive column visibility on headers and body cells, wrapping/truncation caps, and Details links", async () => {
+      const longProject = {
+        ...PROJECT_ONE,
+        name: "VeryLongEnterpriseWorkspaceNameWithoutSpacesForResponsiveHeaderCheck",
+      };
+      mockProjectState({
+        projects: [longProject],
+        activeProject: longProject,
+        activeProjectId: longProject.id,
+      });
+      vi.mocked(api.endpoints.list).mockResolvedValueOnce([
+        {
+          ...ENDPOINT_ONE,
+          name: "VeryLongUnbrokenEndpointNameForMobileAndLaptopWrappingCheck",
+          publicId: "ep_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        },
+      ]);
+
+      render(<EndpointsPage />);
+
+      const table = await screen.findByRole("table", { name: "Endpoints" });
+      expect(table.className).not.toContain("min-w-[640px]");
+
+      // Header protects against long project names shrinking the Create Endpoint CTA
+      const eyebrow = screen.getByText(`Project: ${longProject.name}`);
+      expect(eyebrow.className).toContain("truncate");
+      expect(eyebrow.parentElement?.className).toContain("min-w-0");
+      expect(
+        screen.getByRole("button", { name: "Create Endpoint" }).className,
+      ).toContain("shrink-0");
+
+      // Header cells: Name, Status, and Actions remain visible; Public ID reveals at sm and Created at xl
+      const nameHeader = screen.getByRole("columnheader", { name: "Name" });
+      const publicIdHeader = screen.getByRole("columnheader", {
+        name: "Public ID",
+      });
+      const statusHeader = screen.getByRole("columnheader", { name: "Status" });
+      const createdHeader = screen.getByRole("columnheader", {
+        name: "Created",
+      });
+      const actionsHeader = screen.getByRole("columnheader", {
+        name: "Actions",
+      });
+
+      expect(nameHeader.className).not.toContain("hidden");
+      expect(statusHeader.className).not.toContain("hidden");
+      expect(actionsHeader.className).not.toContain("hidden");
+      expect(publicIdHeader.className).toContain("hidden");
+      expect(publicIdHeader.className).toContain("sm:table-cell");
+      expect(createdHeader.className).toContain("hidden");
+      expect(createdHeader.className).toContain("xl:table-cell");
+      expect(createdHeader.className).toContain("whitespace-nowrap");
+
+      // Body cells match header visibility breakpoints
+      const bodyRow = table.querySelector("tbody tr");
+      expect(bodyRow).not.toBeNull();
+      const cells = bodyRow!.querySelectorAll("td");
+      expect(cells).toHaveLength(5);
+
+      const [nameCell, publicIdCell, statusCell, createdCell, actionsCell] =
+        Array.from(cells);
+      expect(nameCell.className).not.toContain("hidden");
+      expect(statusCell.className).not.toContain("hidden");
+      expect(actionsCell.className).not.toContain("hidden");
+      expect(publicIdCell.className).toContain("hidden");
+      expect(publicIdCell.className).toContain("sm:table-cell");
+      expect(createdCell.className).toContain("hidden");
+      expect(createdCell.className).toContain("xl:table-cell");
+      expect(createdCell.className).toContain("whitespace-nowrap");
+
+      const endpointNameNode = screen.getByText(
+        "VeryLongUnbrokenEndpointNameForMobileAndLaptopWrappingCheck",
+      );
+      expect(endpointNameNode.className).toContain("max-w-[110px]");
+      expect(endpointNameNode.className).toContain("sm:max-w-[150px]");
+      expect(endpointNameNode.className).toContain("break-words");
+
+      const publicIdNode = screen.getByText(
+        "ep_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      );
+      expect(publicIdNode.className).toContain("max-w-[140px]");
+      expect(publicIdNode.className).toContain("truncate");
+      expect(publicIdNode.getAttribute("title")).toBe(
+        "ep_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      );
+
+      const detailLink = screen.getByRole("link", { name: "Details" });
+      expect(detailLink.getAttribute("href")).toBe(
+        `/endpoints/${ENDPOINT_ONE.id}`,
+      );
+      expect(detailLink.className).toContain("h-9");
+      expect(detailLink.className).toContain("sm:h-8");
+    });
+
     it("filters case-insensitively by name and public ID", async () => {
       render(<EndpointsPage />);
 
