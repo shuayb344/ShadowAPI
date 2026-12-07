@@ -51,19 +51,26 @@ export function UserMenu({ user }: UserMenuProps) {
   }
 
   return (
-    <div className="relative flex items-center">
-      <div className="flex items-center gap-3">
+    <div className="relative flex shrink-0 items-center">
+      <div className="flex items-center gap-3 sm:gap-3.5">
         <div className="hidden text-right sm:block">
-          <p className="text-sm font-medium text-foreground">{displayName}</p>
+          <p className="max-w-[180px] truncate text-sm leading-tight font-semibold tracking-tight text-foreground sm:max-w-[220px]">
+            {displayName}
+          </p>
           {user.name?.trim() && (
-            <p className="hidden font-mono text-[11px] text-muted-foreground md:block">
+            <p className="mt-0.5 hidden max-w-[200px] truncate font-mono text-xs leading-tight text-muted-foreground md:block lg:max-w-[260px]">
               {user.email}
             </p>
           )}
         </div>
+        <span
+          aria-hidden="true"
+          className="hidden h-6 w-px shrink-0 bg-border sm:block"
+        />
         <Button
           variant="secondary"
           size="sm"
+          className="shrink-0"
           onClick={handleSignOut}
           loading={isSigningOut}
           loadingText="Signing out..."

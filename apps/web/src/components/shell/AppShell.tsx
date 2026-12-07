@@ -110,7 +110,7 @@ function AuthenticatedShell({ user, children }: AuthenticatedShellProps) {
 
         <div className="lg:pl-[260px]">
           <main id="main-content" className="min-h-screen pt-16">
-            <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
+            <div className="mx-auto w-full max-w-[1680px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 2xl:px-10">
               {children}
             </div>
           </main>
