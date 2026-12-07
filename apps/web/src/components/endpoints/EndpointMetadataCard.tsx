@@ -70,7 +70,7 @@ export function EndpointMetadataCard({ endpoint }: EndpointMetadataCardProps) {
       className="border border-border bg-surface p-6 clip-angular"
     >
       <div className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
             Identity & Routing
           </p>
@@ -82,21 +82,21 @@ export function EndpointMetadataCard({ endpoint }: EndpointMetadataCardProps) {
           </h2>
         </div>
 
-        <p className="font-mono text-xs text-muted-foreground">
+        <p className="min-w-0 break-words font-mono text-xs text-muted-foreground sm:max-w-[55%] sm:text-right">
           Mock path:{" "}
-          <code className="border border-border bg-background px-2 py-0.5 text-foreground">
+          <code className="inline-block max-w-full break-all border border-border bg-background px-2 py-0.5 text-foreground">
             /mock/{endpoint.publicId}
           </code>
         </p>
       </div>
 
       <dl className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="border border-border bg-surface-elevated p-4">
+        <div className="min-w-0 border border-border bg-surface-elevated p-4">
           <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
             Public ID
           </dt>
-          <dd className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <code className="border border-border bg-background px-2 py-1 font-mono text-xs text-foreground">
+          <dd className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <code className="max-w-full break-all border border-border bg-background px-2 py-1 font-mono text-xs text-foreground">
               {endpoint.publicId}
             </code>
             <div className="flex items-center gap-2">
@@ -113,6 +113,7 @@ export function EndpointMetadataCard({ endpoint }: EndpointMetadataCardProps) {
               <Button
                 variant="secondary"
                 size="sm"
+                className="h-9 sm:h-8"
                 aria-label="Copy public ID"
                 onClick={() => void handleCopyPublicId()}
               >
@@ -122,7 +123,7 @@ export function EndpointMetadataCard({ endpoint }: EndpointMetadataCardProps) {
           </dd>
         </div>
 
-        <div className="border border-border bg-surface-elevated p-4">
+        <div className="min-w-0 border border-border bg-surface-elevated p-4">
           <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
             Endpoint ID
           </dt>

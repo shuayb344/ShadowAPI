@@ -860,8 +860,8 @@ export function ConditionalScenarioDrawer({
         </div>
 
         <div className="space-y-3 border-t border-border pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
               <h3 className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 Response Headers
               </h3>
@@ -874,6 +874,7 @@ export function ConditionalScenarioDrawer({
               type="button"
               variant="secondary"
               size="sm"
+              className="h-9 shrink-0 sm:h-8"
               disabled={
                 isSubmitting ||
                 !isTargetReady ||
@@ -920,6 +921,7 @@ export function ConditionalScenarioDrawer({
                     type="button"
                     variant="destructive"
                     size="sm"
+                    className="h-9 sm:h-8"
                     disabled={isSubmitting || !isTargetReady}
                     onClick={() => handleRemoveHeaderRow(row.id)}
                     aria-label={`Remove Header ${index + 1}`}

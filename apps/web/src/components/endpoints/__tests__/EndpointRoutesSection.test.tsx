@@ -126,7 +126,9 @@ describe("EndpointRoutesSection", () => {
     await waitFor(() => {
       expect(screen.getByRole("table", { name: "Routes" })).toBeDefined();
     });
-    expect(screen.getByText("/users")).toBeDefined();
+    expect(
+      within(screen.getByRole("table", { name: "Routes" })).getByText("/users"),
+    ).toBeDefined();
     expect(api.routes.list).toHaveBeenCalledTimes(2);
   });
 
@@ -219,8 +221,9 @@ describe("EndpointRoutesSection", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    expect(screen.getByRole("table", { name: "Routes" })).toBeDefined();
-    expect(screen.getByText("/payments")).toBeDefined();
+    const table = screen.getByRole("table", { name: "Routes" });
+    expect(table).toBeDefined();
+    expect(within(table).getByText("/payments")).toBeDefined();
   });
 
   it("edits a route and updates the list from the server response", async () => {
@@ -242,10 +245,19 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(
+      within(screen.getByRole("table", { name: "Routes" })).getByRole(
+        "button",
+        { name: "Edit" },
+      ),
+    );
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
 
     fireEvent.change(within(dialog).getByLabelText(/HTTP Method/i), {
@@ -289,10 +301,19 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(
+      within(screen.getByRole("table", { name: "Routes" })).getByRole(
+        "button",
+        { name: "Edit" },
+      ),
+    );
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
     const pathInput = within(dialog).getByLabelText(/Path/i) as HTMLInputElement;
 
@@ -340,10 +361,16 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    const firstRow = screen.getByText("/users").closest("tr") as HTMLElement;
+    const firstRow = within(screen.getByRole("table", { name: "Routes" }))
+      .getByText("/users")
+      .closest("tr") as HTMLElement;
     const disableBtn = within(firstRow).getByRole("button", { name: "Disable" });
 
     // Failure preserves existing route list
@@ -379,10 +406,16 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    const firstRow = screen.getByText("/users").closest("tr") as HTMLElement;
+    const firstRow = within(screen.getByRole("table", { name: "Routes" }))
+      .getByText("/users")
+      .closest("tr") as HTMLElement;
     fireEvent.click(within(firstRow).getByRole("button", { name: "Delete" }));
 
     const dialog = screen.getByRole("dialog", { name: "Delete Route?" });
@@ -410,7 +443,11 @@ describe("EndpointRoutesSection", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(screen.queryByText("/users")).toBeNull();
-    expect(screen.getByText("/orders")).toBeDefined();
+    expect(
+      within(screen.getByRole("table", { name: "Routes" })).getByText(
+        "/orders",
+      ),
+    ).toBeDefined();
   });
 
   it("hides stale routes, closes dialogs, aborts pending fetch, and ignores stale responses on target switch", async () => {
@@ -443,13 +480,22 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
     // Open Add Route dialog and start toggle on Route 1
     fireEvent.click(screen.getByRole("button", { name: "Add Route" }));
     expect(screen.getByRole("dialog", { name: "Add Route" })).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    fireEvent.click(
+      within(screen.getByRole("table", { name: "Routes" })).getByRole(
+        "button",
+        { name: "Disable" },
+      ),
+    );
 
     // Switch endpoint -> dialog closes, stale route hidden immediately
     rerender(
@@ -474,7 +520,11 @@ describe("EndpointRoutesSection", () => {
     expect(capturedSignal.aborted).toBe(true);
 
     await waitFor(() => {
-      expect(screen.getByText("/sessions")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/sessions",
+        ),
+      ).toBeDefined();
     });
 
     // Late resolutions from previous targets must not overwrite current list
@@ -483,7 +533,11 @@ describe("EndpointRoutesSection", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(screen.getByText("/sessions")).toBeDefined();
+    expect(
+      within(screen.getByRole("table", { name: "Routes" })).getByText(
+        "/sessions",
+      ),
+    ).toBeDefined();
     expect(screen.queryByText("/users")).toBeNull();
   });
 
@@ -600,10 +654,16 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    const firstRow = screen.getByText("/users").closest("tr") as HTMLElement;
+    const firstRow = within(screen.getByRole("table", { name: "Routes" }))
+      .getByText("/users")
+      .closest("tr") as HTMLElement;
     fireEvent.click(within(firstRow).getByRole("button", { name: "Edit" }));
 
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
@@ -644,10 +704,19 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      within(screen.getByRole("table", { name: "Routes" })).getByRole(
+        "button",
+        { name: "Delete" },
+      ),
+    );
     const dialog = screen.getByRole("dialog", { name: "Delete Route?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete Route" }));
 
@@ -708,7 +777,11 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
     // Pending create on Endpoint 1, then switch to Endpoint 2
@@ -728,7 +801,11 @@ describe("EndpointRoutesSection", () => {
       />,
     );
     await waitFor(() => {
-      expect(screen.getByText("/sessions")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/sessions",
+        ),
+      ).toBeDefined();
     });
 
     resolveStaleCreate({
@@ -739,7 +816,11 @@ describe("EndpointRoutesSection", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(screen.queryByText("/stale-created")).toBeNull();
-    expect(screen.getByText("/sessions")).toBeDefined();
+    expect(
+      within(screen.getByRole("table", { name: "Routes" })).getByText(
+        "/sessions",
+      ),
+    ).toBeDefined();
 
     // Switch back to Endpoint 1, start pending Edit, then switch to Endpoint 2
     rerender(
@@ -749,10 +830,19 @@ describe("EndpointRoutesSection", () => {
       />,
     );
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(
+      within(screen.getByRole("table", { name: "Routes" })).getByRole(
+        "button",
+        { name: "Edit" },
+      ),
+    );
     const editDialog = screen.getByRole("dialog", { name: "Edit Route" });
     fireEvent.change(within(editDialog).getByLabelText(/Path/i), {
       target: { value: "/stale-edited" },
@@ -768,7 +858,11 @@ describe("EndpointRoutesSection", () => {
       />,
     );
     await waitFor(() => {
-      expect(screen.getByText("/sessions")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/sessions",
+        ),
+      ).toBeDefined();
     });
 
     resolveStaleEdit({
@@ -778,10 +872,19 @@ describe("EndpointRoutesSection", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(screen.queryByText("/stale-edited")).toBeNull();
-    expect(screen.getByText("/sessions")).toBeDefined();
+    expect(
+      within(screen.getByRole("table", { name: "Routes" })).getByText(
+        "/sessions",
+      ),
+    ).toBeDefined();
 
     // Test DeleteRouteDialog stale completion on target switch
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      within(screen.getByRole("table", { name: "Routes" })).getByRole(
+        "button",
+        { name: "Delete" },
+      ),
+    );
     const deleteDialog = screen.getByRole("dialog", { name: "Delete Route?" });
     fireEvent.click(
       within(deleteDialog).getByRole("button", { name: "Delete Route" }),
@@ -795,7 +898,11 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/project-two-sessions")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/project-two-sessions",
+        ),
+      ).toBeDefined();
     });
 
     resolveStaleDelete();
@@ -861,11 +968,19 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
+    const routesTable = screen.getByRole("table", { name: "Routes" });
+
     // Click Scenarios on Route 1
-    const rowOne = screen.getByText("/users").closest("tr") as HTMLElement;
+    const rowOne = within(routesTable)
+      .getByText("/users")
+      .closest("tr") as HTMLElement;
     fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
 
     expect(
@@ -874,7 +989,9 @@ describe("EndpointRoutesSection", () => {
     expect(screen.getByText("Loading scenarios...")).toBeDefined();
 
     // Switch to Route 2 while Route 1 scenarios are pending
-    const rowTwo = screen.getByText("/orders").closest("tr") as HTMLElement;
+    const rowTwo = within(routesTable)
+      .getByText("/orders")
+      .closest("tr") as HTMLElement;
     fireEvent.click(within(rowTwo).getByRole("button", { name: "Scenarios" }));
 
     await waitFor(() => {
@@ -913,7 +1030,11 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(within(createDialog).getByRole("button", { name: "Add Route" }));
 
     await waitFor(() => {
-      expect(screen.getByText("/cache")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/cache",
+        ),
+      ).toBeDefined();
     });
     expect(screen.getByText("orders-default")).toBeDefined();
 
@@ -976,10 +1097,17 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    const rowOne = screen.getByText("/users").closest("tr") as HTMLElement;
+    const routesTable = screen.getByRole("table", { name: "Routes" });
+    const rowOne = within(routesTable)
+      .getByText("/users")
+      .closest("tr") as HTMLElement;
     fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
 
     await waitFor(() => {
@@ -987,7 +1115,9 @@ describe("EndpointRoutesSection", () => {
     });
 
     // Select Route 2 while its request stays pending
-    const rowTwo = screen.getByText("/orders").closest("tr") as HTMLElement;
+    const rowTwo = within(routesTable)
+      .getByText("/orders")
+      .closest("tr") as HTMLElement;
     fireEvent.click(within(rowTwo).getByRole("button", { name: "Scenarios" }));
 
     expect(screen.queryByText("users-default")).toBeNull();
@@ -1037,10 +1167,16 @@ describe("EndpointRoutesSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("/users")).toBeDefined();
+      expect(
+        within(screen.getByRole("table", { name: "Routes" })).getByText(
+          "/users",
+        ),
+      ).toBeDefined();
     });
 
-    const rowOne = screen.getByText("/users").closest("tr") as HTMLElement;
+    const rowOne = within(screen.getByRole("table", { name: "Routes" }))
+      .getByText("/users")
+      .closest("tr") as HTMLElement;
     fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
     expect(screen.getByRole("status").textContent).toBe("Loading scenarios...");
 
@@ -1074,5 +1210,131 @@ describe("EndpointRoutesSection", () => {
 
     expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
     expect(screen.queryByText("deleted-route-default")).toBeNull();
+  });
+
+  it("renders mobile route cards below sm and desktop table at sm+ from shared handlers", async () => {
+    const longPath = "/v2/organizations/unbroken-route-path-segment/webhooks";
+    vi.mocked(api.routes.list).mockResolvedValueOnce([
+      { ...ROUTE_ONE, path: longPath },
+    ]);
+
+    render(
+      <EndpointRoutesSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    const mobileList = await waitFor(() =>
+      screen.getByRole("list", { name: "Routes cards" }),
+    );
+    expect(mobileList.className).toContain("sm:hidden");
+
+    const card = within(mobileList).getByRole("listitem");
+    expect(within(card).getByText("GET")).toBeDefined();
+    expect(within(card).getByText("Enabled")).toBeDefined();
+    const cardPath = within(card).getByText(longPath);
+    expect(cardPath.className).toContain("block");
+    expect(cardPath.className).toContain("w-full");
+    expect(cardPath.className).toContain("break-all");
+
+    const cardButtons = within(card).getAllByRole("button");
+    expect(cardButtons.map((b) => b.textContent)).toEqual([
+      "Scenarios",
+      "Disable",
+      "Edit",
+      "Delete",
+    ]);
+    const actionGrid = cardButtons[0]?.parentElement as HTMLElement;
+    expect(actionGrid.className).toContain("grid-cols-2");
+    expect(actionGrid.className).toContain("gap-2");
+    for (const btn of cardButtons) {
+      expect(btn.className).toContain("h-10");
+      expect(btn.className).toContain("w-full");
+      expect(btn.className).toContain("whitespace-nowrap");
+    }
+    expect(cardButtons[3]?.className).toContain("text-error");
+
+    const table = screen.getByRole("table", { name: "Routes" });
+    const desktopWrapper = table.parentElement as HTMLElement;
+    expect(desktopWrapper.className).toContain("hidden");
+    expect(desktopWrapper.className).toContain("sm:block");
+    expect(desktopWrapper.className).toContain("shadowapi-scrollbar");
+    expect(desktopWrapper.className).toContain("overflow-x-auto");
+    expect(table.className).not.toContain("min-w-[600px]");
+
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers.map((h) => h.textContent)).toEqual([
+      "Method",
+      "Path",
+      "Status",
+      "Actions",
+    ]);
+    for (const h of headers) {
+      expect(h.className).not.toContain("hidden");
+    }
+
+    const addRouteBtn = screen.getByRole("button", { name: "Add Route" });
+    expect(addRouteBtn.className).toContain("h-10");
+    expect(addRouteBtn.className).toContain("sm:h-8");
+  });
+
+  it("invokes Scenarios, Disable, Edit, and Delete handlers accurately from mobile route cards", async () => {
+    const toggledRoute: Route = { ...ROUTE_ONE, isEnabled: false };
+    vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE]);
+    vi.mocked(api.routes.update).mockResolvedValueOnce(toggledRoute);
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([]);
+
+    render(
+      <EndpointRoutesSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    const mobileList = await waitFor(() =>
+      screen.getByRole("list", { name: "Routes cards" }),
+    );
+    const card = within(mobileList).getByRole("listitem");
+
+    fireEvent.click(within(card).getByRole("button", { name: "Scenarios" }));
+    await waitFor(() => {
+      expect(api.scenarios.list).toHaveBeenCalledWith(
+        PROJECT_ONE_ID,
+        ENDPOINT_ONE_ID,
+        ROUTE_ONE.id,
+        { signal: expect.any(AbortSignal) },
+      );
+    });
+    expect(
+      within(card)
+        .getByRole("button", { name: "Scenarios" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(within(card).getByRole("button", { name: "Disable" }));
+    await waitFor(() => {
+      expect(api.routes.update).toHaveBeenCalledWith(
+        PROJECT_ONE_ID,
+        ENDPOINT_ONE_ID,
+        ROUTE_ONE.id,
+        { isEnabled: false },
+      );
+    });
+    await waitFor(() => {
+      expect(within(card).getByRole("button", { name: "Enable" })).toBeDefined();
+    });
+
+    fireEvent.click(within(card).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("dialog", { name: "Edit Route" })).toBeDefined();
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Edit Route" })).getByRole(
+        "button",
+        { name: "Cancel" },
+      ),
+    );
+
+    fireEvent.click(within(card).getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("dialog", { name: "Delete Route?" })).toBeDefined();
   });
 });

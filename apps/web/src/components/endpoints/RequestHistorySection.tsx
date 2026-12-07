@@ -270,7 +270,7 @@ export function RequestHistorySection({
       className="space-y-4 border border-border bg-surface p-6 clip-angular"
     >
       <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
             Observability
           </p>
@@ -286,7 +286,7 @@ export function RequestHistorySection({
         </div>
 
         {visiblePagination && (
-          <Badge variant="outline">
+          <Badge variant="outline" className="self-start shrink-0 sm:self-auto">
             {totalCount} {totalCount === 1 ? "record" : "records"}
           </Badge>
         )}
@@ -330,6 +330,7 @@ export function RequestHistorySection({
               <Button
                 variant="secondary"
                 size="sm"
+                className="h-9 sm:h-8"
                 disabled={showLoading}
                 onClick={() =>
                   void loadHistory(
@@ -344,6 +345,7 @@ export function RequestHistorySection({
               <Button
                 variant="secondary"
                 size="sm"
+                className="h-9 sm:h-8"
                 disabled={showLoading}
                 onClick={() => void loadHistory(projectId, endpointId, 0)}
               >
@@ -363,18 +365,32 @@ export function RequestHistorySection({
         )
       ) : (
         <div className="space-y-4">
-          <div className="overflow-x-auto border border-border">
+          <div className="shadowapi-scrollbar overflow-x-auto border border-border">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <th className="px-4 py-3 font-medium">Method</th>
-                  <th className="px-4 py-3 font-medium">Path</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Match</th>
-                  <th className="px-4 py-3 font-medium">Failure</th>
-                  <th className="px-4 py-3 font-medium">Duration</th>
-                  <th className="px-4 py-3 font-medium">Delay</th>
-                  <th className="px-4 py-3 font-medium">Timestamp</th>
+                  <th className="whitespace-nowrap px-2.5 py-3 font-medium sm:px-4">
+                    Method
+                  </th>
+                  <th className="px-2.5 py-3 font-medium sm:px-4">Path</th>
+                  <th className="whitespace-nowrap px-2.5 py-3 font-medium sm:px-4">
+                    Status
+                  </th>
+                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium xl:table-cell xl:px-4">
+                    Match
+                  </th>
+                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium xl:table-cell xl:px-4">
+                    Failure
+                  </th>
+                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium md:table-cell md:px-4">
+                    Duration
+                  </th>
+                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium xl:table-cell xl:px-4">
+                    Delay
+                  </th>
+                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium sm:table-cell sm:px-4">
+                    Timestamp
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border bg-surface">
@@ -383,27 +399,27 @@ export function RequestHistorySection({
                     key={record.id}
                     className="transition-colors hover:bg-surface-elevated/60"
                   >
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="px-2.5 py-3 whitespace-nowrap sm:px-4">
                       <Badge variant="info">{record.httpMethod}</Badge>
                     </td>
-                    <td className="px-4 py-3">
-                      <code className="font-mono text-xs text-foreground">
+                    <td className="px-2.5 py-3 sm:px-4">
+                      <code className="inline-block max-w-[115px] break-all font-mono text-xs text-foreground sm:max-w-[170px] xl:max-w-[260px]">
                         {record.path}
                       </code>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="px-2.5 py-3 whitespace-nowrap sm:px-4">
                       <Badge variant={statusBadgeVariant(record.statusCode)}>
                         {record.statusCode !== null
                           ? `HTTP ${record.statusCode}`
                           : "No response"}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="hidden px-3 py-3 whitespace-nowrap xl:table-cell xl:px-4">
                       <Badge variant={record.matched ? "success" : "outline"}>
                         {record.matched ? "Matched" : "Unmatched"}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="hidden px-3 py-3 whitespace-nowrap xl:table-cell xl:px-4">
                       {record.failureType ? (
                         <Badge variant="warning">
                           {formatFailureType(record.failureType)}
@@ -414,13 +430,13 @@ export function RequestHistorySection({
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-foreground">
+                    <td className="hidden px-3 py-3 whitespace-nowrap font-mono text-xs text-foreground md:table-cell md:px-4">
                       {record.durationMs} ms
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-muted-foreground">
+                    <td className="hidden px-3 py-3 whitespace-nowrap font-mono text-xs text-muted-foreground xl:table-cell xl:px-4">
                       {record.delayMs} ms
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-muted-foreground">
+                    <td className="hidden px-3 py-3 whitespace-nowrap font-mono text-xs text-muted-foreground sm:table-cell sm:px-4">
                       {formatEndpointTimestamp(record.createdAt)}
                     </td>
                   </tr>
@@ -438,6 +454,7 @@ export function RequestHistorySection({
               <Button
                 variant="secondary"
                 size="sm"
+                className="h-9 sm:h-8"
                 disabled={!hasPrevious || showLoading}
                 onClick={() =>
                   void loadHistory(
@@ -452,6 +469,7 @@ export function RequestHistorySection({
               <Button
                 variant="secondary"
                 size="sm"
+                className="h-9 sm:h-8"
                 disabled={!hasNext || showLoading}
                 onClick={() =>
                   void loadHistory(

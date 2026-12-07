@@ -816,4 +816,45 @@ describe("RouteScenariosSection", () => {
       screen.queryByRole("heading", { name: "Delete Conditional Scenario?" }),
     ).toBeNull();
   });
+
+  it("provides mobile button spacing, single-line labels, and desktop sizing parity for scenario actions", async () => {
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([
+      DEFAULT_SCENARIO,
+      CONDITIONAL_SCENARIO,
+    ]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("rate-limited")).toBeDefined();
+    });
+
+    const addScenarioBtn = screen.getByRole("button", { name: "Add Scenario" });
+    expect(addScenarioBtn.className).toContain("h-10");
+    expect(addScenarioBtn.className).toContain("px-4");
+    expect(addScenarioBtn.className).toContain("whitespace-nowrap");
+    expect(addScenarioBtn.className).toContain("sm:h-8");
+    expect(addScenarioBtn.className).toContain("sm:px-3");
+
+    for (const editBtn of screen.getAllByRole("button", { name: "Edit" })) {
+      expect(editBtn.className).toContain("h-9");
+      expect(editBtn.className).toContain("px-3.5");
+      expect(editBtn.className).toContain("whitespace-nowrap");
+      expect(editBtn.className).toContain("sm:h-8");
+      expect(editBtn.className).toContain("sm:px-3");
+    }
+
+    const deleteBtn = screen.getByRole("button", { name: "Delete" });
+    expect(deleteBtn.className).toContain("h-9");
+    expect(deleteBtn.className).toContain("px-3.5");
+    expect(deleteBtn.className).toContain("whitespace-nowrap");
+    expect(deleteBtn.className).toContain("sm:h-8");
+    expect(deleteBtn.className).toContain("sm:px-3");
+  });
 });

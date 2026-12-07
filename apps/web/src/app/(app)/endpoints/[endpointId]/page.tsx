@@ -330,62 +330,70 @@ export default function EndpointDetailsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-col gap-4 border border-border bg-surface p-6 clip-angular lg:flex-row lg:items-center lg:justify-between">
-        <div className="space-y-2">
+      <section className="space-y-3 border border-border bg-surface p-4 clip-angular sm:space-y-4 sm:p-6">
+        <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <Link
             href="/endpoints"
-            className="inline-flex items-center font-mono text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:text-primary"
+            className="inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap py-1.5 font-mono text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:text-primary sm:min-h-0 sm:py-0.5"
           >
             &larr; Back to Endpoints
           </Link>
 
-          <p className="font-mono text-xs uppercase tracking-wider text-primary">
+          <p className="min-w-0 max-w-full truncate font-mono text-xs uppercase tracking-wider text-primary sm:text-right">
             {activeProject ? `Project: ${activeProject.name}` : "Endpoint Details"}
           </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 sm:gap-3">
+            <h1 className="min-w-0 break-words font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               {visibleEndpoint ? visibleEndpoint.name : "Endpoint Details"}
             </h1>
             {visibleEndpoint && (
-              <Badge variant={visibleEndpoint.isEnabled ? "success" : "outline"}>
+              <Badge
+                variant={visibleEndpoint.isEnabled ? "success" : "outline"}
+                className="shrink-0"
+              >
                 {visibleEndpoint.isEnabled ? "Enabled" : "Disabled"}
               </Badge>
             )}
           </div>
-        </div>
 
-        {visibleEndpoint && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={isToggling}
-              loadingText={
-                visibleEndpoint.isEnabled ? "Disabling..." : "Enabling..."
-              }
-              onClick={() => void handleToggleEnabled()}
-            >
-              {visibleEndpoint.isEnabled ? "Disable" : "Enable"}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={isToggling}
-              onClick={() => setRenameDialogOpen(true)}
-            >
-              Rename
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={isToggling}
-              onClick={() => setDeleteDialogOpen(true)}
-            >
-              Delete
-            </Button>
-          </div>
-        )}
+          {visibleEndpoint && (
+            <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-9 whitespace-nowrap sm:h-8"
+                loading={isToggling}
+                loadingText={
+                  visibleEndpoint.isEnabled ? "Disabling..." : "Enabling..."
+                }
+                onClick={() => void handleToggleEnabled()}
+              >
+                {visibleEndpoint.isEnabled ? "Disable" : "Enable"}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-9 whitespace-nowrap sm:h-8"
+                disabled={isToggling}
+                onClick={() => setRenameDialogOpen(true)}
+              >
+                Rename
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                className="h-9 whitespace-nowrap sm:h-8"
+                disabled={isToggling}
+                onClick={() => setDeleteDialogOpen(true)}
+              >
+                Delete
+              </Button>
+            </div>
+          )}
+        </div>
       </section>
 
       {toggleError && (
@@ -471,9 +479,9 @@ export default function EndpointDetailsPage() {
           <h2 className="font-display text-lg font-semibold text-foreground">
             Endpoint not found
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="break-words text-sm text-muted-foreground">
             This endpoint does not exist in{" "}
-            <span className="font-medium text-foreground">
+            <span className="font-medium break-words text-foreground">
               {activeProject?.name ?? "the active project"}
             </span>{" "}
             or may have been deleted.

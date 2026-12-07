@@ -328,14 +328,14 @@ export function RouteScenariosSection({
   return (
     <section
       aria-labelledby="route-scenarios-heading"
-      className="space-y-4 border border-border bg-surface p-6 clip-angular"
+      className="space-y-4 border border-border bg-surface p-4 sm:p-6 clip-angular"
     >
       <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1.5">
+        <div className="min-w-0 flex-1 space-y-1.5">
           <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
             Scenarios
           </p>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <h2
               id="route-scenarios-heading"
               className="font-display text-lg font-semibold text-foreground"
@@ -343,7 +343,7 @@ export function RouteScenariosSection({
               Scenarios for
             </h2>
             <Badge variant="info">{route.method}</Badge>
-            <code className="border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
+            <code className="max-w-full break-all border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
               {route.path}
             </code>
             <Badge variant={route.isEnabled ? "success" : "outline"}>
@@ -356,13 +356,14 @@ export function RouteScenariosSection({
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:gap-2">
           <Badge variant="outline">
             {visibleScenarios.length} / {MAX_SCENARIOS_PER_ROUTE}
           </Badge>
           <Button
             variant="primary"
             size="sm"
+            className="h-10 px-4 whitespace-nowrap sm:h-8 sm:px-3"
             disabled={
               showLoading ||
               visibleError !== null ||
@@ -411,9 +412,9 @@ export function RouteScenariosSection({
               key={scenario.id}
               className="space-y-3 border border-border bg-surface-elevated p-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-foreground">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="min-w-0 break-words font-medium text-foreground">
                     {scenario.name}
                   </span>
                   {scenario.isDefault ? (
@@ -428,7 +429,7 @@ export function RouteScenariosSection({
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs text-muted-foreground sm:gap-2">
                   <Badge variant="outline">HTTP {scenario.statusCode}</Badge>
                   <span>Delay: {scenario.delayMs} ms</span>
                   <span>Failure: {formatFailureType(scenario.failureType)}</span>
@@ -436,6 +437,7 @@ export function RouteScenariosSection({
                     <Button
                       variant="secondary"
                       size="sm"
+                      className="h-9 px-3.5 whitespace-nowrap sm:h-8 sm:px-3"
                       onClick={() => setEditingDefaultScenario(scenario)}
                     >
                       Edit
@@ -445,6 +447,7 @@ export function RouteScenariosSection({
                       <Button
                         variant="secondary"
                         size="sm"
+                        className="h-9 px-3.5 whitespace-nowrap sm:h-8 sm:px-3"
                         onClick={() => setEditingConditionalScenario(scenario)}
                       >
                         Edit
@@ -452,6 +455,7 @@ export function RouteScenariosSection({
                       <Button
                         variant="destructive"
                         size="sm"
+                        className="h-9 px-3.5 whitespace-nowrap sm:h-8 sm:px-3"
                         onClick={() => setDeletingScenario(scenario)}
                       >
                         Delete
@@ -477,8 +481,8 @@ export function RouteScenariosSection({
                   ) : (
                     <ul className="flex flex-wrap gap-2">
                       {scenario.conditions.map((condition) => (
-                        <li key={condition.id}>
-                          <code className="inline-block border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
+                        <li key={condition.id} className="max-w-full">
+                          <code className="inline-block max-w-full break-all border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
                             {formatConditionSummary(condition)}
                           </code>
                         </li>

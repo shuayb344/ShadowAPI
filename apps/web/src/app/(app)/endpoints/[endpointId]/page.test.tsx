@@ -757,5 +757,73 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
         { signal: expect.any(AbortSignal) },
       );
     });
+
+    it("preserves full long endpoint, project, and publicId content with responsive wrapping guards", async () => {
+      const longProject: Project = {
+        ...PROJECT_ONE,
+        name: "VeryLongEnterpriseWorkspaceNameWithoutBreakpointsForOverflowTesting",
+      };
+      const longPublicId = "ep_very_long_unbroken_public_identifier_1234567890abcdef";
+      const longEndpoint: Endpoint = {
+        ...ENDPOINT_ONE,
+        name: "EnterpriseWebhookIngestionAndRetryOrchestratorEndpointService",
+        publicId: longPublicId,
+      };
+
+      mockProjectState({
+        projects: [longProject],
+        activeProject: longProject,
+        activeProjectId: longProject.id,
+      });
+      vi.mocked(api.endpoints.get).mockResolvedValueOnce(longEndpoint);
+
+      render(<EndpointDetailsPage />);
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("heading", { name: longEndpoint.name }),
+        ).toBeDefined();
+      });
+
+      const backLink = screen.getByRole("link", { name: /Back to Endpoints/i });
+      expect(backLink.className).toContain("min-h-[36px]");
+      expect(backLink.className).toContain("shrink-0");
+      expect(backLink.className).toContain("whitespace-nowrap");
+
+      const projectEyebrow = screen.getByText(`Project: ${longProject.name}`);
+      expect(projectEyebrow.className).toContain("truncate");
+      expect(projectEyebrow.className).toContain("max-w-full");
+      expect(projectEyebrow.className).toContain("sm:text-right");
+      expect(backLink.parentElement).toBe(projectEyebrow.parentElement);
+      expect(backLink.parentElement?.className).toContain("flex-col");
+      expect(backLink.parentElement?.className).toContain("sm:flex-row");
+      expect(backLink.parentElement?.className).toContain("sm:justify-between");
+
+      const heading = screen.getByRole("heading", { name: longEndpoint.name });
+      expect(heading.className).toContain("break-words");
+      expect(heading.className).toContain("text-2xl");
+      expect(heading.className).toContain("font-bold");
+      expect(heading.className).toContain("sm:text-3xl");
+      const statusBadge = screen.getByText("Enabled", { selector: "span" });
+      expect(heading.parentElement).toBe(statusBadge.parentElement);
+      expect(statusBadge.className).toContain("shrink-0");
+
+      const publicIdCode = screen.getByText(longPublicId);
+      expect(publicIdCode.className).toContain("break-all");
+
+      const mockPathCode = screen.getByText(`/mock/${longPublicId}`);
+      expect(mockPathCode.className).toContain("break-all");
+
+      for (const actionName of ["Disable", "Rename", "Delete"]) {
+        const actionBtn = screen.getByRole("button", { name: actionName });
+        expect(actionBtn.className).toContain("h-9");
+        expect(actionBtn.className).toContain("px-3");
+        expect(actionBtn.className).toContain("whitespace-nowrap");
+        expect(actionBtn.className).toContain("sm:h-8");
+      }
+      expect(
+        screen.getByRole("button", { name: "Delete" }).className,
+      ).toContain("text-error");
+    });
   });
 });

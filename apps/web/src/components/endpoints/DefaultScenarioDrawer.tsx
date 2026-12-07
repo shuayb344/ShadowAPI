@@ -546,8 +546,8 @@ export function DefaultScenarioDrawer({
         </div>
 
         <div className="space-y-3 border border-border bg-surface p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
               <h3 className="text-sm font-medium text-foreground">
                 Response Headers
               </h3>
@@ -559,6 +559,7 @@ export function DefaultScenarioDrawer({
             <Button
               variant="secondary"
               size="sm"
+              className="h-9 shrink-0 sm:h-8"
               disabled={
                 inputsDisabled || headerRows.length >= MAX_RESPONSE_HEADERS_COUNT
               }
@@ -600,6 +601,7 @@ export function DefaultScenarioDrawer({
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="h-9 sm:h-8"
                     disabled={inputsDisabled}
                     aria-label={`Remove header ${index + 1}`}
                     onClick={() => handleRemoveHeaderRow(row.id)}

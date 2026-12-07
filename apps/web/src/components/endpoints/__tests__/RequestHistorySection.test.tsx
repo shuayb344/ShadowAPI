@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 import {
@@ -470,5 +471,73 @@ describe("RequestHistorySection", () => {
       { limit: 20, offset: 0 },
       { signal: expect.any(AbortSignal) },
     );
+  });
+
+  it("matches progressive column visibility across headers and cells and wraps long request paths", async () => {
+    const longPath =
+      "/webhooks/stripe/very-long-unbroken-segment-for-mobile-overflow-check";
+    vi.mocked(api.history.list).mockResolvedValueOnce(
+      makeResponse([{ ...RECORD_ONE, path: longPath }], 0, 1, false),
+    );
+
+    render(
+      <RequestHistorySection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(longPath)).toBeDefined();
+    });
+
+    const table = screen.getByRole("table");
+    const scrollWrapper = table.parentElement as HTMLElement;
+    expect(scrollWrapper.className).toContain("shadowapi-scrollbar");
+    expect(scrollWrapper.className).toContain("overflow-x-auto");
+
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers.map((h) => h.textContent)).toEqual([
+      "Method",
+      "Path",
+      "Status",
+      "Match",
+      "Failure",
+      "Duration",
+      "Delay",
+      "Timestamp",
+    ]);
+
+    const bodyRow = within(table).getAllByRole("row")[1] as HTMLElement;
+    const cells = within(bodyRow).getAllByRole("cell");
+    expect(cells).toHaveLength(headers.length);
+
+    // Primary columns stay visible on mobile
+    for (const index of [0, 1, 2]) {
+      expect(headers[index]?.className).not.toContain("hidden");
+      expect(cells[index]?.className).not.toContain("hidden");
+    }
+
+    // Match, Failure, Delay reveal at xl
+    for (const index of [3, 4, 6]) {
+      expect(headers[index]?.className).toContain("hidden");
+      expect(headers[index]?.className).toContain("xl:table-cell");
+      expect(cells[index]?.className).toContain("hidden");
+      expect(cells[index]?.className).toContain("xl:table-cell");
+    }
+
+    // Duration reveals at md; Timestamp reveals at sm
+    expect(headers[5]?.className).toContain("hidden");
+    expect(headers[5]?.className).toContain("md:table-cell");
+    expect(cells[5]?.className).toContain("hidden");
+    expect(cells[5]?.className).toContain("md:table-cell");
+
+    expect(headers[7]?.className).toContain("hidden");
+    expect(headers[7]?.className).toContain("sm:table-cell");
+    expect(cells[7]?.className).toContain("hidden");
+    expect(cells[7]?.className).toContain("sm:table-cell");
+
+    const pathCode = screen.getByText(longPath);
+    expect(pathCode.className).toContain("break-all");
   });
 });
