@@ -46,7 +46,7 @@ export function Input({
       {label && (
         <label
           htmlFor={inputId}
-          className="block text-sm font-medium text-foreground"
+          className="block break-words [overflow-wrap:anywhere] text-sm font-medium text-foreground"
         >
           {label}
           {required && (

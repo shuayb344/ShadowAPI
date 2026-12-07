@@ -80,8 +80,8 @@ export function Dialog({
       )}
     >
       <div className="flex max-h-[85vh] flex-col">
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-6 py-4">
-          <div className="space-y-1">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6">
+          <div className="min-w-0 flex-1 space-y-1">
             {eyebrow && (
               <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
                 {eyebrow}
@@ -89,12 +89,15 @@ export function Dialog({
             )}
             <h2
               id={titleId}
-              className="font-display text-lg font-semibold text-foreground"
+              className="break-words font-display text-lg font-semibold text-foreground"
             >
               {title}
             </h2>
             {description && (
-              <p id={descriptionId} className="text-sm text-muted-foreground">
+              <p
+                id={descriptionId}
+                className="break-words text-sm text-muted-foreground"
+              >
                 {description}
               </p>
             )}
@@ -106,6 +109,7 @@ export function Dialog({
               size="sm"
               aria-label="Close"
               onClick={() => onOpenChange(false)}
+              className="h-9 min-h-[36px] min-w-[36px] shrink-0 sm:h-8 sm:min-h-0 sm:min-w-0"
               leadingIcon={
                 <svg
                   aria-hidden="true"
@@ -125,12 +129,12 @@ export function Dialog({
           )}
         </div>
 
-        <div className="shadowapi-scrollbar flex-1 overflow-y-auto px-6 py-5">
+        <div className="shadowapi-scrollbar flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           {children}
         </div>
 
         {footer !== undefined && (
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-border px-6 py-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-4 py-4 sm:px-6">
             {footer}
           </div>
         )}

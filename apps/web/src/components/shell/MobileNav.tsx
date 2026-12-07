@@ -87,6 +87,7 @@ export function MobileNav({
             size="sm"
             aria-label="Close navigation"
             onClick={() => onOpenChange(false)}
+            className="h-9 min-h-[36px] min-w-[36px]"
           >
             <svg
               aria-hidden="true"

@@ -114,11 +114,11 @@ export function DeleteProjectDialog({
         id={formId}
         noValidate
         onSubmit={handleSubmit}
-        className="space-y-4"
+        className="min-w-0 space-y-4"
       >
-        <div className="border border-error/40 bg-error/10 p-3 text-xs text-foreground">
+        <div className="min-w-0 break-words [overflow-wrap:anywhere] border border-error/40 bg-error/10 p-3 text-xs text-foreground">
           Deleting{" "}
-          <span className="font-mono font-semibold text-error">
+          <span className="break-all font-mono font-semibold text-error">
             {project?.name ?? "this project"}
           </span>{" "}
           will permanently delete all associated endpoints, routes, conditional
@@ -128,7 +128,7 @@ export function DeleteProjectDialog({
         {apiError && (
           <div
             role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
+            className="min-w-0 break-words border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
           >
             {apiError}
           </div>

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { api } from "../../../lib/api";
@@ -190,6 +190,11 @@ describe("Shell navigation & MobileNav", () => {
     fireEvent.click(trigger);
     expect(dialog.open).toBe(true);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const closeNavBtn = within(dialog).getByRole("button", {
+      name: "Close navigation",
+    });
+    expect(closeNavBtn.className).toContain("min-h-[36px]");
+    expect(closeNavBtn.className).toContain("min-w-[36px]");
 
     // Close via Escape (cancel event)
     fireEvent(dialog, new Event("cancel", { cancelable: true }));

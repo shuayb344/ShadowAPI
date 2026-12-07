@@ -256,4 +256,52 @@ describe("Dialog", () => {
     unmount();
     expect(closeSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("uses responsive padding, wraps header and footer content cleanly, and enforces a mobile close target", () => {
+    render(
+      <Dialog
+        open={true}
+        onOpenChange={vi.fn()}
+        title={"VeryLongUnbrokenModalTitleForNarrowScreens".repeat(2)}
+        description="Long modal description that should wrap cleanly beside the close button."
+        footer={
+          <>
+            <button type="button">Cancel</button>
+            <button type="button">Confirm Action</button>
+          </>
+        }
+      >
+        <p>Body content</p>
+      </Dialog>,
+    );
+
+    const heading = screen.getByRole("heading", {
+      name: /VeryLongUnbrokenModalTitleForNarrowScreens/,
+    });
+    expect(heading.className).toContain("break-words");
+
+    const titleColumn = heading.parentElement as HTMLElement;
+    expect(titleColumn.className).toContain("min-w-0");
+    expect(titleColumn.className).toContain("flex-1");
+
+    const headerRow = titleColumn.parentElement as HTMLElement;
+    expect(headerRow.className).toContain("px-4");
+    expect(headerRow.className).toContain("sm:px-6");
+
+    const closeButton = screen.getByRole("button", { name: "Close" });
+    expect(closeButton.className).toContain("min-h-[36px]");
+    expect(closeButton.className).toContain("min-w-[36px]");
+    expect(closeButton.className).toContain("h-9");
+    expect(closeButton.className).toContain("sm:h-8");
+
+    const bodyContainer = screen.getByText("Body content").parentElement as HTMLElement;
+    expect(bodyContainer.className).toContain("px-4");
+    expect(bodyContainer.className).toContain("sm:px-6");
+
+    const footerRow = screen.getByRole("button", { name: "Cancel" })
+      .parentElement as HTMLElement;
+    expect(footerRow.className).toContain("flex-wrap");
+    expect(footerRow.className).toContain("px-4");
+    expect(footerRow.className).toContain("sm:px-6");
+  });
 });

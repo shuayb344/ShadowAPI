@@ -586,6 +586,50 @@ describe("Project management dialogs & empty state", () => {
         expect(screen.queryByRole("alert")).toBeNull();
       });
     });
+
+    it("wraps long unbroken project names in the warning banner and confirmation label while preserving exact-match deletion", async () => {
+      const longName = "p".repeat(100);
+      const longProject = { ...PROJECT_ONE, name: longName };
+      deleteProjectMock.mockResolvedValueOnce(undefined);
+
+      render(
+        <DeleteProjectDialog
+          project={longProject}
+          open={true}
+          onOpenChange={vi.fn()}
+        />,
+      );
+
+      const warningName = screen.getByText(longName);
+      expect(warningName.className).toContain("break-all");
+      expect(warningName.parentElement?.className).toContain(
+        "[overflow-wrap:anywhere]",
+      );
+
+      const labelText = `Type ${longName} to confirm deletion`;
+      const labelEl = screen.getByText(labelText);
+      expect(labelEl.className).toContain("break-words");
+      expect(labelEl.className).toContain("[overflow-wrap:anywhere]");
+
+      const input = screen.getByLabelText(
+        new RegExp(labelText),
+      ) as HTMLInputElement;
+      const deleteBtn = screen.getByRole("button", {
+        name: "Delete Project",
+      }) as HTMLButtonElement;
+      expect(deleteBtn.disabled).toBe(true);
+
+      fireEvent.change(input, { target: { value: longName.slice(0, 99) } });
+      expect(deleteBtn.disabled).toBe(true);
+
+      fireEvent.change(input, { target: { value: longName } });
+      expect(deleteBtn.disabled).toBe(false);
+
+      fireEvent.click(deleteBtn);
+      await waitFor(() => {
+        expect(deleteProjectMock).toHaveBeenCalledWith(longProject.id);
+      });
+    });
   });
 
   describe("EmptyProjectsState", () => {
