@@ -21,6 +21,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Overview", href: "/dashboard" },
   { label: "Endpoints", href: "/endpoints" },
+  { label: "Request Tester", href: "/tester" },
 ];
 
 export function isNavItemActive(href: string, pathname: string): boolean {

@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import type { Endpoint, ProjectUsage } from "../../lib/api";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -462,18 +464,13 @@ export function DashboardOverviewStats({
               Create Endpoint
             </Button>
 
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled
-              leadingIcon={<TerminalIcon />}
-              title="Request Tester coming soon"
+            <Link
+              href="/tester"
+              className="inline-flex h-8 items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:border-primary/70 hover:bg-surface active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
+              <TerminalIcon />
               <span>Test Request</span>
-              <span className="border border-border-strong bg-background px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                Coming soon
-              </span>
-            </Button>
+            </Link>
           </div>
         </article>
       </div>

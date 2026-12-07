@@ -418,7 +418,7 @@ describe("DashboardPage", () => {
     ).toBeDefined();
   });
 
-  it("wires Quick Actions for Create Project, Create Endpoint dialog, and disabled Test Request coming soon state", async () => {
+  it("wires Quick Actions for Create Project, Create Endpoint dialog, and Test Request link to /tester", async () => {
     mockProjectState();
     const createdEndpoint: Endpoint = {
       id: "ep-new",
@@ -442,12 +442,13 @@ describe("DashboardPage", () => {
       expect(screen.getByText("1 enabled")).toBeDefined();
     });
 
-    // Test Request stays disabled with Coming soon indication
-    const testRequestButton = screen.getByRole("button", {
-      name: /Test Request/i,
-    }) as HTMLButtonElement;
-    expect(testRequestButton.disabled).toBe(true);
-    expect(screen.getByText("Coming soon")).toBeDefined();
+    // Test Request navigates to /tester with focus-visible styling and without Coming soon indication
+    const testRequestLink = screen.getByRole("link", {
+      name: "Test Request",
+    });
+    expect(testRequestLink.getAttribute("href")).toBe("/tester");
+    expect(testRequestLink.className).toContain("focus-visible:outline-primary");
+    expect(screen.queryByText("Coming soon")).toBeNull();
 
     // Create Project opens shared project dialog
     fireEvent.click(screen.getByRole("button", { name: "Create Project" }));

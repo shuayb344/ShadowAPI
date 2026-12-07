@@ -1,0 +1,450 @@
+// @vitest-environment happy-dom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+
+import { api, ApiError, type Endpoint, type Project } from "../../../lib/api";
+import { useProjectContext } from "../../shell/ProjectProvider";
+import { RequestBuilder } from "../RequestBuilder";
+
+vi.mock("../../shell/ProjectProvider", () => ({
+  useProjectContext: vi.fn(),
+}));
+
+vi.mock("../../../lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../../../lib/api")>(
+    "../../../lib/api",
+  );
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      endpoints: {
+        ...actual.api.endpoints,
+        list: vi.fn(),
+      },
+      testMock: {
+        ...actual.api.testMock,
+        execute: vi.fn(),
+      },
+    },
+  };
+});
+
+const PROJECT_ONE: Project = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Payments Sandbox",
+  ownerId: "user_1",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+};
+
+const PROJECT_TWO: Project = {
+  id: "22222222-2222-4222-8222-222222222222",
+  name: "Orders Sandbox",
+  ownerId: "user_1",
+  createdAt: "2026-12-02T00:00:00.000Z",
+  updatedAt: "2026-12-02T00:00:00.000Z",
+};
+
+const ENABLED_ENDPOINT: Endpoint = {
+  id: "33333333-3333-4333-8333-333333333333",
+  projectId: PROJECT_ONE.id,
+  name: "Checkout API",
+  publicId: "ep_checkout123456",
+  isEnabled: true,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  updatedAt: "2026-12-01T10:00:00.000Z",
+};
+
+const DISABLED_ENDPOINT: Endpoint = {
+  id: "44444444-4444-4444-8444-444444444444",
+  projectId: PROJECT_ONE.id,
+  name: "Legacy Billing",
+  publicId: "ep_legacy9876543",
+  isEnabled: false,
+  createdAt: "2026-12-01T09:00:00.000Z",
+  updatedAt: "2026-12-01T09:00:00.000Z",
+};
+
+const PROJECT_TWO_ENDPOINT: Endpoint = {
+  id: "55555555-5555-4555-8555-555555555555",
+  projectId: PROJECT_TWO.id,
+  name: "Orders Stream",
+  publicId: "ep_orders1234567",
+  isEnabled: true,
+  createdAt: "2026-12-02T10:00:00.000Z",
+  updatedAt: "2026-12-02T10:00:00.000Z",
+};
+
+function mockProjectContextState(
+  overrides: Partial<ReturnType<typeof useProjectContext>> = {},
+) {
+  const refreshProjects = vi.fn().mockResolvedValue(undefined);
+  vi.mocked(useProjectContext).mockReturnValue({
+    projects: [PROJECT_ONE, PROJECT_TWO],
+    activeProject: PROJECT_ONE,
+    activeProjectId: PROJECT_ONE.id,
+    setActiveProjectId: vi.fn(),
+    isLoading: false,
+    error: null,
+    refreshProjects,
+    createProject: vi.fn(),
+    renameProject: vi.fn(),
+    deleteProject: vi.fn(),
+    ...overrides,
+  });
+  return { refreshProjects };
+}
+
+describe("RequestBuilder", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("loads active project endpoints, allows selecting enabled/disabled endpoints, and displays name, public ID, and status", async () => {
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([
+      ENABLED_ENDPOINT,
+      DISABLED_ENDPOINT,
+    ]);
+
+    render(<RequestBuilder />);
+
+    expect(screen.getByRole("status").textContent).toBe("Loading endpoints...");
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Endpoint")).toBeDefined();
+    });
+
+    expect(api.endpoints.list).toHaveBeenCalledTimes(1);
+    expect(api.endpoints.list).toHaveBeenCalledWith(
+      PROJECT_ONE.id,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    const details = screen.getByLabelText("Selected endpoint details");
+    expect(within(details).getByText("Checkout API")).toBeDefined();
+    expect(within(details).getByText("ep_checkout123456")).toBeDefined();
+    expect(within(details).getByText("Enabled")).toBeDefined();
+
+    // Switch selection to disabled endpoint
+    fireEvent.change(screen.getByLabelText("Endpoint"), {
+      target: { value: DISABLED_ENDPOINT.id },
+    });
+
+    expect(within(details).getByText("Legacy Billing")).toBeDefined();
+    expect(within(details).getByText("ep_legacy9876543")).toBeDefined();
+    expect(within(details).getByText("Disabled")).toBeDefined();
+  });
+
+  it("supports all 7 HTTP methods and disables Request Body for GET and HEAD only", async () => {
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENABLED_ENDPOINT]);
+
+    render(<RequestBuilder />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Method")).toBeDefined();
+    });
+
+    const methodSelect = screen.getByLabelText("Method") as HTMLSelectElement;
+    const optionValues = Array.from(methodSelect.options).map((o) => o.value);
+    expect(optionValues).toEqual([
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "HEAD",
+      "OPTIONS",
+    ]);
+
+    const bodyTextarea = screen.getByLabelText("Request Body") as HTMLTextAreaElement;
+    expect(bodyTextarea.disabled).toBe(true);
+
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const) {
+      fireEvent.change(methodSelect, { target: { value: method } });
+      expect(bodyTextarea.disabled).toBe(false);
+    }
+
+    fireEvent.change(methodSelect, { target: { value: "HEAD" } });
+    expect(bodyTextarea.disabled).toBe(true);
+  });
+
+  it("builds and validates repeatable query rows, custom header rows, body, and stripped forbidden headers without executing requests", async () => {
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENABLED_ENDPOINT]);
+    const onBuildValidRequest = vi.fn();
+
+    render(<RequestBuilder onBuildValidRequest={onBuildValidRequest} />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Path")).toBeDefined();
+    });
+
+    fireEvent.change(screen.getByLabelText("Method"), {
+      target: { value: "POST" },
+    });
+    fireEvent.change(screen.getByLabelText("Path"), {
+      target: { value: "orders//items/" },
+    });
+
+    // Add repeatable query params
+    fireEvent.click(screen.getByRole("button", { name: "Add Query Param" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Query Param" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Query Param" }));
+    fireEvent.change(screen.getByLabelText("Query param 1 key"), {
+      target: { value: "tag" },
+    });
+    fireEvent.change(screen.getByLabelText("Query param 1 value"), {
+      target: { value: "alpha" },
+    });
+    fireEvent.change(screen.getByLabelText("Query param 2 key"), {
+      target: { value: "tag" },
+    });
+    fireEvent.change(screen.getByLabelText("Query param 2 value"), {
+      target: { value: "beta" },
+    });
+    fireEvent.change(screen.getByLabelText("Query param 3 key"), {
+      target: { value: "removeMe" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove query param 3" }));
+
+    // Add custom headers including restricted Cookie header
+    fireEvent.click(screen.getByRole("button", { name: "Add Header" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Header" }));
+    fireEvent.change(screen.getByLabelText("Header 1 name"), {
+      target: { value: "Cookie" },
+    });
+    fireEvent.change(screen.getByLabelText("Header 1 value"), {
+      target: { value: "sid=123" },
+    });
+    fireEvent.change(screen.getByLabelText("Header 2 name"), {
+      target: { value: "X-API-Key" },
+    });
+    fireEvent.change(screen.getByLabelText("Header 2 value"), {
+      target: { value: "sh_live_key" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Request Body"), {
+      target: { value: '{"amount":42}' },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(onBuildValidRequest).toHaveBeenCalledTimes(1);
+    expect(onBuildValidRequest).toHaveBeenCalledWith(
+      {
+        projectId: PROJECT_ONE.id,
+        endpointId: ENABLED_ENDPOINT.id,
+        path: "/orders/items",
+        method: "POST",
+        query: { tag: ["alpha", "beta"] },
+        headers: { "x-api-key": "sh_live_key" },
+        body: '{"amount":42}',
+      },
+      {
+        endpoint: ENABLED_ENDPOINT,
+        strippedForbiddenHeaders: ["cookie"],
+      },
+    );
+
+    expect(screen.getByRole("status").textContent).toContain("cookie");
+    expect(api.testMock.execute).not.toHaveBeenCalled();
+  });
+
+  it("surfaces validation errors from validateAndBuildTestMockRequest and omits stale POST body when switched back to GET", async () => {
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENABLED_ENDPOINT]);
+    const onBuildValidRequest = vi.fn();
+
+    render(<RequestBuilder onBuildValidRequest={onBuildValidRequest} />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Path")).toBeDefined();
+    });
+
+    // Invalid traversal path triggers client validation error
+    fireEvent.change(screen.getByLabelText("Path"), {
+      target: { value: "/../secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(screen.getByRole("alert").textContent).toContain("traversal");
+    expect(onBuildValidRequest).not.toHaveBeenCalled();
+
+    // Type body under POST, then switch back to GET -> body is disabled and excluded
+    fireEvent.change(screen.getByLabelText("Path"), {
+      target: { value: "/valid" },
+    });
+    fireEvent.change(screen.getByLabelText("Method"), {
+      target: { value: "POST" },
+    });
+    fireEvent.change(screen.getByLabelText("Request Body"), {
+      target: { value: '{"draft":true}' },
+    });
+    fireEvent.change(screen.getByLabelText("Method"), {
+      target: { value: "GET" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onBuildValidRequest).toHaveBeenCalledTimes(1);
+    expect(onBuildValidRequest.mock.calls[0]?.[0]).toEqual({
+      projectId: PROJECT_ONE.id,
+      endpointId: ENABLED_ENDPOINT.id,
+      path: "/valid",
+      method: "GET",
+    });
+  });
+
+  it("renders Send and Cancel controls properly when idle and executing", async () => {
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list).mockResolvedValue([ENABLED_ENDPOINT]);
+    const onCancel = vi.fn();
+
+    const { rerender } = render(
+      <RequestBuilder isExecuting={false} onCancel={onCancel} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Send" })).toBeDefined();
+    });
+
+    const cancelButton = screen.getByRole("button", {
+      name: "Cancel",
+    }) as HTMLButtonElement;
+    expect(cancelButton.disabled).toBe(true);
+
+    rerender(<RequestBuilder isExecuting onCancel={onCancel} />);
+
+    const sendingButton = screen.getByRole("button", {
+      name: /Sending/i,
+    }) as HTMLButtonElement;
+    expect(sendingButton.disabled).toBe(true);
+    expect(cancelButton.disabled).toBe(false);
+
+    fireEvent.click(cancelButton);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles project loading/error/empty and endpoint loading/error/empty states with Retry", async () => {
+    // 1. Project loading
+    mockProjectContextState({
+      projects: [],
+      activeProject: null,
+      activeProjectId: null,
+      isLoading: true,
+    });
+    const { rerender } = render(<RequestBuilder />);
+    expect(screen.getByRole("status").textContent).toBe("Loading projects...");
+    expect(api.endpoints.list).not.toHaveBeenCalled();
+
+    // 2. Project error + Retry
+    const { refreshProjects } = mockProjectContextState({
+      projects: [],
+      activeProject: null,
+      activeProjectId: null,
+      error: "Failed to fetch projects",
+    });
+    rerender(<RequestBuilder />);
+    expect(screen.getByRole("alert").textContent).toBe("Failed to fetch projects");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refreshProjects).toHaveBeenCalledTimes(1);
+
+    // 3. No projects empty state
+    mockProjectContextState({
+      projects: [],
+      activeProject: null,
+      activeProjectId: null,
+    });
+    rerender(<RequestBuilder onCreateProject={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "No projects yet" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Create Project" })).toBeDefined();
+
+    // 4. Endpoint list error + Retry -> Empty endpoints
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list)
+      .mockRejectedValueOnce(
+        new ApiError({ status: 500, message: "Endpoints service error" }),
+      )
+      .mockResolvedValueOnce([]);
+    rerender(<RequestBuilder />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe("Endpoints service error");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "No endpoints yet" })).toBeDefined();
+    });
+    expect(
+      screen.getByRole("link", { name: "Manage Endpoints" }).getAttribute("href"),
+    ).toBe("/endpoints");
+  });
+
+  it("aborts in-flight endpoint fetches on project switch without exposing stale endpoints", async () => {
+    let resolveProjectOne!: (list: Endpoint[]) => void;
+    let resolveProjectTwo!: (list: Endpoint[]) => void;
+    let signalOne!: AbortSignal;
+
+    mockProjectContextState({
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+
+    vi.mocked(api.endpoints.list)
+      .mockImplementationOnce((_pid, options) => {
+        signalOne = options!.signal!;
+        return new Promise((resolve) => {
+          resolveProjectOne = resolve;
+        });
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveProjectTwo = resolve;
+          }),
+      );
+
+    const { rerender } = render(<RequestBuilder />);
+    expect(screen.getByRole("status").textContent).toBe("Loading endpoints...");
+
+    // Switch to Project 2 while Project 1 is still pending -> aborts Project 1
+    mockProjectContextState({
+      activeProject: PROJECT_TWO,
+      activeProjectId: PROJECT_TWO.id,
+    });
+    rerender(<RequestBuilder />);
+
+    expect(signalOne.aborted).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("Loading endpoints...");
+
+    // Out-of-order resolution from Project 1 must be ignored
+    resolveProjectOne([ENABLED_ENDPOINT]);
+    await Promise.resolve();
+    expect(screen.queryByText("Checkout API")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Loading endpoints...");
+
+    // Resolving Project 2 displays Project 2's endpoint
+    resolveProjectTwo([PROJECT_TWO_ENDPOINT]);
+    await waitFor(() => {
+      expect(screen.getByText("Orders Stream")).toBeDefined();
+    });
+    expect(screen.getByText("ep_orders1234567")).toBeDefined();
+    expect(screen.queryByText("Checkout API")).toBeNull();
+  });
+});

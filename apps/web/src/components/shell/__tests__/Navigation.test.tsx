@@ -99,9 +99,46 @@ describe("Shell navigation & MobileNav", () => {
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
     const overviewLink = nav.querySelector('a[href="/dashboard"]');
     const endpointsLink = nav.querySelector('a[href="/endpoints"]');
+    const testerLink = nav.querySelector('a[href="/tester"]');
 
     expect(overviewLink?.getAttribute("aria-current")).toBe("page");
     expect(endpointsLink?.getAttribute("aria-current")).toBeNull();
+    expect(testerLink?.getAttribute("aria-current")).toBeNull();
+    expect(testerLink?.textContent).toBe("Request Tester");
+  });
+
+  it("marks Request Tester active on /tester and nested /tester/* routes and updates Topbar breadcrumb", () => {
+    vi.mocked(usePathname).mockReturnValue("/tester");
+    const { rerender } = render(
+      <AppShell>
+        <div>Request Tester</div>
+      </AppShell>,
+    );
+
+    let nav = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(
+      nav.querySelector('a[href="/tester"]')?.getAttribute("aria-current"),
+    ).toBe("page");
+    expect(
+      nav.querySelector('a[href="/dashboard"]')?.getAttribute("aria-current"),
+    ).toBeNull();
+    expect(
+      nav.querySelector('a[href="/endpoints"]')?.getAttribute("aria-current"),
+    ).toBeNull();
+    expect(screen.getByRole("banner").textContent).toContain("Request Tester");
+
+    vi.mocked(usePathname).mockReturnValue("/tester/history");
+    rerender(
+      <AppShell>
+        <div>Request Tester Nested</div>
+      </AppShell>,
+    );
+
+    nav = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(
+      nav.querySelector('a[href="/tester"]')?.getAttribute("aria-current"),
+    ).toBe("page");
+    expect(screen.getByRole("banner").textContent).toContain("Request Tester");
   });
 
   it("marks Endpoints active on /endpoints and nested /endpoints/* routes", () => {
@@ -171,8 +208,11 @@ describe("Shell navigation & MobileNav", () => {
     expect(dialog.open).toBe(true);
     const mobileNav = dialog.querySelector('nav[aria-label="Mobile navigation"]');
     const endpointsLink = mobileNav?.querySelector('a[href="/endpoints"]');
+    const mobileTesterLink = mobileNav?.querySelector('a[href="/tester"]');
     expect(endpointsLink).not.toBeNull();
-    fireEvent.click(endpointsLink!);
+    expect(mobileTesterLink).not.toBeNull();
+    expect(mobileTesterLink?.textContent).toBe("Request Tester");
+    fireEvent.click(mobileTesterLink!);
     expect(dialog.open).toBe(false);
   });
 
