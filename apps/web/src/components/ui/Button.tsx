@@ -21,7 +21,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   secondary:
     "bg-surface-elevated text-foreground border border-border-strong hover:border-primary/70 hover:bg-surface active:bg-surface",
   destructive:
-    "bg-error/15 text-error border border-error/50 hover:bg-error/25 hover:border-error active:bg-error/30",
+    "bg-red-600/20 text-error border border-red-500/65 hover:bg-red-600/35 hover:border-red-400 hover:text-red-200 active:bg-red-600/45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500",
   ghost:
     "bg-transparent text-muted-foreground hover:bg-surface-elevated hover:text-foreground active:bg-surface-elevated",
 };

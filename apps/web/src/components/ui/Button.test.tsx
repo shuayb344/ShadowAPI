@@ -56,7 +56,13 @@ describe("Button", () => {
       </Button>,
     );
     button = screen.getByRole("button", { name: "Delete" });
+    expect(button.className).toContain("bg-red-600/20");
+    expect(button.className).toContain("border-red-500/65");
     expect(button.className).toContain("text-error");
+    expect(button.className).toContain("hover:bg-red-600/35");
+    expect(button.className).toContain("hover:border-red-400");
+    expect(button.className).toContain("active:bg-red-600/45");
+    expect(button.className).toContain("focus-visible:outline-red-500");
     expect(button.className).toContain("h-11");
 
     rerender(<Button variant="ghost">More</Button>);
