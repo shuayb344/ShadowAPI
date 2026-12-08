@@ -49,7 +49,13 @@ describeWithDatabase("Project Management Endpoints", () => {
       google: null,
     });
 
-    app = createApp({ auth, db: connection.db });
+    // Auth rate limiting is disabled on this shared project-management fixture so
+    // setup user registrations across suites do not trip the 10-per-300s sign-up cap.
+    app = createApp({
+      auth,
+      db: connection.db,
+      authRateLimit: { enabled: false },
+    });
   });
 
   afterAll(async () => {

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "../app.js";
 import { createAuth } from "./auth.js";
+import { signClientIpRequest } from "./client-ip-signature.js";
 import { requireAuth } from "./middleware.js";
 import {
   createDatabaseConnection,
@@ -310,5 +311,62 @@ describeWithDatabase("Better Auth PostgreSQL Integration", () => {
       error: "Unauthorized",
       message: "Authentication required",
     });
+  });
+
+  it("14. persists verified signed client IP in PostgreSQL session.ipAddress and ignores spoofed headers", async () => {
+    const signingSecret = "integration-client-ip-secret-32-bytes!";
+    const fixedNowMs = 1_700_000_000_000;
+    const auth = createAuth(connection.db, {
+      baseUrl: "http://localhost:3000",
+      secret: "test-auth-secret-for-integration-tests-only-32chars",
+      google: null,
+    });
+    const signedApp = createApp({
+      auth,
+      authProxyClientIp: {
+        requireSignedProxyIp: true,
+        secret: signingSecret,
+        now: () => fixedNowMs,
+      },
+    });
+
+    const signed = signClientIpRequest({
+      ip: "203.0.113.88",
+      method: "POST",
+      pathname: "/api/auth/sign-in/email",
+      secret: signingSecret,
+      nowMs: fixedNowMs,
+    });
+    if (!signed.ok) throw new Error("expected signature");
+
+    const response = await request(signedApp)
+      .post("/api/auth/sign-in/email")
+      .set("Origin", "http://localhost:3000")
+      .set("X-Forwarded-For", "198.51.100.77")
+      .set("x-shadowapi-verified-ip", "198.51.100.99")
+      .set({ ...signed.headers })
+      .send({
+        email: testEmail,
+        password: testPassword,
+      });
+
+    expect(response.status).toBe(200);
+    const signedToken = response.body.token as string | undefined;
+    expect(signedToken).toBeDefined();
+
+    const [persistedSession] = await connection.db
+      .select()
+      .from(session)
+      .where(eq(session.token, signedToken!));
+
+    expect(persistedSession).toBeDefined();
+    expect(persistedSession?.ipAddress).toBe("203.0.113.88");
+
+    // Also verify the initial local unsigned registration session recorded socket IP 127.0.0.1.
+    const [localSession] = await connection.db
+      .select()
+      .from(session)
+      .where(eq(session.token, registrationToken!));
+    expect(localSession?.ipAddress).toBe("127.0.0.1");
   });
 });

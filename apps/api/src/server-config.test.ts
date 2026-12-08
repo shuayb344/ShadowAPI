@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_MOCK_RATE_LIMIT_MAX,
   DEFAULT_MOCK_RATE_LIMIT_WINDOW_MS,
   DEFAULT_TRUST_PROXY_HOPS,
+  getAuthProxyClientIpConfig,
   getMockRateLimitConfig,
   getPort,
   getTrustProxyHops,
@@ -141,4 +142,124 @@ describe("getMockRateLimitConfig", () => {
       ).toThrow("MOCK_RATE_LIMIT_MAX must be an integer between 1 and 100000");
     },
   );
+});
+
+const VALID_PROXY_SECRET = "production-client-ip-secret-32-bytes!!";
+const VALID_PREVIOUS_SECRET = "previous-rotated-client-ip-secret-32!!";
+
+describe("getAuthProxyClientIpConfig", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  it("allows missing secrets in non-production environments", () => {
+    expect(getAuthProxyClientIpConfig({})).toEqual({
+      requireSignedProxyIp: false,
+      secret: undefined,
+      previousSecret: undefined,
+    });
+    expect(getAuthProxyClientIpConfig({ NODE_ENV: "development" })).toEqual({
+      requireSignedProxyIp: false,
+      secret: undefined,
+      previousSecret: undefined,
+    });
+  });
+
+  it("rejects explicitly configured invalid secrets in non-production", () => {
+    expect(() =>
+      getAuthProxyClientIpConfig({
+        NODE_ENV: "development",
+        AUTH_PROXY_CLIENT_IP_SECRET: "short",
+      }),
+    ).toThrow(/AUTH_PROXY_CLIENT_IP_SECRET/);
+
+    expect(() =>
+      getAuthProxyClientIpConfig({
+        NODE_ENV: "development",
+        AUTH_PROXY_CLIENT_IP_SECRET: ` ${VALID_PROXY_SECRET}`,
+      }),
+    ).toThrow(/AUTH_PROXY_CLIENT_IP_SECRET/);
+  });
+
+  it("requires a valid AUTH_PROXY_CLIENT_IP_SECRET in production and validates optional previous secret", () => {
+    for (const badSecret of [
+      undefined,
+      "",
+      "   ",
+      ` ${VALID_PROXY_SECRET}`,
+      `${VALID_PROXY_SECRET} `,
+      "too-short-31-bytes-secret-value",
+    ]) {
+      expect(() =>
+        getAuthProxyClientIpConfig({
+          NODE_ENV: "production",
+          AUTH_PROXY_CLIENT_IP_SECRET: badSecret,
+        }),
+      ).toThrow(/AUTH_PROXY_CLIENT_IP_SECRET/);
+    }
+
+    expect(
+      getAuthProxyClientIpConfig({
+        NODE_ENV: "production",
+        AUTH_PROXY_CLIENT_IP_SECRET: VALID_PROXY_SECRET,
+      }),
+    ).toEqual({
+      requireSignedProxyIp: true,
+      secret: VALID_PROXY_SECRET,
+      previousSecret: undefined,
+    });
+
+    expect(
+      getAuthProxyClientIpConfig({
+        NODE_ENV: "production",
+        AUTH_PROXY_CLIENT_IP_SECRET: VALID_PROXY_SECRET,
+        AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET: VALID_PREVIOUS_SECRET,
+      }),
+    ).toEqual({
+      requireSignedProxyIp: true,
+      secret: VALID_PROXY_SECRET,
+      previousSecret: VALID_PREVIOUS_SECRET,
+    });
+
+    expect(() =>
+      getAuthProxyClientIpConfig({
+        NODE_ENV: "production",
+        AUTH_PROXY_CLIENT_IP_SECRET: VALID_PROXY_SECRET,
+        AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET: "short",
+      }),
+    ).toThrow(/AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET/);
+
+    expect(() =>
+      getAuthProxyClientIpConfig({
+        NODE_ENV: "development",
+        AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET: VALID_PREVIOUS_SECRET,
+      }),
+    ).toThrow(/AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET requires/);
+  });
+
+  it("fails production server startup before creating the database pool when AUTH_PROXY_CLIENT_IP_SECRET is missing", async () => {
+    vi.resetModules();
+    const createDatabaseConnection = vi.fn();
+    vi.doMock("./db/client.js", () => ({
+      createDatabaseConnection,
+    }));
+
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PORT", "3001");
+    vi.stubEnv("BETTER_AUTH_URL", "https://app.example.com");
+    vi.stubEnv("BETTER_AUTH_SECRET", "a".repeat(32));
+    vi.stubEnv("DATABASE_URL", "postgresql://user:pass@127.0.0.1:5432/db");
+    vi.stubEnv("AUTH_PROXY_CLIENT_IP_SECRET", "");
+
+    try {
+      await expect(import("./server.js")).rejects.toThrow(
+        /AUTH_PROXY_CLIENT_IP_SECRET/,
+      );
+      expect(createDatabaseConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("./db/client.js");
+    }
+  });
 });

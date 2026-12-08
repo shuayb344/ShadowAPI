@@ -4,6 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";
+import {
+  CLIENT_IP_HEADER,
+  CLIENT_IP_SIGNATURE_HEADER,
+  CLIENT_IP_TIMESTAMP_HEADER,
+  VERIFIED_CLIENT_IP_HEADER,
+  signClientIpRequest,
+} from "./auth/client-ip-signature.js";
+import { requireAuth } from "./auth/middleware.js";
 import { getAuthConfig } from "./auth/config.js";
 import type { Database } from "./db/client.js";
 import * as schema from "./db/schema.js";
@@ -229,7 +237,9 @@ describe("Trusted proxy configuration & /mock rate limiting", () => {
 
     const authOkRes = await request(app).get("/api/auth/ok");
     expect(authOkRes.status).toBe(200);
-    expect(authOkRes.headers["ratelimit-limit"]).toBeUndefined();
+    // Uses its own general auth limiter rather than sharing the exhausted /mock bucket.
+    expect(authOkRes.headers["ratelimit-limit"]).toBe("120");
+    expect(authOkRes.headers["ratelimit-remaining"]).toBe("119");
 
     // Management route runs requireAuth before DB -> returns 401 cleanly without being blocked by /mock limiter
     const mgmtRes = await request(app).get("/api/projects");
@@ -268,5 +278,366 @@ describe("Trusted proxy configuration & /mock rate limiting", () => {
     expect(second.status).toBe(429);
     // Rejected at middleware before DB lookup or body parsing
     expect(selectSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Auth proxy signed client-IP verification in Express", () => {
+  const SECRET_CURRENT = "production-client-ip-secret-32-bytes!!";
+  const SECRET_PREVIOUS = "previous-rotated-client-ip-secret-32!!";
+  const FIXED_NOW_MS = 1_700_000_000_000;
+
+  it("rejects unsigned production /api/auth/* requests with 403 before Better Auth, even with trustProxy >= 1", async () => {
+    const selectSpy = vi.fn();
+    const spyDb = { select: selectSpy } as unknown as Database;
+    const auth = createAuth(spyDb, getAuthConfig(fakeEnv()));
+    const app = createApp({
+      auth,
+      trustProxy: 1,
+      authProxyClientIp: {
+        requireSignedProxyIp: true,
+        secret: SECRET_CURRENT,
+        now: () => FIXED_NOW_MS,
+        logWarning: vi.fn(),
+      },
+    });
+
+    const response = await request(app)
+      .post("/api/auth/sign-in/email")
+      .set("X-Forwarded-For", "203.0.113.10")
+      .set(VERIFIED_CLIENT_IP_HEADER, "203.0.113.10")
+      .send({ email: "user@example.com", password: "password123" });
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({
+      error: "Forbidden",
+      message: "Client IP verification failed",
+    });
+    // Rejected before Better Auth invokes database queries.
+    expect(selectSpy).not.toHaveBeenCalled();
+
+    // /health remains unaffected.
+    const health = await request(app).get("/health");
+    expect(health.status).toBe(200);
+  });
+
+  it("accepts valid current and previous secret signatures in production and exposes sanitized verified IP", async () => {
+    const config = getAuthConfig(fakeEnv());
+    const auth = createAuth(makeDrizzleDatabase(), config);
+    const app = createApp({
+      auth,
+      authProxyClientIp: {
+        requireSignedProxyIp: true,
+        secret: SECRET_CURRENT,
+        previousSecret: SECRET_PREVIOUS,
+        now: () => FIXED_NOW_MS,
+        logWarning: vi.fn(),
+      },
+    });
+
+    const currentSigned = signClientIpRequest({
+      ip: "203.0.113.42",
+      method: "GET",
+      pathname: "/api/auth/ok",
+      secret: SECRET_CURRENT,
+      nowMs: FIXED_NOW_MS,
+    });
+    if (!currentSigned.ok) throw new Error("expected signed headers");
+
+    const okCurrent = await request(app)
+      .get("/api/auth/ok")
+      .set({ ...currentSigned.headers })
+      .set(VERIFIED_CLIENT_IP_HEADER, "198.51.100.99");
+    expect(okCurrent.status).toBe(200);
+    expect(okCurrent.body).toEqual({ ok: true });
+
+    const previousSigned = signClientIpRequest({
+      ip: "198.51.100.50",
+      method: "GET",
+      pathname: "/api/auth/ok",
+      secret: SECRET_PREVIOUS,
+      nowMs: FIXED_NOW_MS,
+    });
+    if (!previousSigned.ok) throw new Error("expected signed headers");
+
+    const okPrevious = await request(app)
+      .get("/api/auth/ok")
+      .set({ ...previousSigned.headers });
+    expect(okPrevious.status).toBe(200);
+  });
+
+  it("strips spoofed x-shadowapi-verified-ip globally ahead of non-auth routes and ignores X-Forwarded-For locally", async () => {
+    const auth = createAuth(makeDrizzleDatabase(), getAuthConfig(fakeEnv()));
+    let observedNonAuthHeader: string | string[] | undefined = "not-checked";
+    let observedAuthHeader: string | string[] | undefined = "not-checked";
+
+    const spyAuth = {
+      handler: auth.handler,
+      api: {
+        getSession: async ({ headers }: { headers: Headers }) => {
+          observedNonAuthHeader = headers.get(VERIFIED_CLIENT_IP_HEADER) ?? undefined;
+          return null;
+        },
+      },
+    } as unknown as ReturnType<typeof createAuth>;
+
+    const app = createApp({
+      auth: spyAuth,
+      trustProxy: 1,
+      authProxyClientIp: { requireSignedProxyIp: false },
+    });
+    app.get("/test/non-auth-header-check", requireAuth(spyAuth), (_req, res) => {
+      res.status(200).end();
+    });
+
+    const mgmtRes = await request(app)
+      .get("/test/non-auth-header-check")
+      .set(VERIFIED_CLIENT_IP_HEADER, "198.51.100.88");
+    expect(mgmtRes.status).toBe(401);
+    expect(observedNonAuthHeader).toBeUndefined();
+
+    // Verify local /api/auth/* ignores spoofed forwarding & verified headers and falls back to socket IP.
+    const capturedAuth = {
+      api: auth.api,
+      handler: async (webReq: Request) => {
+        observedAuthHeader = webReq.headers.get(VERIFIED_CLIENT_IP_HEADER) ?? undefined;
+        return Response.json({ ok: true });
+      },
+    } as unknown as ReturnType<typeof createAuth>;
+
+    const localAuthApp = createApp({
+      auth: capturedAuth,
+      trustProxy: 1,
+      authProxyClientIp: { requireSignedProxyIp: false },
+    });
+
+    const localRes = await request(localAuthApp)
+      .get("/api/auth/ok")
+      .set("X-Forwarded-For", "198.51.100.11")
+      .set("X-Real-IP", "198.51.100.22")
+      .set(VERIFIED_CLIENT_IP_HEADER, "198.51.100.33")
+      .set(CLIENT_IP_HEADER, "198.51.100.44")
+      .set(CLIENT_IP_TIMESTAMP_HEADER, "1700000000")
+      .set(CLIENT_IP_SIGNATURE_HEADER, "v1=" + "a".repeat(64));
+
+    expect(localRes.status).toBe(200);
+    expect(observedAuthHeader).toBe("127.0.0.1");
+  });
+});
+
+describe("Auth category rate limiting & middleware order in Express", () => {
+  const SECRET_CURRENT = "production-client-ip-secret-32-bytes!!";
+  const FIXED_NOW_MS = 1_700_000_000_000;
+
+  it("enforces signature verification (403) before rate limiting and enforces Express limit ahead of Better Auth", async () => {
+    const baseDb = makeDrizzleDatabase();
+    const auth = createAuth(baseDb, getAuthConfig(fakeEnv()));
+    const handlerSpy = vi.fn(auth.handler);
+    const spyAuth = {
+      api: auth.api,
+      handler: handlerSpy,
+    } as unknown as ReturnType<typeof createAuth>;
+
+    const app = createApp({
+      auth: spyAuth,
+      authProxyClientIp: {
+        requireSignedProxyIp: true,
+        secret: SECRET_CURRENT,
+        now: () => FIXED_NOW_MS,
+        logWarning: vi.fn(),
+      },
+      authRateLimit: {
+        now: () => FIXED_NOW_MS,
+        categories: {
+          signIn: { windowMs: 60_000, maxRequests: 2 },
+        },
+      },
+    });
+
+    // 1. Invalid/unsigned requests reject with 403 without consuming client quota or reaching Better Auth.
+    const badUnsigned = await request(app)
+      .post("/api/auth/sign-in/email")
+      .send({ email: "user@example.com", password: "pw" });
+    expect(badUnsigned.status).toBe(403);
+    expect(badUnsigned.headers["ratelimit-limit"]).toBeUndefined();
+    expect(handlerSpy).not.toHaveBeenCalled();
+
+    const signFor = (ip: string, method: "POST" | "OPTIONS", pathname: string) => {
+      const signed = signClientIpRequest({
+        ip,
+        method,
+        pathname,
+        secret: SECRET_CURRENT,
+        nowMs: FIXED_NOW_MS,
+      });
+      if (!signed.ok) throw new Error("expected signed headers");
+      return { ...signed.headers };
+    };
+
+    // 2. OPTIONS passes verification and consumes zero quota (while invalid OPTIONS is still 403).
+    expect(
+      (await request(app).options("/api/auth/sign-in/email")).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(app)
+          .options("/api/auth/sign-in/email")
+          .set(signFor("203.0.113.10", "OPTIONS", "/api/auth/sign-in/email"))
+      ).status,
+    ).not.toBe(429);
+
+    // 3. Two valid signed POST requests consume the 2-request quota and reach Better Auth.
+    handlerSpy.mockClear();
+    const valid1 = await request(app)
+      .post("/api/auth/sign-in/email")
+      .set(signFor("203.0.113.10", "POST", "/api/auth/sign-in/email"))
+      .send({});
+    expect(valid1.headers["ratelimit-limit"]).toBe("2");
+    expect(valid1.headers["ratelimit-remaining"]).toBe("1");
+
+    const valid2 = await request(app)
+      .post("/api/auth/sign-in/email")
+      .set(signFor("203.0.113.10", "POST", "/api/auth/sign-in/email"))
+      .send({});
+    expect(valid2.headers["ratelimit-remaining"]).toBe("0");
+    expect(handlerSpy).toHaveBeenCalledTimes(2);
+
+    // 4. 3rd signed POST hits Express 429 before Better Auth handler is invoked.
+    const blocked = await request(app)
+      .post("/api/auth/sign-in/email")
+      .set(signFor("203.0.113.10", "POST", "/api/auth/sign-in/email"))
+      .send({});
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers["retry-after"]).toBe("60");
+    expect(blocked.headers["cache-control"]).toBe("no-store");
+    expect(handlerSpy).toHaveBeenCalledTimes(2);
+
+    // 5. Distinct browser client IP still reaches Better Auth cleanly.
+    const clientB = await request(app)
+      .post("/api/auth/sign-in/email")
+      .set(signFor("203.0.113.20", "POST", "/api/auth/sign-in/email"))
+      .send({});
+    expect(clientB.status).not.toBe(429);
+    expect(clientB.headers["ratelimit-remaining"]).toBe("1");
+    expect(handlerSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("proves Better Auth's built-in 3-per-10s rule is disabled and Express governs production requests", async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+
+    try {
+      const auth = createAuth(
+        makeDrizzleDatabase(),
+        getAuthConfig(fakeEnv({ BETTER_AUTH_URL: "https://app.example.com" })),
+      );
+      const handlerSpy = vi.fn(async (req: Request) => auth.handler(req));
+      const spyAuth = {
+        api: auth.api,
+        handler: handlerSpy,
+      } as unknown as ReturnType<typeof createAuth>;
+
+      const app = createApp({
+        auth: spyAuth,
+        authProxyClientIp: {
+          requireSignedProxyIp: true,
+          secret: SECRET_CURRENT,
+          now: () => FIXED_NOW_MS,
+          logWarning: vi.fn(),
+        },
+        authRateLimit: {
+          now: () => FIXED_NOW_MS,
+          // Default Express signIn limit is 15 per 60s.
+        },
+      });
+
+      const signedHeaders = signClientIpRequest({
+        ip: "203.0.113.55",
+        method: "POST",
+        pathname: "/api/auth/sign-in/email",
+        secret: SECRET_CURRENT,
+        nowMs: FIXED_NOW_MS,
+      });
+      if (!signedHeaders.ok) throw new Error("expected signed headers");
+
+      // Send all 15 requests admitted by Express (> Better Auth's old 3/10s cap)
+      // and assert Better Auth's real response status (400 validation error, never 429).
+      for (let i = 0; i < 15; i += 1) {
+        const res = await request(app)
+          .post("/api/auth/sign-in/email")
+          .set("Origin", "https://app.example.com")
+          .set({ ...signedHeaders.headers })
+          .send({});
+        expect(res.status).toBe(400);
+        expect(res.headers["ratelimit-limit"]).toBe("15");
+        expect(res.headers["ratelimit-remaining"]).toBe(String(14 - i));
+      }
+      expect(handlerSpy).toHaveBeenCalledTimes(15);
+
+      // 16th request is rejected by Express before Better Auth runs.
+      const blocked = await request(app)
+        .post("/api/auth/sign-in/email")
+        .set("Origin", "https://app.example.com")
+        .set({ ...signedHeaders.headers })
+        .send({});
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers["ratelimit-limit"]).toBe("15");
+      expect(blocked.headers["ratelimit-remaining"]).toBe("0");
+      expect(blocked.headers["retry-after"]).toBe("60");
+      expect(handlerSpy).toHaveBeenCalledTimes(15);
+    } finally {
+      if (previousNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+    }
+  });
+
+  it("isolates local unsigned /api/auth/* by socket IP even when X-Forwarded-For is spoofed, leaving /mock unchanged", async () => {
+    const auth = createAuth(makeDrizzleDatabase(), getAuthConfig(fakeEnv()));
+    const handlerSpy = vi.fn(auth.handler);
+    const spyAuth = {
+      api: auth.api,
+      handler: handlerSpy,
+    } as unknown as ReturnType<typeof createAuth>;
+
+    const app = createApp({
+      auth: spyAuth,
+      db: makeEmptyMockLookupDatabase(),
+      trustProxy: 1,
+      authProxyClientIp: { requireSignedProxyIp: false },
+      authRateLimit: {
+        now: () => FIXED_NOW_MS,
+        categories: { general: { windowMs: 60_000, maxRequests: 2 } },
+      },
+      mockRateLimit: { windowMs: 60_000, maxRequests: 1, now: () => FIXED_NOW_MS },
+    });
+
+    // Different X-Forwarded-For headers from the same local socket share the 127.0.0.1 auth bucket.
+    const r1 = await request(app)
+      .get("/api/auth/ok")
+      .set("X-Forwarded-For", "198.51.100.1");
+    expect(r1.status).toBe(200);
+    expect(r1.headers["ratelimit-remaining"]).toBe("1");
+
+    const r2 = await request(app)
+      .get("/api/auth/ok")
+      .set("X-Forwarded-For", "198.51.100.2");
+    expect(r2.status).toBe(200);
+    expect(r2.headers["ratelimit-remaining"]).toBe("0");
+
+    const r3 = await request(app)
+      .get("/api/auth/ok")
+      .set("X-Forwarded-For", "198.51.100.3");
+    expect(r3.status).toBe(429);
+    expect(handlerSpy).toHaveBeenCalledTimes(2);
+
+    // /mock still uses Task 1A trustProxy: 1 behavior independently.
+    const mockRes = await request(app)
+      .get("/mock/ep_unknown")
+      .set("X-Forwarded-For", "198.51.100.10");
+    expect(mockRes.status).toBe(404);
+    expect(mockRes.headers["ratelimit-limit"]).toBe("1");
+    expect(mockRes.headers["ratelimit-remaining"]).toBe("0");
   });
 });

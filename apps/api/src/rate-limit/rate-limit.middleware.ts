@@ -12,7 +12,7 @@ import {
 
 const CLEANUP_SCAN_LIMIT = 64;
 
-function assertPositiveInteger(value: number, name: string): number {
+export function assertPositiveInteger(value: number, name: string): number {
   if (!Number.isInteger(value) || value < 1) {
     throw new Error(`${name} must be a positive integer`);
   }

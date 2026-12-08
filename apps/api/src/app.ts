@@ -2,6 +2,15 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { toNodeHandler } from "better-auth/node";
 
 import type { Auth } from "./auth/auth.js";
+import {
+  createAuthRateLimiter,
+  type AuthRateLimitOptions,
+} from "./auth/auth-rate-limit.middleware.js";
+import {
+  createAuthClientIpMiddleware,
+  sanitizeVerifiedClientIpHeader,
+  type AuthClientIpMiddlewareOptions,
+} from "./auth/client-ip-middleware.js";
 import { createAccountRouter } from "./account/account.router.js";
 import { createApiKeysRouter } from "./api-keys/api-keys.router.js";
 import { createCorsRouter } from "./cors/cors.router.js";
@@ -34,6 +43,10 @@ export interface AppOptions {
   trustProxy?: TrustProxySetting;
   /** Optional configuration overrides for the public `/mock` rate limiter. */
   mockRateLimit?: RateLimitOptions;
+  /** Configuration for proxy client-IP verification on `/api/auth/*`. */
+  authProxyClientIp?: AuthClientIpMiddlewareOptions;
+  /** Optional configuration overrides for `/api/auth/*` rate limiting. */
+  authRateLimit?: AuthRateLimitOptions;
 }
 
 /**
@@ -54,11 +67,19 @@ export function createApp(options: AppOptions): Express {
       : resolveTrustProxySetting(options.trustProxy);
   app.set("trust proxy", trustProxySetting);
 
-  // 2. Better Auth handler must be mounted before any body-parsing middleware
-  // so the raw request stream is not consumed beforehand.
-  app.all("/api/auth/*splat", toNodeHandler(options.auth));
+  // 2. Strip any client-supplied verified-IP header ahead of all routes.
+  app.use(sanitizeVerifiedClientIpHeader);
 
-  // 3. Health check probe (always exempt from /mock rate limiting)
+  // 3. Better Auth handler must be mounted before any body-parsing middleware
+  // so the raw request stream is not consumed beforehand.
+  app.all(
+    "/api/auth/*splat",
+    createAuthClientIpMiddleware(options.authProxyClientIp),
+    createAuthRateLimiter(options.authRateLimit),
+    toNodeHandler(options.auth),
+  );
+
+  // 4. Health check probe (always exempt from /mock rate limiting)
   app.get("/health", (_req, res) => {
     res.status(200).json({ status: "ok", service: "shadowapi-api" });
   });

@@ -6,6 +6,7 @@ import { getDatabaseUrl } from "./db/config.js";
 import { createRetentionScheduler } from "./history/history.retention.js";
 import { createPendingHistoryTracker } from "./history/history.tracker.js";
 import {
+  getAuthProxyClientIpConfig,
   getMockRateLimitConfig,
   getPort,
   getTrustProxyHops,
@@ -17,6 +18,7 @@ import { createShutdownHandler } from "./shutdown.js";
 const port = getPort();
 const trustProxyHops = getTrustProxyHops();
 const mockRateLimitConfig = getMockRateLimitConfig();
+const authProxyClientIpConfig = getAuthProxyClientIpConfig();
 
 // Auth configuration is validated first so a missing or malformed secret or
 // base URL throws before creating the database pool.
@@ -37,6 +39,7 @@ try {
     historyTracker,
     trustProxy: resolveTrustProxySetting(trustProxyHops),
     mockRateLimit: mockRateLimitConfig,
+    authProxyClientIp: authProxyClientIpConfig,
   });
 } catch (error) {
   console.error(

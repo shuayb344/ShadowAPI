@@ -5,6 +5,7 @@ import {
 } from "@better-auth/drizzle-adapter";
 
 import type { Database } from "../db/client.js";
+import { VERIFIED_CLIENT_IP_HEADER } from "./client-ip-signature.js";
 import type { AuthConfig, GoogleCredentials } from "./config.js";
 
 /**
@@ -42,6 +43,13 @@ export function createAuth(db: Database, config: AuthConfig) {
       database: {
         generateId: "uuid",
       },
+      ipAddress: {
+        ipAddressHeaders: [VERIFIED_CLIENT_IP_HEADER],
+      },
+    },
+    // Replaced by category-based Express rate limiting ahead of toNodeHandler.
+    rateLimit: {
+      enabled: false,
     },
     telemetry: {
       enabled: false,

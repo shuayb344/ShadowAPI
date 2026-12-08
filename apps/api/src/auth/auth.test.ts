@@ -1,9 +1,11 @@
+import { getIP } from "better-auth/api";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { describe, expect, it } from "vitest";
 
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { createAuth } from "./auth.js";
+import { VERIFIED_CLIENT_IP_HEADER } from "./client-ip-signature.js";
 import { getAuthConfig } from "./config.js";
 
 function fakeEnv(overrides?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -120,5 +122,28 @@ describe("createAuth", () => {
         BETTER_AUTH_URL: "not-a-url",
       }),
     ).toThrow(/must be a valid absolute URL/);
+  });
+
+  it("configures Better Auth to use x-shadowapi-verified-ip and disables built-in rate limiting in favor of Express", async () => {
+    const auth = createAuth(makeDrizzleDatabase(), getAuthConfig(fakeEnv()));
+    const context = await auth.$context;
+
+    expect(auth.options.advanced?.ipAddress?.ipAddressHeaders).toEqual([
+      VERIFIED_CLIENT_IP_HEADER,
+    ]);
+    expect(auth.options.rateLimit?.enabled).toBe(false);
+    expect(context.rateLimit.enabled).toBe(false);
+
+    const verifiedHeaders = new Headers({
+      [VERIFIED_CLIENT_IP_HEADER]: "203.0.113.77",
+      "x-forwarded-for": "198.51.100.1",
+    });
+    expect(getIP(verifiedHeaders, auth.options)).toBe("203.0.113.77");
+
+    // Raw X-Forwarded-For must be ignored even when x-shadowapi-verified-ip is absent.
+    const spoofedOnlyHeaders = new Headers({
+      "x-forwarded-for": "198.51.100.1",
+    });
+    expect(getIP(spoofedOnlyHeaders, auth.options)).not.toBe("198.51.100.1");
   });
 });

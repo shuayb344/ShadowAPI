@@ -1,3 +1,5 @@
+import { validateClientIpSigningSecret } from "./auth/client-ip-signature.js";
+
 const DEFAULT_PORT = 3001;
 const MIN_PORT = 1;
 const MAX_PORT = 65_535;
@@ -27,6 +29,12 @@ export type TrustProxySetting = false | number;
 export interface MockRateLimitConfig {
   windowMs: number;
   maxRequests: number;
+}
+
+export interface AuthProxyClientIpConfig {
+  requireSignedProxyIp: boolean;
+  secret?: string;
+  previousSecret?: string;
 }
 
 function readBoundedIntEnv(
@@ -136,4 +144,56 @@ export function getMockRateLimitConfig(
   );
 
   return { windowMs, maxRequests };
+}
+
+/**
+ * Reads and validates proxy client-IP HMAC secrets and strict production mode.
+ *
+ * In production (`NODE_ENV === "production"`), `AUTH_PROXY_CLIENT_IP_SECRET`
+ * is mandatory and must be at least 32 UTF-8 bytes with no surrounding
+ * whitespace. In non-production environments the secret may be omitted, but if
+ * present it is still validated. `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` is
+ * optional for zero-downtime secret rotation and validated whenever set.
+ */
+export function getAuthProxyClientIpConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): AuthProxyClientIpConfig {
+  const isProduction = env.NODE_ENV?.trim() === "production";
+  const rawSecret = env.AUTH_PROXY_CLIENT_IP_SECRET;
+  const rawPreviousSecret = env.AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET;
+
+  let secret: string | undefined;
+  if (isProduction || rawSecret !== undefined) {
+    const check = validateClientIpSigningSecret(rawSecret);
+    if (!check.ok) {
+      throw new Error(
+        isProduction
+          ? "AUTH_PROXY_CLIENT_IP_SECRET must be set to at least 32 UTF-8 bytes with no leading or trailing whitespace in production"
+          : "AUTH_PROXY_CLIENT_IP_SECRET must be at least 32 UTF-8 bytes with no leading or trailing whitespace",
+      );
+    }
+    secret = check.secret;
+  }
+
+  let previousSecret: string | undefined;
+  if (rawPreviousSecret !== undefined) {
+    if (secret === undefined) {
+      throw new Error(
+        "AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET requires AUTH_PROXY_CLIENT_IP_SECRET to be set",
+      );
+    }
+    const prevCheck = validateClientIpSigningSecret(rawPreviousSecret);
+    if (!prevCheck.ok) {
+      throw new Error(
+        "AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET must be at least 32 UTF-8 bytes with no leading or trailing whitespace",
+      );
+    }
+    previousSecret = prevCheck.secret;
+  }
+
+  return {
+    requireSignedProxyIp: isProduction,
+    secret,
+    previousSecret,
+  };
 }
