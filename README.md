@@ -76,8 +76,11 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
   PostgreSQL database. User IDs are verified UUIDs (`pg_catalog.gen_random_uuid()`).
 - **Same-origin proxy boundary:** The browser communicates exclusively with Next.js. Authentication
   requests are forwarded via `/api/auth/[...path]`, keeping session cookies first-party (avoiding
-  Safari ITP and cross-origin cookie pitfalls). Public mock requests may call the Express backend
-  directly.
+  Safari ITP and cross-origin cookie pitfalls). In production (`VERCEL=1`), the Next.js proxy signs
+  client-IP metadata with HMAC-SHA256 (`AUTH_PROXY_CLIENT_IP_SECRET`) and Express verifies the
+  signature before applying category-based authentication rate limiting and forwarding to Better Auth;
+  local development ignores forwarding headers and uses the socket IP. Public mock requests may call
+  the Express backend directly.
 - **PostgreSQL & Drizzle ORM:** PostgreSQL is the authoritative data store. Drizzle ORM provides typed
   queries, and Drizzle Kit manages reviewed SQL migrations. `auth migrate` and `drizzle-kit push` are
   prohibited.
@@ -96,7 +99,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | CI | GitHub Actions | Workflow committed (`.github/workflows/ci.yml`) with parallel API (PostgreSQL 17 service) and Web jobs; locally validated (remote GitHub execution unverified) |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
-See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-022).
+See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-023).
 
 ## Development prerequisites
 
@@ -180,7 +183,10 @@ npm run build
 | `DATABASE_URL` | API server | Connection string for primary database (`shadowapi_dev`). |
 | `TEST_DATABASE_URL` | Integration tests | Connection string for dedicated test database (`shadowapi_test`). Must point to loopback. |
 | `ALLOW_REMOTE_TEST_DATABASE` | Database tests | Safety flag (`true`/`false`). Must be `false` unless explicitly testing against remote DB. |
-| `API_BASE_URL` | Frontend auth proxy | Server-only origin of the Express API (e.g. `http://127.0.0.1:3001`). Never exposed via `NEXT_PUBLIC_*`. |
+| `API_BASE_URL` | Frontend auth proxy | Server-only origin of the Express API (e.g. `http://127.0.0.1:3001`). Must use `https://` in Vercel production. Never exposed via `NEXT_PUBLIC_*`. |
+| `AUTH_PROXY_CLIENT_IP_SECRET` | Frontend auth proxy & API | **Required in production** (>= 32 UTF-8 bytes, no leading/trailing whitespace; optional locally). Shared HMAC-SHA256 secret used by Vercel to sign client-IP metadata and by Express to verify it. |
+| `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` | API authentication | Optional previous HMAC-SHA256 signing secret accepted by Express during zero-downtime key rotation (same 32-byte and whitespace rules). |
+| `TRUST_PROXY_HOPS` | API server | Trusted reverse-proxy hop count (`0`–`10`; keep `0` locally). Does not govern `/api/auth/*` client-IP trust. |
 | `BETTER_AUTH_URL` | API authentication | Public origin of the frontend (e.g. `http://localhost:3000`). |
 | `BETTER_AUTH_SECRET` | API authentication | Cryptographic secret for Better Auth session tokens and hashing. |
 | `GOOGLE_CLIENT_ID` | API authentication | Optional Google OAuth client ID. |
@@ -266,7 +272,7 @@ The repository maintains automated test suites across both workspaces:
 - `PRODUCT_BRIEF.md` — Product requirements, workflow, and limits.
 - `ROADMAP.md` — Phased implementation plan and exit criteria.
 - `PROJECT_STATUS.md` — Evidence-based implementation status and verified accomplishments.
-- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-022).
+- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-023).
 
 ## License
 

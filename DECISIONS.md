@@ -1061,6 +1061,32 @@ deployment (Phase 6).
 
 ---
 
+## ADR-023 — Signed client-IP forwarding and Express authentication rate limiting
+
+- **Status:** Accepted — implemented across Tasks 1B-1, 1B-2, 1B-3A, and 1B-3B and locally verified (uncommitted; production deployment verification pending)
+- **Context:** Express receives `/api/auth/*` requests through the Next.js same-origin proxy (ADR-004), so raw `req.ip` on Express reflects the proxy rather than the browser client. Relying on unauthenticated forwarding headers (`X-Forwarded-For`, `X-Real-IP`) would allow clients to spoof IPs, while leaving Better Auth's built-in rate limiter enabled behind a proxy would either under-protect or lock out shared proxy traffic. Resolves the open client-IP and authentication rate-limiting item from ADR-004 and ADR-016.
+- **Decision:**
+  - **Signed client-IP metadata (Next.js proxy -> Express):**
+    - In Vercel production (`VERCEL === "1"`), `apps/web/src/lib/auth-proxy.ts` resolves the client IP strictly in order from `x-vercel-forwarded-for`, `x-real-ip`, or a single-value `x-forwarded-for` (rejecting missing, invalid, or multi-value/comma-separated headers), requires an `https://` `API_BASE_URL` and `AUTH_PROXY_CLIENT_IP_SECRET`, and signs the canonicalized client IP, HTTP method, pathname, and timestamp using HMAC-SHA256 (`apps/web/src/lib/client-ip-signature.ts`).
+    - Express verifies the HMAC-SHA256 signature (`apps/api/src/auth/client-ip-middleware.ts` and `apps/api/src/auth/client-ip-signature.ts`) before authentication rate limiting and before Better Auth's `toNodeHandler` executes. Global middleware strips any client-supplied internal verified-IP header ahead of all routes.
+    - **Fail-closed in production:** Unsigned, expired, malformed, or invalidly signed `/api/auth/*` requests are rejected in production before reaching Better Auth; startup also fails closed in production if `AUTH_PROXY_CLIENT_IP_SECRET` is missing, whitespace-padded, or shorter than 32 UTF-8 bytes.
+    - **Local development:** Ignores spoofable forwarding headers and derives the client IP exclusively from the socket address without requiring signing secrets.
+    - **Secret rotation:** Supports `AUTH_PROXY_CLIENT_IP_SECRET` (current) and optional `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` (accepted by Express during rotation; validated with the same 32-byte and whitespace rules when configured).
+  - **Express authentication rate limiting:**
+    - Better Auth's built-in rate limiter is disabled (`rateLimit: { enabled: false }` in `apps/api/src/auth/auth.ts`) because Express enforces the replacement limiter (`apps/api/src/auth/auth-rate-limit.middleware.ts`) using the verified client IP.
+    - **Categories and thresholds (fixed window):**
+      - Sign-in, social login, and callbacks: **15 requests / 60 seconds**
+      - Sign-up: **10 requests / 300 seconds**
+      - Sensitive operations (password reset, email/account verification, and sensitive authentication changes): **10 requests / 300 seconds**
+      - General authentication (sessions, sign-out, and remaining auth routes): **120 requests / 60 seconds**
+      - `OPTIONS` preflight requests bypass quota consumption.
+    - **IPv6 grouping:** IPv6 addresses are grouped by `/64` prefix for rate-limit buckets.
+    - **Process-local storage:** Rate-limit counters use process-local in-memory storage; introducing horizontal scaling (multiple Express instances) will require moving to shared storage.
+  - **Edge ingress assumption:** Vercel is assumed to be the outermost public ingress. Placing Cloudflare or another upstream CDN/WAF in front of Vercel invalidates `x-vercel-forwarded-for` / single-hop assumptions and requires revisiting trusted client-IP resolution and Vercel Verified Proxy configuration before deployment.
+- **Reasoning / trade-offs:** Cryptographically binding the client IP to the exact upstream request method, pathname, and timestamp prevents header spoofing across the Vercel-to-Render hop without requiring mutual TLS, while category-based Express rate limiting protects high-risk auth flows (sign-up, password reset, sign-in) without penalizing normal session checks. Process-local storage avoids adding Redis in the initial single-instance release (ADR-001) at the cost of requiring shared storage if horizontally scaled.
+
+---
+
 ## Decision status summary
 
 | ADR | Topic | Status |
@@ -1087,3 +1113,4 @@ deployment (Phase 6).
 | 020 | Request admission, quota accounting, and failure simulation | Accepted — atomic monthly quota admission service, failure simulation, and mock serving integration implemented and verified (429 Too Many Requests, HEAD suppression, fail closed) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
 | 022 | Built-in request tester execution runner and server route | Accepted — Stage 1 + Task 2A committed (`8fc92e6`); Task 2B Request Tester UI implemented locally (live multi-process integration unverified) |
+| 023 | Signed client-IP forwarding and Express authentication rate limiting | Accepted — Tasks 1B-1 through 1B-3B implemented and locally verified (uncommitted; production deployment verification pending) |

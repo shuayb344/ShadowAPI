@@ -25,7 +25,7 @@ Tasks:
 
 - [ ] All `[NEEDS VALIDATION]` items in `PRODUCT_BRIEF.md` are resolved or explicitly
       accepted as open with an owner (header count/aggregate limits, host proxy reset behavior,
-      client IP forwarding strategy).
+      and deployment-time verification of the signed client-IP forwarding strategy recorded in ADR-023).
 - [x] `DECISIONS.md` contains no unlabeled assumptions presented as accepted decisions.
 - [x] Authentication boundary and mock URL convention are documented and reviewed.
 - [x] Approved initial data-model direction and product-level decisions (resource hierarchy,
@@ -112,8 +112,9 @@ Tasks:
   sign-in, frontend sign-up/sign-in pages, and protected dashboard complete; Google OAuth pending).
 - Implement backend session middleware (`requireAuth` complete and tested).
 - Validate the implemented `/api/auth/*` forwarding route and Better Auth with integration tests
-  (API integration tests against PostgreSQL and Next.js proxy unit tests complete; combined live
-  browser-to-proxy-to-Express testing and Google callback unverified).
+  (Task 1B signed client-IP forwarding and Express authentication rate limiting implemented and
+  verified locally in unit/integration tests; combined live browser-to-proxy-to-Express testing,
+  hosted Vercel/Render header verification, and Google callback remain unverified).
 - Integrate Google sign-in (configuration validation complete; OAuth callback and live flow unverified).
 - Implement authorization and ownership checks (session middleware complete; project resource
   ownership checks complete and verified in integration tests).
@@ -329,7 +330,8 @@ Tasks:
 - Implement per-endpoint CORS configuration:
   - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: committed in `e614e2c`).
   - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (complete: origin matching, preflight 204 short-circuit before quota/history, malformed header 400s, Vary merging, and scenario header protection verified with 23 integration and 43 unit tests; committed in `5e0b14b`).
-- Review security limits (stream-enforced body caps, rate limits, headers).
+- Review security limits (stream-enforced body caps, rate limits, headers):
+  - Task 1B (Authentication proxy security & authentication rate limiting): Complete locally and independently reviewed (uncommitted; ADR-023): HMAC-SHA256 client-IP signing in Next.js (`auth-proxy.ts`), fail-closed Express verification (`client-ip-middleware.ts`), secret rotation support, and category-based Express auth rate limiting (`auth-rate-limit.middleware.ts`) replacing Better Auth's built-in limiter. Production deployment and hosted header verification remain pending in Phase 6.
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
 - Document the API and configuration behavior.
@@ -342,7 +344,7 @@ Tasks:
 - [x] CORS preflight requests are intercepted by middleware without consuming quota or creating
       execution history (test observed: verified in Suite 13 of `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed in `apps/api/src/mock/mock.integration.test.ts`).
-- [ ] Rate limiting behavior is implemented and tested (deferred / not yet implemented).
+- [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, ADR-023; uncommitted; hosted header and deployment smoke tests remain pending in Phase 6).
 - [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
 - [ ] Critical end-to-end workflows are covered by automated tests.
 - [ ] API and configuration behavior is documented.

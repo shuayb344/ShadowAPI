@@ -11,8 +11,8 @@
 
 - **Phase 0:** Planning documents and core architecture decisions are established in `PRODUCT_BRIEF.md`
   and `DECISIONS.md` (including ADR-018 through ADR-021 for routing, scenarios, quotas, and CORS).
-  Technical validation items remain open: trusted client IP resolution behind the proxy,
-  host proxy behavior for connection resets, and production Neon pooling.
+  Technical validation items remain open:
+  host proxy behavior for connection resets, production Neon pooling, and production deployment verification of signed client-IP forwarding (implemented and locally verified under ADR-023).
 - **Phase 1:** Core application foundation, local PostgreSQL setup, Drizzle ORM connectivity, and
   migration step 1 (`auth` schema applied to `shadowapi_dev`) and migration step 2 (`public` schema
   applied to `shadowapi_dev`) are complete. CI workflow is authored at `.github/workflows/ci.yml` with parallel
@@ -1099,7 +1099,20 @@
 - `d04dfd3` `feat: establish initial application foundation`
 
 ### 25. Verification and test execution results
-Executed and observed during the latest inspection:
+- **Latest Task 1B local verification (Authentication Proxy Client-IP Signing & Express Auth Rate Limiting — uncommitted):**
+  - **Tasks completed:** Task 1B-1 (shared client-IP canonicalization & HMAC-SHA256 signing utilities), Task 1B-2 (Next.js `/api/auth/*` proxy signing & rate-limit response header forwarding), Task 1B-3A (Express client-IP verification middleware, startup secret validation, and local socket-IP fallback), and Task 1B-3B (category-based Express authentication rate limiting replacing Better Auth's built-in rate limiter, `/64` IPv6 bucketing, and Better Auth integration test correction in `apps/api/src/app.test.ts` preserving the real `auth.handler(req)` response).
+  - **Independent review:** Completed across Tasks 1B-1, 1B-2, 1B-3A, 1B-3B, and the full Task 1B integration audit.
+  - **Web (`@shadowapi/web`):**
+    - `npm test --workspace=@shadowapi/web`: **38 test files passed (38), 478 tests passed (478)**, 0 failed (including `src/lib/auth-proxy.test.ts` [42], `src/lib/client-ip-signature.test.ts` [7], `src/app/api/auth/[...path]/route.test.ts` [4]).
+    - `npm run typecheck --workspace=@shadowapi/web`: passed (`0` errors).
+    - `npm run build --workspace=@shadowapi/web`: passed (`next build`).
+  - **API (`@shadowapi/api`):**
+    - `npm test --workspace=@shadowapi/api`: **36 test files passed (36), 1,374 tests passed (1374)**, 0 failed (including `src/auth/client-ip-signature.test.ts` [12], `src/auth/client-ip-middleware.test.ts` [7], `src/auth/auth-rate-limit.test.ts` [7], `src/app.test.ts` [19 — including the corrected Better Auth integration test], `src/auth/auth.test.ts` [8], `src/auth/auth.integration.test.ts` [14], `src/server-config.test.ts` [63]).
+    - `npm run typecheck --workspace=@shadowapi/api`: passed (`0` errors).
+    - `npm run build --workspace=@shadowapi/api`: passed (`tsc -p tsconfig.build.json`).
+  - **Git & deployment state:** `git diff --check` clean; **no Task 1B changes have been committed or deployed**. Local verification only — production deployment verification on Vercel + Render remains outstanding.
+
+Executed and observed during the earlier Backend Completion Audit inspection (historical baseline):
 - **Command:** `npm test --workspace=@shadowapi/api` (full API test suite):
   - **API:** 30 test files, 1,235 passed in full API verification run (0 failures):
     - `src/account/account.integration.test.ts` (8 tests)
@@ -1203,7 +1216,8 @@ Executed and observed during the latest inspection:
    - Dedicated streaming JSON request-body parser (`express.json({ limit: "1mb", strict: false })`) mounted ahead of mock router in `apps/api/src/app.ts`.
    - Drizzle application schema definitions (`apps/api/src/db/app-schema.ts`) and root re-export (`apps/api/src/db/schema.ts`).
    - Drizzle Kit migration `0001_loving_harry_osborn.sql` and snapshot (`apps/api/drizzle/`).
-   - Next.js `/api/auth/*` proxy route.
+   - Next.js `/api/auth/*` proxy route (`apps/web/src/app/api/auth/[...path]/route.ts`, `apps/web/src/lib/auth-proxy.ts`, and `apps/web/src/lib/client-ip-signature.ts` — Task 1B-2 HMAC-SHA256 client-IP signing and rate-limit response header forwarding).
+   - Express authentication client-IP verification (`apps/api/src/auth/client-ip-signature.ts`, `apps/api/src/auth/client-ip-middleware.ts`, `apps/api/src/server-config.ts`, `apps/api/src/server.ts` — Task 1B-3A) and category-based Express authentication rate limiting (`apps/api/src/auth/auth-rate-limit.middleware.ts`, `apps/api/src/auth/auth.ts`, `apps/api/src/app.ts` — Task 1B-3B).
    - Frontend auth client (`apps/web/src/lib/auth-client.ts`).
    - Frontend design system tokens (`apps/web/src/app/globals.css`, `apps/web/src/app/layout.tsx`) and reusable UI primitives (`apps/web/src/components/ui/`: `Button`, `Input`, `Select`, `Badge`, `Dialog`, `Drawer`, `useDialogController`).
    - Typed frontend management API client (`apps/web/src/lib/api/`).
@@ -1236,7 +1250,11 @@ Executed and observed during the latest inspection:
    - Management API proxy unit tests (47 tests in `apps/web/src/lib/management-proxy.test.ts`).
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified:**
-   - **Latest Request Tester Task 2B Web verification (uncommitted on top of `8fc92e6`):**
+   - **Latest Task 1B local verification (uncommitted, post-Better-Auth test correction):**
+     - Web (`npm test --workspace=@shadowapi/web`, `typecheck`, `build`): **38 test files passed, 478 tests passed** (0 failed), `tsc` passed, `next build` passed.
+     - API (`npm test --workspace=@shadowapi/api`, `typecheck`, `build`): **36 test files passed, 1,374 tests passed** (0 failed, including the corrected `apps/api/src/app.test.ts` Better Auth rate-limit replacement test), `tsc` passed, `tsc -p tsconfig.build.json` build passed.
+     - `git diff --check`: **passed**. Local verification only; not committed and not deployed.
+   - **Latest Request Tester Task 2B Web verification (historical baseline, uncommitted on top of `8fc92e6`):**
      - Frontend tests (`npm --workspace=@shadowapi/web test`): **37 test files passed, 445 tests passed** (0 failed, 0 skipped; executed in `happy-dom` / Vitest with mocked `api` and context providers, including 7 tests in `apps/web/src/components/tester/__tests__/RequestBuilder.test.tsx`, 4 tests in `apps/web/src/components/tester/__tests__/ResponseInspector.test.tsx`, 7 tests in `apps/web/src/app/(app)/tester/page.test.tsx`, 5 tests in `apps/web/src/components/shell/__tests__/Navigation.test.tsx`, and 17 tests in `apps/web/src/app/(app)/dashboard/page.test.tsx`).
      - TypeScript typecheck (`npm --workspace=@shadowapi/web run typecheck` via `tsc -p tsconfig.json`): **passed**.
      - Production build (`npm --workspace=@shadowapi/web run build` via `next build`): **passed** (`○ /tester` generated).
@@ -1268,7 +1286,7 @@ Executed and observed during the latest inspection:
 ## Not yet done (and not claimed)
 
 - Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, Stage 1 + Task 2A security hardening (`8fc92e6`) + Task 2B UI (`/tester`, local/uncommitted) of the built-in request tester, the same-origin Next.js management API proxy (`/api/projects/*`), authenticated project usage retrieval (`/api/projects/:projectId/usage`), per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint CORS runtime middleware & preflight handling (`/mock`), per-endpoint API key management (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), public mock runtime API key authentication (`/mock`), and backend account deletion cascade endpoint (`DELETE /api/account`) are implemented.
-- Recent Requests dashboard panel, API-key/CORS management UI, Request History filters/drawer, frontend account deletion user flow, public landing page implementation, real-browser / live multi-process verification, dedicated overlapping-mutation tests in `ProjectProvider`, runtime `path_param` matching (schema-accepted and stored only; frontend must not present it as functioning), endpoint duplication, HTTP rate limiting, mock hot-path sequential DB query optimization, `auth.integration.test.ts` test isolation improvements, router boilerplate/service-layer refactoring, and remaining low-priority cleanup findings (including the minor `ProjectProvider` pre-invalidation `isLoading` observation, which does not block Task 31 completion) remain pending or deferred.
+- Recent Requests dashboard panel, API-key/CORS management UI, Request History filters/drawer, frontend account deletion user flow, public landing page implementation, real-browser / live multi-process verification, deployment-specific verification of Task 1B signed client-IP forwarding & hosted headers, dedicated overlapping-mutation tests in `ProjectProvider`, runtime `path_param` matching (schema-accepted and stored only; frontend must not present it as functioning), endpoint duplication, mock hot-path sequential DB query optimization, `auth.integration.test.ts` test isolation improvements, router boilerplate/service-layer refactoring, and remaining low-priority cleanup findings (including the minor `ProjectProvider` pre-invalidation `isLoading` observation, which does not block Task 31 completion) remain pending or deferred.
 - No Google OAuth end-to-end verification (provider credentials and OAuth callback).
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No live GitHub Actions CI pipeline execution verified on GitHub remote (workflow is authored at `.github/workflows/ci.yml` and locally validated; actionlint validation remains outstanding); no lint/formatting tooling configured.
@@ -1282,7 +1300,7 @@ Product / design:
 Architecture / technical:
 - Live browser-to-proxy-to-Express integration validation with cookies, `trustedOrigins`, and Google callback (ADR-004).
 - Production Neon connection pooling and migration connection strategy (ADR-003).
-- Trusted client IP resolution and per-IP rate limiting behind the same-origin proxy and Render infrastructure (ADR-016, ADR-020).
+- Production deployment verification of signed client-IP forwarding and per-IP authentication rate limiting behind Vercel and Render infrastructure (implemented and locally verified under ADR-023; hosted header behavior unverified until deployment).
 - Handling Render Free cold starts vs. 30-second maximum artificial delay (ADR-008, ADR-013).
 - Connection reset simulation behavior across intermediate hosting proxies (ADR-020).
 
@@ -1295,7 +1313,6 @@ Architecture / technical:
 ## Still proposed
 
 - Runtime driver, pooling strategy, and migration connection strategy (ADR-003).
-- Client IP handling and rate limiting behind the same-origin proxy (ADR-016).
 
 ## Risks
 
@@ -1328,6 +1345,7 @@ Architecture / technical:
    - **Dashboard Task 2 (Recent Projects + Endpoints Summary — committed in `2f938df`):** Complete (`apps/web/src/components/dashboard/RecentProjectsPanel.tsx`, `apps/web/src/components/dashboard/DashboardEndpointsPanel.tsx`, `apps/web/src/app/(app)/dashboard/page.tsx`, `apps/web/src/app/(app)/dashboard/page.test.tsx`, `apps/web/src/components/shell/__tests__/ShellProjectManagement.test.tsx`), adding the 5-item Recent Projects panel (active-project inclusion, `setActiveProjectId` switching, deterministic `updatedAt`/`createdAt` + descending-ID sorting, `"Date unavailable"` invalid-date fallback) and 6-item Endpoints Summary panel (reusing existing `useProjectContext()` and active-project `api.endpoints.list` data with no additional requests, lifecycle-protected Public ID copy feedback, and Routes/Request History navigation links). Verified in `2f938df` with 34 passing test files and 419 passing frontend tests, `tsc`, `next build`, and `git diff --check`.
    - **Request Tester Task 2A (Authenticated Ownership Hardening — committed in `8fc92e6`):** Complete (`apps/web/src/app/api/test-mock/route.ts`, `apps/web/src/lib/test-runner.ts`, `apps/web/src/lib/api/test-mock.ts`, `apps/web/src/lib/api/types.ts`), requiring `projectId` and `endpointId` on `POST /api/test-mock`, verifying session auth and endpoint/project ownership via Express `GET /api/projects/:projectId/endpoints/:endpointId`, and sourcing execution `publicId` strictly from Express without backend or schema changes (baseline: 426 passing frontend tests across 34 test files).
    - **Request Tester Task 2B (Request Tester UI — uncommitted on top of `8fc92e6`):** Complete locally (`Sidebar.tsx`, `DashboardOverviewStats.tsx`, `RequestBuilder.tsx`, `ResponseInspector.tsx`, `apps/web/src/app/(app)/tester/page.tsx`), adding `/tester` navigation and Dashboard Quick Action `<Link href="/tester">`, two-panel request builder + response inspector workbench reusing `validateAndBuildTestMockRequest` and `api.testMock.execute()`, optional `?endpointId=` preselection, real `AbortController` cancellation, project-switch stale protection, and structured rendering for all 7 `TestMockOutcome` variants without backend changes or invented configured delay values. Verified locally with 445 passing frontend tests across 37 test files, TypeScript typecheck, production build, and `git diff --check`; live multi-process integration remains unverified.
+   - **Task 1B (Authentication Proxy Client-IP Signing & Express Auth Rate Limiting — uncommitted):** Complete and independently reviewed across Tasks 1B-1, 1B-2, 1B-3A, and 1B-3B (ADR-023): HMAC-SHA256 client-IP signing in Next.js (`apps/web/src/lib/client-ip-signature.ts`, `auth-proxy.ts`), fail-closed verification in Express (`apps/api/src/auth/client-ip-signature.ts`, `client-ip-middleware.ts`, `server-config.ts`), secret rotation support (`AUTH_PROXY_CLIENT_IP_SECRET` / `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET`), and category-based Express authentication rate limiting (`auth-rate-limit.middleware.ts`, replacing Better Auth's built-in limiter). Verified locally with **478 Web tests (38 files)**, **1,374 API tests (36 files)**, both workspace typechecks and production builds, and `git diff --check`. Not yet committed or deployed; deployment-specific verification remains outstanding.
    - **Next approved implementation areas:** Recent Requests dashboard panel, API Keys UI, CORS UI, and frontend account deletion flow.
 
 Each task requires approval before implementation begins.
