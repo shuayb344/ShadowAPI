@@ -2,7 +2,7 @@ import { createApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";
 import { getAuthConfig } from "./auth/config.js";
 import { createDatabaseConnection } from "./db/client.js";
-import { getDatabaseUrl } from "./db/config.js";
+import { getDatabaseConfig } from "./db/config.js";
 import { createRetentionScheduler } from "./history/history.retention.js";
 import { createPendingHistoryTracker } from "./history/history.tracker.js";
 import {
@@ -24,9 +24,11 @@ const authProxyClientIpConfig = getAuthProxyClientIpConfig();
 // base URL throws before creating the database pool.
 const authConfig = getAuthConfig();
 
-// One pool per process. Configuration errors throw here, before the HTTP server
-// starts, so a failed startup never leaves a pool behind.
-const database = createDatabaseConnection(getDatabaseUrl());
+// One pool per process, shared by Drizzle and Better Auth. The URL, TLS policy,
+// timeouts and pool size are validated here, before the pool exists, so a failed
+// startup never leaves a pool behind.
+const databaseConfig = getDatabaseConfig();
+const database = createDatabaseConnection(databaseConfig.url, databaseConfig);
 
 const historyTracker = createPendingHistoryTracker();
 

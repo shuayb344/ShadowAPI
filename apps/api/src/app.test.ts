@@ -641,3 +641,225 @@ describe("Auth category rate limiting & middleware order in Express", () => {
     expect(mockRes.headers["ratelimit-remaining"]).toBe("0");
   });
 });
+
+describe("Database availability error responses", () => {
+  /**
+   * Errors flow through the real `/mock` router, whose rejection is forwarded to
+   * the app-level error handler, so the test covers the actual middleware chain
+   * instead of a route registered below the error handler.
+   */
+  function appWithFailingDatabase(error: unknown) {
+    const failingDb = {
+      select: () => ({
+        from: () => ({
+          where: () => Promise.reject(error),
+        }),
+      }),
+    } as unknown as Database;
+
+    return createTestApp({ db: failingDb });
+  }
+
+  function connectionRefusedError(): Error {
+    return Object.assign(new Error("connect ECONNREFUSED 10.1.2.3:5432"), {
+      code: "ECONNREFUSED",
+      errno: -111,
+      syscall: "connect",
+      address: "10.1.2.3",
+      port: 5432,
+    });
+  }
+
+  it("returns 503 with a generic body for a connection refusal", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await request(
+      appWithFailingDatabase(connectionRefusedError()),
+    ).get("/mock/ep_database_error");
+    log.mockRestore();
+
+    expect(response.status).toBe(503);
+    expect(response.headers["content-type"]).toMatch(/application\/json/);
+    expect(response.body).toEqual({
+      error: "Service Unavailable",
+      message: "Database temporarily unavailable",
+    });
+
+    const body = JSON.stringify(response.body);
+    for (const fragment of [
+      "ECONNREFUSED",
+      "10.1.2.3",
+      "5432",
+      "postgresql://",
+      "password",
+      "secret",
+    ]) {
+      expect(body).not.toContain(fragment);
+    }
+  });
+
+  it("logs a 503 with the error code only, never the driver message or host", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await request(appWithFailingDatabase(connectionRefusedError())).get(
+      "/mock/ep_database_error",
+    );
+
+    const logged = log.mock.calls.flat().join(" ");
+    log.mockRestore();
+
+    expect(logged).toContain("ECONNREFUSED");
+    expect(logged).not.toContain("connect ECONNREFUSED");
+    expect(logged).not.toContain("10.1.2.3");
+    expect(logged).not.toContain(":5432");
+  });
+
+  it.each([
+    [
+      "an administrator shutdown",
+      Object.assign(
+        new Error("terminating connection due to administrator command"),
+        { severity: "FATAL", code: "57P01" },
+      ),
+    ],
+    [
+      "a crash shutdown",
+      Object.assign(new Error("the database system is shutting down"), {
+        severity: "FATAL",
+        code: "57P02",
+      }),
+    ],
+    [
+      "exhausted connection slots",
+      Object.assign(new Error("sorry, too many clients already"), {
+        severity: "FATAL",
+        code: "53300",
+      }),
+    ],
+    [
+      "a refused connection",
+      Object.assign(new Error("connect ECONNREFUSED 10.1.2.3:5432"), {
+        code: "ECONNREFUSED",
+        errno: -111,
+        syscall: "connect",
+      }),
+    ],
+    ["a connect timeout", new Error("timeout expired")],
+    [
+      "a pool connection timeout",
+      new Error("Connection terminated due to connection timeout", {
+        cause: new Error("Connection terminated unexpectedly"),
+      }),
+    ],
+    [
+      "a dual-stack connection failure",
+      Object.assign(
+        new AggregateError(
+          [
+            Object.assign(new Error("connect ECONNREFUSED ::1:5432"), {
+              code: "ECONNREFUSED",
+              errno: -111,
+              syscall: "connect",
+            }),
+            Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), {
+              code: "ECONNREFUSED",
+              errno: -111,
+              syscall: "connect",
+            }),
+          ],
+          "",
+        ),
+        { code: "ECONNREFUSED" },
+      ),
+    ],
+    [
+      "an unexpected connection termination",
+      new Error("Connection terminated unexpectedly"),
+    ],
+  ])("returns 503 for %s", async (_label, error) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await request(appWithFailingDatabase(error)).get(
+      "/mock/ep_database_error",
+    );
+    log.mockRestore();
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({
+      error: "Service Unavailable",
+      message: "Database temporarily unavailable",
+    });
+  });
+
+  it.each([
+    [
+      "a unique constraint violation",
+      Object.assign(
+        new Error(
+          'duplicate key value violates unique constraint "users_email_unique"',
+        ),
+        { severity: "ERROR", code: "23505", constraint: "users_email_unique" },
+      ),
+    ],
+    [
+      "an invalid SQL statement",
+      Object.assign(new Error('syntax error at or near "selct"'), {
+        severity: "ERROR",
+        code: "42601",
+      }),
+    ],
+    [
+      "a missing relation",
+      Object.assign(new Error('relation "missing" does not exist'), {
+        severity: "ERROR",
+        code: "42P01",
+      }),
+    ],
+    [
+      "a statement timeout",
+      Object.assign(new Error("canceling statement due to statement timeout"), {
+        severity: "ERROR",
+        code: "57014",
+      }),
+    ],
+    [
+      "an application error that reuses a SQLSTATE code",
+      Object.assign(new Error("upload failed"), { code: "08006" }),
+    ],
+    ["an unrelated programming error", new Error("cannot read properties of undefined")],
+  ])("keeps %s as a generic 500", async (_label, error) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await request(appWithFailingDatabase(error)).get(
+      "/mock/ep_database_error",
+    );
+    log.mockRestore();
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({
+      error: "Internal Server Error",
+      message: "An unexpected error occurred",
+    });
+  });
+
+  it("does not leak constraint names, SQL, or table details in a 500 response", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const violation = Object.assign(
+      new Error(
+        'duplicate key value violates unique constraint "users_email_unique"',
+      ),
+      { severity: "ERROR", code: "23505", constraint: "users_email_unique" },
+    );
+
+    const response = await request(appWithFailingDatabase(violation)).get(
+      "/mock/ep_database_error",
+    );
+    log.mockRestore();
+
+    const body = JSON.stringify(response.body);
+
+    expect(body).not.toContain("users_email_unique");
+    expect(body).not.toContain("duplicate key");
+    expect(body).not.toContain("23505");
+  });
+});

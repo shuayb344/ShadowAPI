@@ -56,10 +56,10 @@ deployment (Phase 6).
 
 ## ADR-003 — PostgreSQL as the source of truth, accessed via Drizzle ORM
 
-- **Status:** Partially accepted. One PostgreSQL database and Drizzle Kit as the sole migration
+- **Status:** Accepted. One PostgreSQL database and Drizzle Kit as the sole migration
   workflow are accepted in ADR-016. Drizzle ORM is accepted as the query layer for authentication
-  and application data. The runtime driver (HTTP vs. pooled TCP), the pooling strategy, and the
-  migration connection strategy remain proposed.
+  and application data. The runtime driver, pooling strategy, and migration connection strategy
+  are accepted in the 2026-12-08 update below.
 - **Context:** Data is relational (users → projects → endpoints → routes → scenarios → scenario_conditions → history) and needs
   transactional integrity and foreign keys.
 - **Decision:** Use PostgreSQL, with Drizzle ORM as the typed query layer for both authentication
@@ -83,6 +83,34 @@ deployment (Phase 6).
 - **Update (2026-11-03):** Drizzle ORM is accepted as the query layer for authentication and
   application data. The driver, pooling, and migration-connection questions above remain open and
   must not be read as resolved by this update.
+- **Update (2026-12-08) — connection architecture accepted (Task 1D):** Runtime access is pooled
+  TCP through `pg`'s `Pool`, wrapped by `drizzle-orm/node-postgres`. One process-wide pool serves
+  application queries and Better Auth through the same Drizzle instance; there is no second driver
+  or connection path. The pool is built only from `getDatabaseConfig()`
+  (`apps/api/src/db/config.ts`): the validated URL, `connectionTimeoutMillis` (1000–2147483647 ms),
+  `statement_timeout` and `idle_in_transaction_session_timeout` (1–2147483647 ms, PostgreSQL's
+  integer limits), `max` (1–50), `idleTimeoutMillis` 30000, and `application_name`
+  `shadowapi-api`. Non-local URLs must carry exactly one `sslmode=verify-full`; loopback and local
+  Docker hosts are exempt. Because `pg-connection-string` copies URL parameters over the pool
+  options, `?host=`, `?port=`, `?statement_timeout=`, and
+  `?idle_in_transaction_session_timeout=` are rejected, and an explicit authority host is required
+  so an empty-authority URL cannot fall back to `PGHOST`. Migrations keep using `getDatabaseUrl()`
+  through Drizzle Kit (`apps/api/drizzle.config.ts`), so the same TLS policy applies. Graceful
+  shutdown closes the single pool with `pool.end()`.
+- **Update (2026-12-08) — failure handling (Task 1D):** The pool registers one `error` listener for
+  idle clients; pg-pool re-emits those failures on the pool, and an unhandled `error` event would
+  terminate the process. The listener logs only the SQLSTATE or socket code (never the URL, host,
+  credentials, query, or statement) and leaves recovery to pg-pool: no `process.exit()`, no
+  `pool.end()`, and no manual reconnection or retry. Requests that fail because the database is
+  unreachable, shutting down, out of connection slots, or whose socket was lost return HTTP `503`
+  (`apps/api/src/db/errors.ts`); constraint violations, invalid SQL, statement timeouts (`57014`),
+  serialization failures, and programming errors remain HTTP `500`. Classified SQLSTATEs are class
+  `08`, `57P01`, `57P02`, `57P03`, and `53300`, accepted only from errors carrying the
+  server-reported `severity` field so an application error reusing a SQLSTATE-looking code stays
+  `500`. Connection timeouts are recognized through pg-pool's
+  `Connection terminated due to connection timeout` wrapper (the shape a pooled query actually
+  sees), and Node 22's dual-stack `AggregateError` is classified only when every nested failure is
+  itself a socket/DNS error.
 
 ## ADR-004 — Same-origin proxy authentication boundary with Better Auth
 

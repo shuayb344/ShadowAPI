@@ -1192,6 +1192,49 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
 - **Independent Task 5B (Mock Runtime API Key Authentication) Code Review:**
   - APPROVE: Runtime authentication placed at Step 3.6 after CORS preflight, raw HTTP header extraction via `req.rawHeaders` preventing duplicate header merging/dropping, single-statement PostgreSQL snapshot query evaluating protection status and candidate hash match, complete public endpoint immunity for zero-key endpoints, protected endpoint rejection matrix (401 missing/invalid/revoked/expired, 400 conflicting/duplicates), revocation precedence over expiration, cross-endpoint isolation, CORS header survival on auth errors, zero quota consumed and zero history written on rejection, zero credential leakage in error variants, and 44 automated tests (14 utils unit + 30 mock integration) verified. 0 Critical, 0 High, 0 Medium, 0 Low findings.
 
+### 26. PostgreSQL connection resilience (Task 1D)
+- **Stage 1 — validated configuration (`apps/api/src/db/config.ts`):** `DATABASE_URL` and
+  `TEST_DATABASE_URL` are validated before any pool exists. Non-local hosts must carry exactly one
+  `sslmode=verify-full` (`uselibpqcompat=true` rejected); `localhost` and `127.0.0.1` stay exempt for
+  local Docker. The host must be in the URL authority (an empty authority is rejected instead of
+  falling back to `PGHOST`/`localhost`), IPv6 literal hosts such as `[::1]` are rejected because pg
+  forwards the bracketed form to the resolver and the connection fails with `ENOTFOUND`, and
+  `?host=`, `?port=`, `?statement_timeout=`, `?idle_in_transaction_session_timeout=` are rejected
+  because `pg-connection-string` copies URL parameters over the pool options (measured: a URL
+  `statement_timeout=0` disabled the timeout). Bounded settings: `DATABASE_CONNECTION_TIMEOUT_MS`
+  (1000–2147483647, default 10000), `DATABASE_STATEMENT_TIMEOUT_MS` and
+  `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` (1–2147483647, defaults 15000 / 30000), and
+  `DATABASE_POOL_MAX` (1–50, default 10).
+- **Stage 2 — pool wiring (`apps/api/src/db/client.ts`, `apps/api/src/server.ts`):** One
+  process-wide `pg` pool shared by Drizzle and Better Auth, configured with
+  `connectionTimeoutMillis`, `statement_timeout`, `idle_in_transaction_session_timeout`, `max`,
+  `idleTimeoutMillis` 30000, and `application_name` `shadowapi-api`. Migrations stay separate
+  (Drizzle Kit via `getDatabaseUrl()`), never part of API startup. Existing graceful shutdown closes
+  the pool with `pool.end()`.
+- **Pool error handling:** Exactly one `pool.on("error", …)` listener handles idle-client failures
+  that pg-pool re-emits. It logs the SQLSTATE or socket code only — never the URL, credentials,
+  host, query parameters, or SQL — and performs no `process.exit()`, no `pool.end()`, and no manual
+  reconnection; pg-pool discards the failed client and opens a new one on demand.
+- **Failure classification (`apps/api/src/db/errors.ts`, wired in `apps/api/src/app.ts`):** A request
+  that fails because the database is unreachable, restarting, out of connection slots, or whose
+  socket was lost returns HTTP `503` with
+  `{ error: "Service Unavailable", message: "Database temporarily unavailable" }`. Classified:
+  SQLSTATE class `08`, `57P01`, `57P02`, `57P03`, `53300` (only from errors carrying the server's
+  `severity` field), Node socket/DNS codes (`ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`,
+  `ECONNABORTED`, `EPIPE`, `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH`, `ENETDOWN`, `ENOTFOUND`,
+  `EAI_AGAIN`, `EAI_FAIL`) only when Node attached `syscall`/`errno`, Node 22's dual-stack
+  `AggregateError` only when every nested failure is itself a socket/DNS error, and pg's codeless
+  connection-loss errors, including the pg-pool `Connection terminated due to connection timeout`
+  wrapper, `timeout expired`, and `Connection terminated unexpectedly`. Constraint violations (`23505`), invalid SQL
+  (`42601`), missing relations (`42P01`), statement timeouts (`57014`), serialization failures
+  (`40001`), and programming errors remain the generic `500`. No automatic retries, and no internal
+  detail (code, host, SQL, constraint, driver message) reaches the client.
+- **Verification (local only, uncommitted):** focused database config tests (123), pool construction
+  tests (13), pool error-listener tests (4), classifier/sanitization tests (42), and `app.test.ts`
+  middleware tests (36, including 17 database-availability cases); full API suite **39 files /
+  1,542 tests passed**; `tsc` typecheck and `tsc -p tsconfig.build.json` build passed;
+  `git diff --check` clean. **No commit, push, migration, or deployment occurred.**
+
 ## Implementation status classification
 
 1. **Implemented in source code:**
@@ -1299,7 +1342,9 @@ Product / design:
 
 Architecture / technical:
 - Live browser-to-proxy-to-Express integration validation with cookies, `trustedOrigins`, and Google callback (ADR-004).
-- Production Neon connection pooling and migration connection strategy (ADR-003).
+- Production deployment verification of the accepted ADR-003 pooled connection architecture against
+  Neon (pool limits, `sslmode=verify-full`, cold starts). Implemented and locally verified; hosted
+  behavior remains unverified and nothing is deployed.
 - Production deployment verification of signed client-IP forwarding and per-IP authentication rate limiting behind Vercel and Render infrastructure (implemented and locally verified under ADR-023; hosted header behavior unverified until deployment).
 - Handling Render Free cold starts vs. 30-second maximum artificial delay (ADR-008, ADR-013).
 - Connection reset simulation behavior across intermediate hosting proxies (ADR-020).
@@ -1312,7 +1357,9 @@ Architecture / technical:
 
 ## Still proposed
 
-- Runtime driver, pooling strategy, and migration connection strategy (ADR-003).
+- None for ADR-003: the runtime driver (pooled TCP `pg`), pooling strategy, and migration connection
+  strategy are accepted and implemented under Task 1D. Only production deployment verification of
+  that accepted architecture remains outstanding (see “Unresolved questions”).
 
 ## Risks
 

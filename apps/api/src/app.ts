@@ -15,6 +15,10 @@ import { createAccountRouter } from "./account/account.router.js";
 import { createApiKeysRouter } from "./api-keys/api-keys.router.js";
 import { createCorsRouter } from "./cors/cors.router.js";
 import type { Database } from "./db/client.js";
+import {
+  describeDatabaseError,
+  isDatabaseUnavailableError,
+} from "./db/errors.js";
 import { createEndpointsRouter } from "./endpoints/endpoints.router.js";
 import { createHistoryRouter } from "./history/history.router.js";
 import type { PendingHistoryTracker } from "./history/history.tracker.js";
@@ -196,6 +200,22 @@ export function createApp(options: AppOptions): Express {
       "type" in err &&
       (err as { type?: unknown }).type === "request.aborted"
     ) {
+      return;
+    }
+
+    // A database that is unreachable, restarting, out of connection slots, or
+    // whose socket was lost is temporary infrastructure trouble: answer 503 with
+    // a generic body. Constraint violations, invalid SQL, and programming errors
+    // fall through to the generic 500 below.
+    if (isDatabaseUnavailableError(err)) {
+      console.error(
+        "Database temporarily unavailable while handling a request:",
+        describeDatabaseError(err),
+      );
+      res.status(503).json({
+        error: "Service Unavailable",
+        message: "Database temporarily unavailable",
+      });
       return;
     }
 

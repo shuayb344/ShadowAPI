@@ -180,9 +180,13 @@ npm run build
 | Variable | Used by | Description |
 |---|---|---|
 | `PORT` | API server | Optional HTTP port; defaults to `3001`. |
-| `DATABASE_URL` | API server | Connection string for primary database (`shadowapi_dev`). |
-| `TEST_DATABASE_URL` | Integration tests | Connection string for dedicated test database (`shadowapi_test`). Must point to loopback. |
+| `DATABASE_URL` | API server | Connection string for primary database (`shadowapi_dev`). Non-local hosts require `sslmode=verify-full`. |
+| `TEST_DATABASE_URL` | Integration tests | Connection string for dedicated test database (`shadowapi_test`). Must be a loopback host unless `ALLOW_REMOTE_TEST_DATABASE=true`, and then requires `sslmode=verify-full`. |
 | `ALLOW_REMOTE_TEST_DATABASE` | Database tests | Safety flag (`true`/`false`). Must be `false` unless explicitly testing against remote DB. |
+| `DATABASE_CONNECTION_TIMEOUT_MS` | API server | Optional. Max wait for a new pooled connection, integer `1000`–`2147483647` ms (default `10000`). |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | API server | Optional. Server-side `statement_timeout`, integer `1`–`2147483647` ms (default `15000`). |
+| `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` | API server | Optional. Server-side `idle_in_transaction_session_timeout`, integer `1`–`2147483647` ms (default `30000`). |
+| `DATABASE_POOL_MAX` | API server | Optional. Connections per process, integer `1`–`50` (default `10`). |
 | `API_BASE_URL` | Frontend auth proxy | Server-only origin of the Express API (e.g. `http://127.0.0.1:3001`). Must use `https://` in Vercel production. Never exposed via `NEXT_PUBLIC_*`. |
 | `AUTH_PROXY_CLIENT_IP_SECRET` | Frontend auth proxy & API | **Required in production** (>= 32 UTF-8 bytes, no leading/trailing whitespace; optional locally). Shared HMAC-SHA256 secret used by Vercel to sign client-IP metadata and by Express to verify it. |
 | `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` | API authentication | Optional previous HMAC-SHA256 signing secret accepted by Express during zero-downtime key rotation (same 32-byte and whitespace rules). |
@@ -193,6 +197,49 @@ npm run build
 | `GOOGLE_CLIENT_SECRET` | API authentication | Optional Google OAuth client secret. |
 | `POSTGRES_PASSWORD` | Docker Compose | Local PostgreSQL password in root `.env`. |
 | `POSTGRES_PORT` | Docker Compose | Optional host port; defaults to `5432`. |
+
+Database URLs are validated at startup, before the connection pool exists. A non-local host must
+carry exactly one `sslmode=verify-full`; `localhost` and `127.0.0.1` are exempt so local Docker
+development works without TLS. An IPv6 literal host such as `[::1]` is rejected, because `pg`
+passes the bracketed form to the resolver and the connection fails. The host must be in the URL
+authority and cannot be empty:
+`?host=`, `?port=`, `?statement_timeout=`, and `?idle_in_transaction_session_timeout=` are
+rejected because `pg` lets URL parameters override the pool configuration, and an empty-authority
+URL would otherwise fall back to `PGHOST`.
+
+### Database connections
+
+One process-wide `pg` pool serves Drizzle and Better Auth. It is built from validated settings:
+`connectionTimeoutMillis` (default `10000`), server-side `statement_timeout` (default `15000`) and
+`idle_in_transaction_session_timeout` (default `30000`), `max` (default `10`, capped at `50`),
+`idleTimeoutMillis` `30000`, and `application_name` `shadowapi-api`. Keeping
+`idle_in_transaction_session_timeout` finite stops a leaked transaction from holding a pooled
+connection indefinitely, and `statement_timeout` bounds a single query server-side. All of them are
+read before the pool exists, so an invalid value stops startup without leaving a pool behind.
+
+An idle pooled connection can fail independently of any request (server restart, network drop,
+terminated backend). The pool logs such an error with its SQLSTATE or socket code only — never the
+URL, credentials, host, query, or statement — and lets `pg-pool` discard that connection and open a
+new one. It does not exit the process, close the pool, or reconnect manually.
+
+A request that fails because the database is unreachable, restarting, out of connection slots, or
+whose socket was lost returns HTTP `503` with
+`{ "error": "Service Unavailable", "message": "Database temporarily unavailable" }`. The
+classification lives in `apps/api/src/db/errors.ts` and recognizes SQLSTATE class `08`,
+`57P01`/`57P02`/`57P03`, and `53300` (only from errors carrying the server's `severity` field),
+Node socket/DNS codes such as `ECONNREFUSED`, `ECONNRESET`, and `ETIMEDOUT` (only when Node attached
+`syscall`/`errno`), the dual-stack `AggregateError` Node 22 raises when every resolved address fails,
+and pg's codeless connection-loss errors, including the pg-pool
+`Connection terminated due to connection timeout` wrapper, `timeout expired`, and
+`Connection terminated unexpectedly`.
+Constraint violations, invalid SQL, statement timeouts (`57014`), serialization failures, and
+programming errors keep the generic `500` (`{ "error": "Internal Server Error", "message": "An
+unexpected error occurred" }`); no error detail, SQL, host, or credential is returned or retried.
+
+Migrations run separately with `npm run db:migrate --workspace=@shadowapi/api` and are never part of
+API startup. Graceful shutdown (`SIGINT`/`SIGTERM`) stops background jobs, closes the HTTP server,
+drains pending history work, and closes the single pool with `pool.end()`; only a shutdown stuck
+past the deadline forces `process.exit(1)`.
 
 ## Testing status
 
