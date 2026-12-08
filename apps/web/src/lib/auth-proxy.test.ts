@@ -5,9 +5,19 @@ import {
   AUTH_PROXY_UPSTREAM_TIMEOUT_MS,
   createAuthProxyHandler,
 } from "./auth-proxy";
+import {
+  CLIENT_IP_HEADER,
+  CLIENT_IP_SIGNATURE_HEADER,
+  CLIENT_IP_TIMESTAMP_HEADER,
+  VERIFIED_CLIENT_IP_HEADER,
+  verifyClientIpSignature,
+} from "./client-ip-signature";
 
 const API_ORIGIN = "http://127.0.0.1:3001";
+const HTTPS_API_ORIGIN = "https://api.shadowapi.example";
 const FRONTEND_ORIGIN = "http://localhost:3000";
+const TEST_SIGNING_SECRET = "vercel-auth-proxy-hmac-secret-32-bytes!!";
+const FIXED_NOW_MS = 1_700_000_000_000;
 
 function context(path: string[]) {
   return { params: Promise.resolve({ path }) };
@@ -546,5 +556,366 @@ describe("auth proxy configuration", () => {
       expect(body).not.toContain(value);
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+function createVercelEnv(overrides: Record<string, string | undefined> = {}) {
+  const vars: Record<string, string | undefined> = {
+    VERCEL: "1",
+    API_BASE_URL: HTTPS_API_ORIGIN,
+    AUTH_PROXY_CLIENT_IP_SECRET: TEST_SIGNING_SECRET,
+    ...overrides,
+  };
+  return (name: string) => vars[name];
+}
+
+describe("auth proxy Vercel client-IP signing & rate-limit headers", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("signs canonical client IP, method, and pathname when running on Vercel", async () => {
+    const fetchMock = stubFetch(Response.json({ ok: true }));
+    const handler = createAuthProxyHandler(createVercelEnv(), {
+      now: () => FIXED_NOW_MS,
+    });
+
+    const response = await handler(
+      authRequest("sign-in/email", {
+        method: "POST",
+        search: "?callbackURL=%2Fdashboard",
+        body: JSON.stringify({ email: "user@example.com", password: "secret-password" }),
+        headers: {
+          "content-type": "application/json",
+          cookie: "better-auth.csrf=xyz",
+          origin: FRONTEND_ORIGIN,
+          "x-vercel-forwarded-for": "::ffff:203.0.113.42",
+        },
+      }),
+      context(["sign-in", "email"]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(
+      `${HTTPS_API_ORIGIN}/api/auth/sign-in/email?callbackURL=%2Fdashboard`,
+    );
+
+    const forwarded = new Headers(init!.headers);
+    expect(forwarded.get("cookie")).toBe("better-auth.csrf=xyz");
+    expect(forwarded.get("origin")).toBe(FRONTEND_ORIGIN);
+    expect(forwarded.get(CLIENT_IP_HEADER)).toBe("203.0.113.42");
+    expect(forwarded.get(CLIENT_IP_TIMESTAMP_HEADER)).toBe("1700000000");
+
+    const verification = verifyClientIpSignature({
+      ipHeader: forwarded.get(CLIENT_IP_HEADER) ?? undefined,
+      timestampHeader: forwarded.get(CLIENT_IP_TIMESTAMP_HEADER) ?? undefined,
+      signatureHeader: forwarded.get(CLIENT_IP_SIGNATURE_HEADER) ?? undefined,
+      method: "POST",
+      pathname: "/api/auth/sign-in/email",
+      secret: TEST_SIGNING_SECRET,
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(verification).toEqual({
+      valid: true,
+      canonicalIp: "203.0.113.42",
+      timestampSeconds: 1_700_000_000,
+      matchedSecret: "current",
+    });
+  });
+
+  it("respects Vercel client-IP header priority: x-vercel-forwarded-for > x-real-ip > x-forwarded-for", async () => {
+    const fetchMock = stubFetch(Response.json({ ok: true }));
+    const handler = createAuthProxyHandler(createVercelEnv(), {
+      now: () => FIXED_NOW_MS,
+    });
+
+    // 1. All three present -> x-vercel-forwarded-for wins.
+    await handler(
+      authRequest("get-session", {
+        headers: {
+          "x-vercel-forwarded-for": "203.0.113.10",
+          "x-real-ip": "198.51.100.20",
+          "x-forwarded-for": "192.0.2.30",
+        },
+      }),
+      context(["get-session"]),
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[0]![1]!.headers).get(CLIENT_IP_HEADER),
+    ).toBe("203.0.113.10");
+
+    // 2. x-real-ip wins when x-vercel-forwarded-for is absent.
+    await handler(
+      authRequest("get-session", {
+        headers: {
+          "x-real-ip": "198.51.100.20",
+          "x-forwarded-for": "192.0.2.30",
+        },
+      }),
+      context(["get-session"]),
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[1]![1]!.headers).get(CLIENT_IP_HEADER),
+    ).toBe("198.51.100.20");
+
+    // 3. Single-value x-forwarded-for used when the higher-priority headers are absent.
+    await handler(
+      authRequest("get-session", {
+        headers: {
+          "x-forwarded-for": "2001:DB8::1",
+        },
+      }),
+      context(["get-session"]),
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[2]![1]!.headers).get(CLIENT_IP_HEADER),
+    ).toBe("2001:db8::1");
+  });
+
+  it.each([
+    ["missing all IP headers", {}],
+    ["invalid IP", { "x-vercel-forwarded-for": "not-an-ip" }],
+    ["leading-zero IPv4", { "x-real-ip": "01.2.3.4" }],
+    ["blank highest-priority header", { "x-vercel-forwarded-for": "   ", "x-real-ip": "203.0.113.10" }],
+    ["comma-separated x-forwarded-for", { "x-forwarded-for": "203.0.113.10, 10.0.0.1" }],
+    [
+      "comma-separated x-vercel-forwarded-for even when x-real-ip is single",
+      { "x-vercel-forwarded-for": "203.0.113.10, 10.0.0.1", "x-real-ip": "203.0.113.10" },
+    ],
+  ])("fails closed in Vercel when client IP header is %s", async (_label, headers) => {
+    const fetchMock = stubFetch(Response.json({}));
+    const handler = createAuthProxyHandler(createVercelEnv(), {
+      now: () => FIXED_NOW_MS,
+    });
+
+    const response = await handler(
+      authRequest("sign-in/email", { method: "POST", body: "{}", headers }),
+      context(["sign-in", "email"]),
+    );
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const logCalls = vi.mocked(console.error).mock.calls.flat().join(" ");
+    expect(logCalls).not.toContain("203.0.113.10");
+    expect(logCalls).not.toContain(TEST_SIGNING_SECRET);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["blank", ""],
+    ["whitespace-padded", ` ${TEST_SIGNING_SECRET}`],
+    ["too short", "short-secret"],
+  ])("fails closed in Vercel when signing secret is %s", async (_label, secret) => {
+    const fetchMock = stubFetch(Response.json({}));
+    const handler = createAuthProxyHandler(
+      createVercelEnv({ AUTH_PROXY_CLIENT_IP_SECRET: secret }),
+      { now: () => FIXED_NOW_MS },
+    );
+
+    const response = await handler(
+      authRequest("get-session", {
+        headers: { "x-vercel-forwarded-for": "203.0.113.10" },
+      }),
+      context(["get-session"]),
+    );
+
+    expect(response.status).toBe(500);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const text = await response.text();
+    const logCalls = vi.mocked(console.error).mock.calls.flat().join(" ");
+    if (secret && secret.trim().length > 0) {
+      expect(text).not.toContain(secret);
+      expect(logCalls).not.toContain(secret);
+    }
+    expect(logCalls).not.toContain("203.0.113.10");
+  });
+
+  it("fails closed in Vercel when API_BASE_URL is not HTTPS", async () => {
+    const fetchMock = stubFetch(Response.json({}));
+    const handler = createAuthProxyHandler(
+      createVercelEnv({ API_BASE_URL: "http://api.shadowapi.example" }),
+      { now: () => FIXED_NOW_MS },
+    );
+
+    const response = await handler(
+      authRequest("get-session", {
+        headers: { "x-vercel-forwarded-for": "203.0.113.10" },
+      }),
+      context(["get-session"]),
+    );
+
+    expect(response.status).toBe(500);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const text = await response.text();
+    expect(text).toBe(
+      JSON.stringify({ error: "authentication proxy is not configured" }),
+    );
+    expect(vi.mocked(console.error).mock.calls.flat().join(" ")).not.toContain(
+      "api.shadowapi.example",
+    );
+  });
+
+  it("strips spoofed forwarding, Vercel, ShadowAPI, and host headers while binding method and pathname", async () => {
+    const fetchMock = stubFetch(Response.json({ ok: true }));
+    const handler = createAuthProxyHandler(createVercelEnv(), {
+      now: () => FIXED_NOW_MS,
+    });
+
+    await handler(
+      authRequest("sign-in/email", {
+        method: "OPTIONS",
+        headers: {
+          host: "spoofed.example",
+          "x-forwarded-for": "198.51.100.77",
+          "x-forwarded-host": "evil.example",
+          "x-forwarded-proto": "http",
+          "x-real-ip": "198.51.100.88",
+          "x-vercel-forwarded-for": "203.0.113.55",
+          "x-vercel-ip-country": "US",
+          "x-shadowapi-client-ip": "192.0.2.99",
+          "x-shadowapi-client-ip-ts": "999",
+          "x-shadowapi-client-ip-sig": "v1=" + "a".repeat(64),
+          "x-shadowapi-verified-ip": "192.0.2.99",
+        },
+      }),
+      context(["sign-in", "email"]),
+    );
+
+    const [, init] = fetchMock.mock.calls[0]!;
+    const forwarded = new Headers(init!.headers);
+
+    expect(forwarded.get("host")).toBeNull();
+    expect(forwarded.get("x-forwarded-for")).toBeNull();
+    expect(forwarded.get("x-forwarded-host")).toBeNull();
+    expect(forwarded.get("x-forwarded-proto")).toBeNull();
+    expect(forwarded.get("x-real-ip")).toBeNull();
+    expect(forwarded.get("x-vercel-forwarded-for")).toBeNull();
+    expect(forwarded.get("x-vercel-ip-country")).toBeNull();
+    expect(forwarded.get(VERIFIED_CLIENT_IP_HEADER)).toBeNull();
+
+    expect(forwarded.get(CLIENT_IP_HEADER)).toBe("203.0.113.55");
+    expect(forwarded.get(CLIENT_IP_TIMESTAMP_HEADER)).toBe("1700000000");
+
+    // Valid for OPTIONS + /api/auth/sign-in/email, fails for wrong method/path.
+    expect(
+      verifyClientIpSignature({
+        ipHeader: forwarded.get(CLIENT_IP_HEADER) ?? undefined,
+        timestampHeader: forwarded.get(CLIENT_IP_TIMESTAMP_HEADER) ?? undefined,
+        signatureHeader: forwarded.get(CLIENT_IP_SIGNATURE_HEADER) ?? undefined,
+        method: "OPTIONS",
+        pathname: "/api/auth/sign-in/email",
+        secret: TEST_SIGNING_SECRET,
+        nowMs: FIXED_NOW_MS,
+      }).valid,
+    ).toBe(true);
+
+    expect(
+      verifyClientIpSignature({
+        ipHeader: forwarded.get(CLIENT_IP_HEADER) ?? undefined,
+        timestampHeader: forwarded.get(CLIENT_IP_TIMESTAMP_HEADER) ?? undefined,
+        signatureHeader: forwarded.get(CLIENT_IP_SIGNATURE_HEADER) ?? undefined,
+        method: "POST",
+        pathname: "/api/auth/sign-in/email",
+        secret: TEST_SIGNING_SECRET,
+        nowMs: FIXED_NOW_MS,
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      verifyClientIpSignature({
+        ipHeader: forwarded.get(CLIENT_IP_HEADER) ?? undefined,
+        timestampHeader: forwarded.get(CLIENT_IP_TIMESTAMP_HEADER) ?? undefined,
+        signatureHeader: forwarded.get(CLIENT_IP_SIGNATURE_HEADER) ?? undefined,
+        method: "OPTIONS",
+        pathname: "/api/auth/get-session",
+        secret: TEST_SIGNING_SECRET,
+        nowMs: FIXED_NOW_MS,
+      }).valid,
+    ).toBe(false);
+  });
+
+  it("forwards Retry-After and RateLimit-* headers alongside Set-Cookie on 429 responses", async () => {
+    const upstream = new Response(
+      JSON.stringify({ error: "Too Many Requests" }),
+      {
+        status: 429,
+        headers: {
+          "content-type": "application/json",
+          "retry-after": "42",
+          "ratelimit-limit": "15",
+          "ratelimit-remaining": "0",
+          "ratelimit-reset": "42",
+        },
+      },
+    );
+    upstream.headers.append(
+      "set-cookie",
+      "better-auth.session_token=abc; Path=/; HttpOnly",
+    );
+    stubFetch(upstream);
+
+    const handler = createAuthProxyHandler(createVercelEnv(), {
+      now: () => FIXED_NOW_MS,
+    });
+
+    const response = await handler(
+      authRequest("sign-in/email", {
+        method: "POST",
+        body: "{}",
+        headers: { "x-vercel-forwarded-for": "203.0.113.10" },
+      }),
+      context(["sign-in", "email"]),
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("42");
+    expect(response.headers.get("ratelimit-limit")).toBe("15");
+    expect(response.headers.get("ratelimit-remaining")).toBe("0");
+    expect(response.headers.get("ratelimit-reset")).toBe("42");
+    expect(response.headers.getSetCookie()).toEqual([
+      "better-auth.session_token=abc; Path=/; HttpOnly",
+    ]);
+  });
+
+  it("keeps non-Vercel local development unsigned and strips spoofed proxy/ShadowAPI headers", async () => {
+    const fetchMock = stubFetch(Response.json({ session: null }));
+    const handler = createAuthProxyHandler((name) =>
+      name === "API_BASE_URL" ? API_ORIGIN : undefined,
+    );
+
+    const response = await handler(
+      authRequest("get-session", {
+        headers: {
+          "x-vercel-forwarded-for": "203.0.113.10",
+          "x-real-ip": "203.0.113.10",
+          "x-shadowapi-client-ip": "203.0.113.10",
+          "x-shadowapi-client-ip-ts": "1700000000",
+          "x-shadowapi-client-ip-sig": "v1=" + "0".repeat(64),
+          "x-shadowapi-verified-ip": "203.0.113.10",
+        },
+      }),
+      context(["get-session"]),
+    );
+
+    expect(response.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(`${API_ORIGIN}/api/auth/get-session`);
+    const forwarded = new Headers(init!.headers);
+    expect(forwarded.get("x-vercel-forwarded-for")).toBeNull();
+    expect(forwarded.get("x-real-ip")).toBeNull();
+    expect(forwarded.get(CLIENT_IP_HEADER)).toBeNull();
+    expect(forwarded.get(CLIENT_IP_TIMESTAMP_HEADER)).toBeNull();
+    expect(forwarded.get(CLIENT_IP_SIGNATURE_HEADER)).toBeNull();
+    expect(forwarded.get(VERIFIED_CLIENT_IP_HEADER)).toBeNull();
   });
 });

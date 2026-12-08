@@ -6,7 +6,22 @@
  * tested without a running Next.js server or Express API.
  */
 
+import {
+  canonicalizeIpAddress,
+  signClientIpRequest,
+  validateClientIpSigningSecret,
+  type ClientIpSignatureHeaders,
+} from "./client-ip-signature";
+
 const API_BASE_URL_ENV = "API_BASE_URL";
+const VERCEL_ENV = "VERCEL";
+const CLIENT_IP_SECRET_ENV = "AUTH_PROXY_CLIENT_IP_SECRET";
+
+const VERCEL_CLIENT_IP_HEADERS = [
+  "x-vercel-forwarded-for",
+  "x-real-ip",
+  "x-forwarded-for",
+] as const;
 
 /** How long a single upstream authentication request may take before it is aborted. */
 export const AUTH_PROXY_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -40,6 +55,10 @@ const FORWARDED_RESPONSE_HEADERS = [
   "expires",
   "location",
   "pragma",
+  "ratelimit-limit",
+  "ratelimit-remaining",
+  "ratelimit-reset",
+  "retry-after",
   "vary",
 ] as const;
 
@@ -65,6 +84,8 @@ export type AuthProxyHandler = (
 export interface AuthProxyOptions {
   /** Overrides the default upstream timeout. Intended for tests. */
   upstreamTimeoutMs?: number;
+  /** Injectable clock function returning epoch milliseconds (default `Date.now`). */
+  now?: () => number;
 }
 
 class AuthProxyConfigError extends Error {}
@@ -137,12 +158,51 @@ function buildUpstreamUrl(
   return url;
 }
 
-function buildUpstreamRequestHeaders(request: Request): Headers {
+/**
+ * Resolves the single authoritative client IP from Vercel ingress headers.
+ *
+ * Checks `x-vercel-forwarded-for`, then `x-real-ip`, then `x-forwarded-for`.
+ * If the highest-priority header present is blank, multi-value (comma-separated),
+ * or not a valid canonicalizable IPv4/IPv6 address, returns `null` so the caller
+ * fails closed rather than guessing from a lower-priority or multi-value header.
+ */
+function resolveVercelClientIp(request: Request): string | null {
+  for (const headerName of VERCEL_CLIENT_IP_HEADERS) {
+    const raw = request.headers.get(headerName);
+    if (raw === null) {
+      continue;
+    }
+
+    if (raw.includes(",")) {
+      return null;
+    }
+
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      return null;
+    }
+
+    return canonicalizeIpAddress(trimmed);
+  }
+
+  return null;
+}
+
+function buildUpstreamRequestHeaders(
+  request: Request,
+  signedClientIpHeaders?: ClientIpSignatureHeaders,
+): Headers {
   const headers = new Headers();
 
   for (const name of FORWARDED_REQUEST_HEADERS) {
     const value = request.headers.get(name);
     if (value !== null) {
+      headers.set(name, value);
+    }
+  }
+
+  if (signedClientIpHeaders) {
+    for (const [name, value] of Object.entries(signedClientIpHeaders)) {
       headers.set(name, value);
     }
   }
@@ -256,6 +316,7 @@ export function createAuthProxyHandler(
 ): AuthProxyHandler {
   const upstreamTimeoutMs =
     options.upstreamTimeoutMs ?? AUTH_PROXY_UPSTREAM_TIMEOUT_MS;
+  const now = options.now ?? Date.now;
 
   return async function handleAuthProxyRequest(request, context) {
     if (!FORWARDED_METHODS.has(request.method)) {
@@ -267,6 +328,8 @@ export function createAuthProxyHandler(
         },
       });
     }
+
+    const isVercel = readEnv(VERCEL_ENV) === "1";
 
     let baseUrl: URL;
     try {
@@ -280,6 +343,27 @@ export function createAuthProxyHandler(
       throw error;
     }
 
+    let signingSecret: string | undefined;
+    if (isVercel) {
+      if (baseUrl.protocol !== "https:") {
+        console.error(
+          "auth proxy: API_BASE_URL must use https in Vercel production",
+        );
+        return errorResponse(500, "authentication proxy is not configured");
+      }
+
+      const secretCheck = validateClientIpSigningSecret(
+        readEnv(CLIENT_IP_SECRET_ENV),
+      );
+      if (!secretCheck.ok) {
+        console.error(
+          "auth proxy: AUTH_PROXY_CLIENT_IP_SECRET is missing or invalid",
+        );
+        return errorResponse(500, "authentication proxy is not configured");
+      }
+      signingSecret = secretCheck.secret;
+    }
+
     let upstreamUrl: URL;
     try {
       const segments = await readPathSegments(context);
@@ -290,6 +374,30 @@ export function createAuthProxyHandler(
       );
     } catch {
       return errorResponse(400, "invalid authentication path");
+    }
+
+    let signedClientIpHeaders: ClientIpSignatureHeaders | undefined;
+    if (isVercel) {
+      const clientIp = resolveVercelClientIp(request);
+      if (!clientIp) {
+        console.error(
+          "auth proxy: client IP header is missing or ambiguous",
+        );
+        return errorResponse(500, "authentication proxy could not verify client IP");
+      }
+
+      const signed = signClientIpRequest({
+        ip: clientIp,
+        method: request.method,
+        pathname: upstreamUrl.pathname,
+        secret: signingSecret!,
+        nowMs: now(),
+      });
+      if (!signed.ok) {
+        console.error("auth proxy: failed to sign client IP");
+        return errorResponse(500, "authentication proxy is not configured");
+      }
+      signedClientIpHeaders = signed.headers;
     }
 
     const requestBody = await readRequestBody(request);
@@ -305,7 +413,7 @@ export function createAuthProxyHandler(
     try {
       upstream = await fetch(upstreamUrl, {
         method: request.method,
-        headers: buildUpstreamRequestHeaders(request),
+        headers: buildUpstreamRequestHeaders(request, signedClientIpHeaders),
         body: requestBody.body,
         redirect: "manual",
         cache: "no-store",
