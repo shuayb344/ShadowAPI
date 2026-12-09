@@ -10,8 +10,9 @@ import { getAuthConfig } from "./config.js";
 
 function fakeEnv(overrides?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
+    NODE_ENV: "development",
     BETTER_AUTH_URL: "http://localhost:3000",
-    BETTER_AUTH_SECRET: "a-test-secret-value",
+    BETTER_AUTH_SECRET: "0123456789abcdef0123456789abcdef",
     ...overrides,
   };
 }
@@ -42,7 +43,7 @@ describe("createAuth", () => {
     const config = getAuthConfig(
       fakeEnv({
         BETTER_AUTH_URL: "https://app.example.com/",
-        BETTER_AUTH_SECRET: "configured-secret",
+        BETTER_AUTH_SECRET: "configured-auth-secret-32-bytes-minimum",
       }),
     );
 
@@ -53,7 +54,9 @@ describe("createAuth", () => {
     try {
       const auth = createAuth(makeDrizzleDatabase(), config);
 
-      expect(auth.options.secret).toBe("configured-secret");
+      expect(auth.options.secret).toBe(
+        "configured-auth-secret-32-bytes-minimum",
+      );
       expect(auth.options.baseURL).toBe("https://app.example.com");
     } finally {
       if (previous === undefined) {
@@ -118,6 +121,7 @@ describe("createAuth", () => {
   it("fails early when the configuration is invalid", () => {
     expect(() =>
       getAuthConfig({
+        NODE_ENV: "development",
         BETTER_AUTH_SECRET: "x",
         BETTER_AUTH_URL: "not-a-url",
       }),

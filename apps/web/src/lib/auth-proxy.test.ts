@@ -19,6 +19,16 @@ const FRONTEND_ORIGIN = "http://localhost:3000";
 const TEST_SIGNING_SECRET = "vercel-auth-proxy-hmac-secret-32-bytes!!";
 const FIXED_NOW_MS = 1_700_000_000_000;
 
+function createLocalEnv(
+  overrides: Record<string, string | undefined> = {},
+) {
+  const vars: Record<string, string | undefined> = {
+    API_BASE_URL: API_ORIGIN,
+    ...overrides,
+  };
+  return (name: string) => vars[name];
+}
+
 function context(path: string[]) {
   return { params: Promise.resolve({ path }) };
 }
@@ -54,7 +64,7 @@ function stubFetch(response: Response) {
 }
 
 describe("auth proxy forwarding", () => {
-  const handler = createAuthProxyHandler(() => API_ORIGIN);
+  const handler = createAuthProxyHandler(createLocalEnv());
 
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -242,7 +252,7 @@ describe("auth proxy forwarding", () => {
         }),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const timedHandler = createAuthProxyHandler(() => API_ORIGIN, {
+    const timedHandler = createAuthProxyHandler(createLocalEnv(), {
       upstreamTimeoutMs: 50,
     });
 
@@ -321,7 +331,7 @@ describe("auth proxy forwarding", () => {
 });
 
 describe("auth proxy request body limits", () => {
-  const handler = createAuthProxyHandler(() => API_ORIGIN);
+  const handler = createAuthProxyHandler(createLocalEnv());
 
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -435,7 +445,7 @@ describe("auth proxy request body limits", () => {
 
 describe("auth proxy upstream body failures", () => {
   const encoder = new TextEncoder();
-  const handler = createAuthProxyHandler(() => API_ORIGIN);
+  const handler = createAuthProxyHandler(createLocalEnv());
 
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -504,7 +514,7 @@ describe("auth proxy upstream body failures", () => {
       },
     );
     vi.stubGlobal("fetch", fetchMock);
-    const timedHandler = createAuthProxyHandler(() => API_ORIGIN, {
+    const timedHandler = createAuthProxyHandler(createLocalEnv(), {
       upstreamTimeoutMs: 50,
     });
 
@@ -540,7 +550,9 @@ describe("auth proxy configuration", () => {
     ["with credentials", "http://user:pass@127.0.0.1:3001"],
   ])("refuses a %s API base URL", async (_label, value) => {
     const fetchMock = stubFetch(Response.json({}));
-    const handler = createAuthProxyHandler(() => value);
+    const handler = createAuthProxyHandler(
+      createLocalEnv({ API_BASE_URL: value }),
+    );
 
     const response = await handler(
       authRequest("get-session"),
@@ -562,6 +574,18 @@ describe("auth proxy configuration", () => {
 function createVercelEnv(overrides: Record<string, string | undefined> = {}) {
   const vars: Record<string, string | undefined> = {
     VERCEL: "1",
+    API_BASE_URL: HTTPS_API_ORIGIN,
+    AUTH_PROXY_CLIENT_IP_SECRET: TEST_SIGNING_SECRET,
+    ...overrides,
+  };
+  return (name: string) => vars[name];
+}
+
+function createSelfHostedProductionEnv(
+  overrides: Record<string, string | undefined> = {},
+) {
+  const vars: Record<string, string | undefined> = {
+    NODE_ENV: "production",
     API_BASE_URL: HTTPS_API_ORIGIN,
     AUTH_PROXY_CLIENT_IP_SECRET: TEST_SIGNING_SECRET,
     ...overrides,
@@ -917,5 +941,70 @@ describe("auth proxy Vercel client-IP signing & rate-limit headers", () => {
     expect(forwarded.get(CLIENT_IP_TIMESTAMP_HEADER)).toBeNull();
     expect(forwarded.get(CLIENT_IP_SIGNATURE_HEADER)).toBeNull();
     expect(forwarded.get(VERIFIED_CLIENT_IP_HEADER)).toBeNull();
+  });
+});
+
+describe("auth proxy self-hosted production signing", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("signs proxied authentication requests when NODE_ENV is production without VERCEL", async () => {
+    const fetchMock = stubFetch(Response.json({ ok: true }));
+    const handler = createAuthProxyHandler(createSelfHostedProductionEnv(), {
+      now: () => FIXED_NOW_MS,
+    });
+
+    const response = await handler(
+      authRequest("get-session", {
+        headers: { "x-real-ip": "203.0.113.42" },
+      }),
+      context(["get-session"]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0]!;
+    const forwarded = new Headers(init!.headers);
+    expect(forwarded.get(CLIENT_IP_HEADER)).toBe("203.0.113.42");
+    expect(forwarded.get(CLIENT_IP_TIMESTAMP_HEADER)).toBe("1700000000");
+
+    expect(
+      verifyClientIpSignature({
+        ipHeader: forwarded.get(CLIENT_IP_HEADER) ?? undefined,
+        timestampHeader: forwarded.get(CLIENT_IP_TIMESTAMP_HEADER) ?? undefined,
+        signatureHeader: forwarded.get(CLIENT_IP_SIGNATURE_HEADER) ?? undefined,
+        method: "GET",
+        pathname: "/api/auth/get-session",
+        secret: TEST_SIGNING_SECRET,
+        nowMs: FIXED_NOW_MS,
+      }),
+    ).toMatchObject({ valid: true, canonicalIp: "203.0.113.42" });
+  });
+
+  it("fails closed without a proxy secret in self-hosted production", async () => {
+    const fetchMock = stubFetch(Response.json({}));
+    const handler = createAuthProxyHandler(
+      createSelfHostedProductionEnv({ AUTH_PROXY_CLIENT_IP_SECRET: undefined }),
+      { now: () => FIXED_NOW_MS },
+    );
+
+    const response = await handler(
+      authRequest("get-session", {
+        headers: { "x-real-ip": "203.0.113.42" },
+      }),
+      context(["get-session"]),
+    );
+
+    expect(response.status).toBe(500);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await response.text()).toBe(
+      JSON.stringify({ error: "authentication proxy is not configured" }),
+    );
   });
 });

@@ -18,8 +18,9 @@ import * as schema from "./db/schema.js";
 
 function fakeEnv(overrides?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
+    NODE_ENV: "development",
     BETTER_AUTH_URL: "http://localhost:3000",
-    BETTER_AUTH_SECRET: "a-test-secret-value",
+    BETTER_AUTH_SECRET: "0123456789abcdef0123456789abcdef",
     ...overrides,
   };
 }

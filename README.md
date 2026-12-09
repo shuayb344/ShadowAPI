@@ -76,7 +76,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
   PostgreSQL database. User IDs are verified UUIDs (`pg_catalog.gen_random_uuid()`).
 - **Same-origin proxy boundary:** The browser communicates exclusively with Next.js. Authentication
   requests are forwarded via `/api/auth/[...path]`, keeping session cookies first-party (avoiding
-  Safari ITP and cross-origin cookie pitfalls). In production (`VERCEL=1`), the Next.js proxy signs
+  Safari ITP and cross-origin cookie pitfalls). In production (`NODE_ENV=production` or `VERCEL=1`), the Next.js proxy signs
   client-IP metadata with HMAC-SHA256 (`AUTH_PROXY_CLIENT_IP_SECRET`) and Express verifies the
   signature before applying category-based authentication rate limiting and forwarding to Better Auth;
   local development ignores forwarding headers and uses the socket IP. Public mock requests may call
@@ -99,7 +99,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | CI | GitHub Actions | Workflow committed (`.github/workflows/ci.yml`) with parallel API (PostgreSQL 17 service) and Web jobs; locally validated (remote GitHub execution unverified) |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
-See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-023).
+See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-025).
 
 ## Development prerequisites
 
@@ -181,7 +181,8 @@ npm run build
 
 | Variable | Used by | Description |
 |---|---|---|
-| `PORT` | API server | Optional HTTP port; defaults to `3001`. |
+| `NODE_ENV` | API and web server | Allowed at API startup: exactly `development`, `test`, or `production`. The development entry supplies `development` when absent; production must set `production`. Missing, unknown, or whitespace-padded values fail startup. Next.js sets it for its own commands. |
+| `PORT` | API server | Optional HTTP port; defaults to `3001`. Render normally supplies its own value. |
 | `DATABASE_URL` | API server | Connection string for primary database (`shadowapi_dev`). Non-local hosts require `sslmode=verify-full`. |
 | `TEST_DATABASE_URL` | Integration tests | Connection string for dedicated test database (`shadowapi_test`). Must be a loopback host unless `ALLOW_REMOTE_TEST_DATABASE=true`, and then requires `sslmode=verify-full`. |
 | `ALLOW_REMOTE_TEST_DATABASE` | Database tests | Safety flag (`true`/`false`). Must be `false` unless explicitly testing against remote DB. |
@@ -189,16 +190,122 @@ npm run build
 | `DATABASE_STATEMENT_TIMEOUT_MS` | API server | Optional. Server-side `statement_timeout`, integer `1`–`2147483647` ms (default `15000`). |
 | `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` | API server | Optional. Server-side `idle_in_transaction_session_timeout`, integer `1`–`2147483647` ms (default `30000`). |
 | `DATABASE_POOL_MAX` | API server | Optional. Connections per process, integer `1`–`50` (default `10`). |
-| `API_BASE_URL` | Frontend auth proxy | Server-only origin of the Express API (e.g. `http://127.0.0.1:3001`). Must use `https://` in Vercel production. Never exposed via `NEXT_PUBLIC_*`. |
-| `AUTH_PROXY_CLIENT_IP_SECRET` | Frontend auth proxy & API | **Required in production** (>= 32 UTF-8 bytes, no leading/trailing whitespace; optional locally). Shared HMAC-SHA256 secret used by Vercel to sign client-IP metadata and by Express to verify it. |
+| `MOCK_RATE_LIMIT_WINDOW_MS` | API server | Optional. Fixed rate-limit window, integer `1000`–`3600000` ms (default `60000`). |
+| `MOCK_RATE_LIMIT_MAX` | API server | Optional. Requests per window per IP, integer `1`–`100000` (default `240`). |
+| `API_BASE_URL` | Frontend server proxies and tester | Server-only origin of the Express API (e.g. `http://127.0.0.1:3001`), used by the auth proxy, management proxy, and request tester. Required at runtime. Must use `https://` in production. Never exposed via `NEXT_PUBLIC_*`. |
+| `VERCEL` | Frontend | Platform value. `1` activates Vercel production validation. Do not set it locally. |
+| `AUTH_PROXY_CLIENT_IP_SECRET` | Frontend auth proxy & API | **Required in production** (>= 32 UTF-8 bytes, no leading/trailing whitespace; optional locally). Shared HMAC-SHA256 secret used by the Next.js proxy to sign client-IP metadata and by Express to verify it. |
 | `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` | API authentication | Optional previous HMAC-SHA256 signing secret accepted by Express during zero-downtime key rotation (same 32-byte and whitespace rules). |
 | `TRUST_PROXY_HOPS` | API server | Trusted reverse-proxy hop count (`0`–`10`; keep `0` locally). Does not govern `/api/auth/*` client-IP trust. |
-| `BETTER_AUTH_URL` | API authentication | Public origin of the frontend (e.g. `http://localhost:3000`). |
-| `BETTER_AUTH_SECRET` | API authentication | Cryptographic secret for Better Auth session tokens and hashing. |
+| `BETTER_AUTH_URL` | API authentication | Public origin of the frontend (e.g. `http://localhost:3000`). Must use `https://` in production. |
+| `BETTER_AUTH_SECRET` | API authentication | Cryptographic secret for Better Auth session tokens and hashing. At least 32 UTF-8 bytes, no surrounding whitespace, and not an example placeholder. |
 | `GOOGLE_CLIENT_ID` | API authentication | Optional Google OAuth client ID. |
 | `GOOGLE_CLIENT_SECRET` | API authentication | Optional Google OAuth client secret. |
 | `POSTGRES_PASSWORD` | Docker Compose | Local PostgreSQL password in root `.env`. |
 | `POSTGRES_PORT` | Docker Compose | Optional host port; defaults to `5432`. |
+
+## Production environment contract
+
+This section is the repository contract for environment values. It does not configure Render or
+Vercel. The Render and Vercel dashboard settings described here are **not verified by this
+repository**, and the application is **not deployed**.
+
+### Local development
+
+- Root `.env`: `NODE_ENV=development`, local `DATABASE_URL` and `TEST_DATABASE_URL`,
+  `BETTER_AUTH_URL=http://localhost:3000`, and a `BETTER_AUTH_SECRET` of at least 32 UTF-8 bytes
+  generated with `openssl rand -base64 32`.
+- `apps/web/.env.local`: `API_BASE_URL=http://127.0.0.1:3001`.
+- `AUTH_PROXY_CLIENT_IP_SECRET` is optional locally. Signed proxy authentication is disabled in
+  development and test.
+- The API development entry sets `NODE_ENV=development` only when it is absent. An explicit value
+  is never overridden.
+- The template secret is a rejected placeholder. Replace it before starting the API.
+- The API test wrapper always sets `NODE_ENV=test`, so a local `.env` with `NODE_ENV=development`
+  cannot change test behavior. `npm start` is not the local development command; it requires
+  `NODE_ENV=production` and production-style secrets.
+
+### API on Render
+
+Required:
+
+- `NODE_ENV=production`
+- `DATABASE_URL` with `sslmode=verify-full` for Neon or another non-local host
+- `BETTER_AUTH_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace, not a placeholder)
+- `BETTER_AUTH_URL` equal to the Vercel frontend origin, using `https://`
+- `AUTH_PROXY_CLIENT_IP_SECRET` (at least 32 UTF-8 bytes, same value as Vercel)
+
+Platform and deployment values:
+
+- `PORT` is normally supplied by Render. The application defaults to `3001` and binds the port it
+  receives. No repository deployment file sets this value.
+- `TRUST_PROXY_HOPS` must equal the real proxy hop count in front of Express. `0` disables trust of
+  forwarded headers and is the local default. The correct Render value is **not verified**.
+- Optional: `DATABASE_CONNECTION_TIMEOUT_MS`, `DATABASE_STATEMENT_TIMEOUT_MS`,
+  `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS`, `DATABASE_POOL_MAX`, `MOCK_RATE_LIMIT_WINDOW_MS`,
+  `MOCK_RATE_LIMIT_MAX`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and
+  `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET`.
+
+Do not set `TEST_DATABASE_URL` or `ALLOW_REMOTE_TEST_DATABASE` on Render.
+
+Run migrations separately before or during deployment:
+
+```bash
+npm run db:migrate --workspace=@shadowapi/api
+```
+
+Use `/health` as the recommended Render health-check path. It does not query PostgreSQL, so a
+database outage cannot restart the API. After deployment, check `/ready` once to confirm database
+connectivity. A bad `DATABASE_URL` can still start the process and pass `/health`; `/ready` is the
+database verification step. The actual Render health-check path is a dashboard setting and is not
+verified here.
+
+### Web on Vercel
+
+Required in the Vercel project:
+
+- `API_BASE_URL` using `https://` and pointing to the Render API origin.
+- `AUTH_PROXY_CLIENT_IP_SECRET` with exactly the same value as the Render API.
+- `VERCEL=1` is normally supplied by the Vercel platform. Do not set it locally. Production
+  validation also activates when `NODE_ENV=production`. A self-hosted production web deployment
+  must use `NODE_ENV=production`, the same proxy secret, and a trusted client-IP header. The auth
+  proxy uses the same production rule to sign requests in both deployment models.
+
+Do not set `DATABASE_URL`, `TEST_DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
+`GOOGLE_CLIENT_SECRET`, database tuning variables, `TRUST_PROXY_HOPS`, or `PORT` on Vercel. The web
+application does not read them.
+
+### Tests and CI
+
+The API tests use `TEST_DATABASE_URL` and `ALLOW_REMOTE_TEST_DATABASE`. The API test wrapper
+sets `NODE_ENV=test`, even when the root `.env` sets `development`. CI also sets `DATABASE_URL`,
+`BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` for the API job, and `API_BASE_URL` for the web job.
+The web production build runs
+with `NODE_ENV=production`, but runtime environment validation is skipped during the build phase.
+Runtime instrumentation validates when the Node.js server starts. If it fails, affected requests
+return HTTP 500; the process is not guaranteed to exit. Do not set `VERCEL=1` in CI unless the job
+also supplies a valid HTTPS API origin and proxy secret.
+
+Use only an approved, disposable test database. `TEST_DATABASE_URL` must end in `_test`, and remote
+test databases require `ALLOW_REMOTE_TEST_DATABASE=true`.
+
+### Secret rotation and matching
+
+`AUTH_PROXY_CLIENT_IP_SECRET` must be identical on Vercel and Render. To rotate it without downtime:
+
+1. Set the new value as `AUTH_PROXY_CLIENT_IP_SECRET` and keep the old value in
+   `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` on the API. Deploy the API.
+2. Update the Vercel web application to the new current secret. Deploy the web application.
+3. Remove `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` from the API after the web deployment is healthy.
+
+A mismatch fails closed: the API rejects signed authentication requests. Never reuse the Better
+Auth secret or proxy secret across environments.
+
+### PostgreSQL environment warning
+
+Configure `DATABASE_URL` explicitly. Do not set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, or
+`PGDATABASE` in the deployment environment. The API requires a host in the URL, but unrelated `PG*`
+variables can still influence `pg` connections and make the effective target differ from the URL.
 
 Database URLs are validated at startup, before the connection pool exists. A non-local host must
 carry exactly one `sslmode=verify-full`; `localhost` and `127.0.0.1` are exempt so local Docker
@@ -342,7 +449,7 @@ The repository maintains automated test suites across both workspaces:
 - `PRODUCT_BRIEF.md` — Product requirements, workflow, and limits.
 - `ROADMAP.md` — Phased implementation plan and exit criteria.
 - `PROJECT_STATUS.md` — Evidence-based implementation status and verified accomplishments.
-- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-023).
+- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-025).
 
 ## License
 

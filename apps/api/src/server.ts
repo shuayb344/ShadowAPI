@@ -9,6 +9,7 @@ import { createPendingHistoryTracker } from "./history/history.tracker.js";
 import {
   getAuthProxyClientIpConfig,
   getMockRateLimitConfig,
+  getNodeEnv,
   getPort,
   getTrustProxyHops,
   resolveTrustProxySetting,
@@ -16,6 +17,7 @@ import {
 import { createShutdownHandler } from "./shutdown.js";
 
 // Validate startup configuration first so invalid env vars fail before creating any pool.
+const nodeEnv = getNodeEnv();
 const port = getPort();
 const trustProxyHops = getTrustProxyHops();
 const mockRateLimitConfig = getMockRateLimitConfig();
@@ -69,7 +71,7 @@ const server = app.listen(port);
 
 const retentionScheduler = createRetentionScheduler({
   db: database.db,
-  enabled: process.env.NODE_ENV !== "test",
+  enabled: nodeEnv !== "test",
 });
 
 server.once("listening", () => {

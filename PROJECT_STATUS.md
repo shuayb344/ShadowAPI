@@ -1262,6 +1262,37 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
   fake pool; the probe has not been exercised against a live PostgreSQL instance. **No commit,
   push, migration, or deployment occurred.**
 
+### 28. Production environment validation (Task 1F)
+- **API mode:** `getNodeEnv()` accepts only `development`, `test`, or `production`; missing, blank,
+  and unknown values fail before the database pool is created. The development entry
+  (`apps/api/src/dev.ts`) applies `development` only when the value is absent. Production keeps
+  `AUTH_PROXY_CLIENT_IP_SECRET` mandatory and signed client-IP verification enabled. Retention
+  behavior is unchanged.
+- **Auth configuration:** `BETTER_AUTH_SECRET` requires at least 32 UTF-8 bytes, no surrounding
+  whitespace, and rejects known example placeholders. `BETTER_AUTH_URL` requires HTTPS in production.
+  Error messages name variables only. The stale Google-validation comment was corrected.
+- **Web runtime validation:** `apps/web/src/instrumentation.ts` validates the Node.js runtime through
+  the pure `apps/web/src/lib/env.ts` validator at runtime startup. Production
+  (`NODE_ENV=production` or `VERCEL=1`) requires an HTTPS `API_BASE_URL` and a 32-byte
+  `AUTH_PROXY_CLIENT_IP_SECRET` configured in both environments. The auth proxy uses the same
+  `isProductionWebEnv()` rule to sign requests in Vercel and self-hosted production. The build phase
+  is skipped; runtime validation still runs after a successful build. Invalid settings cause affected
+  requests to return HTTP 500; the Next.js process is not guaranteed to exit. Edge and test
+  environments remain safe.
+- **Contract documentation:** `.env.example`, `README.md` (local, Render, Vercel, self-hosted
+  production, tests/CI, migrations, probes, rotation, and `PG*` warning), and ADR-025 define the
+  environment contract. No Render or Vercel configuration file was added, no dashboard setting is
+  claimed as verified, and nothing was deployed.
+- **Verification (local only, uncommitted):** focused API tests **158 passed**; full API suite
+  **41 files / 1,585 tests passed**; focused web environment, instrumentation, and proxy tests
+  **122 passed**; full web suite **40 files / 507 tests passed** with `--maxWorkers=2` after one
+  unrelated clipboard UI test timed out and passed alone and in the rerun; typecheck for both
+  workspaces passed; `next build` and the API production build passed; the browser bundle contains no
+  configured `DATABASE_URL`, `BETTER_AUTH_SECRET`, or `AUTH_PROXY_CLIENT_IP_SECRET` value; a
+  production `next start` with an invalid HTTP API origin returned HTTP 500 for all tested routes
+  and logged the variable error; `git diff --check` passed. No commit, push, migration, or deployment
+  occurred.
+
 ## Implementation status classification
 
 1. **Implemented in source code:**

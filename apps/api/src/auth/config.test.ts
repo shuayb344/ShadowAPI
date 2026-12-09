@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import { getAuthConfig } from "./config.js";
 
+const VALID_SECRET = "0123456789abcdef0123456789abcdef";
+
 const validEnv = {
+  NODE_ENV: "development",
   BETTER_AUTH_URL: "http://localhost:3000",
-  BETTER_AUTH_SECRET: "a-test-secret-value",
+  BETTER_AUTH_SECRET: VALID_SECRET,
 };
 
 function env(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  return { ...overrides };
+  return { NODE_ENV: "development", ...overrides };
 }
 
 describe("getAuthConfig", () => {
@@ -17,7 +20,7 @@ describe("getAuthConfig", () => {
 
     expect(config).toEqual({
       baseUrl: "http://localhost:3000",
-      secret: "a-test-secret-value",
+      secret: VALID_SECRET,
       google: null,
     });
   });
@@ -197,22 +200,95 @@ describe("getAuthConfig", () => {
     });
   });
 
-  it("trims surrounding whitespace in configured values", () => {
+  it("trims surrounding whitespace in the URL and Google credentials", () => {
     const config = getAuthConfig(
       env({
+        BETTER_AUTH_SECRET: VALID_SECRET,
         BETTER_AUTH_URL: "  http://localhost:3000  ",
-        BETTER_AUTH_SECRET: "  trimmed-secret  ",
         GOOGLE_CLIENT_ID: "  google-id  ",
         GOOGLE_CLIENT_SECRET: "  google-secret  ",
       }),
     );
 
     expect(config.baseUrl).toBe("http://localhost:3000");
-    expect(config.secret).toBe("trimmed-secret");
+    expect(config.secret).toBe(VALID_SECRET);
     expect(config.google).toEqual({
       clientId: "google-id",
       clientSecret: "google-secret",
     });
+  });
+
+  it("rejects a secret shorter than 32 UTF-8 bytes", () => {
+    expect(() =>
+      getAuthConfig(env({ ...validEnv, BETTER_AUTH_SECRET: VALID_SECRET.slice(0, 31) })),
+    ).toThrow(/BETTER_AUTH_SECRET must be at least 32 UTF-8 bytes/);
+  });
+
+  it("measures the secret in UTF-8 bytes at the 31/32-byte boundary", () => {
+    const secret31 = "a" + "é".repeat(15);
+    const secret32 = "aa" + "é".repeat(15);
+
+    expect(new TextEncoder().encode(secret31).byteLength).toBe(31);
+    expect(new TextEncoder().encode(secret32).byteLength).toBe(32);
+
+    expect(() =>
+      getAuthConfig(env({ ...validEnv, BETTER_AUTH_SECRET: secret31 })),
+    ).toThrow(/BETTER_AUTH_SECRET must be at least 32 UTF-8 bytes/);
+
+    expect(
+      getAuthConfig(env({ ...validEnv, BETTER_AUTH_SECRET: secret32 })).secret,
+    ).toBe(secret32);
+  });
+
+  it("rejects a known example placeholder secret", () => {
+    expect(() =>
+      getAuthConfig(
+        env({ ...validEnv, BETTER_AUTH_SECRET: "replace-with-a-random-secret" }),
+      ),
+    ).toThrow(/BETTER_AUTH_SECRET must not use an example placeholder/);
+
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          BETTER_AUTH_SECRET: "better-auth-secret-12345678901234567890",
+        }),
+      ),
+    ).toThrow(/BETTER_AUTH_SECRET must not use an example placeholder/);
+  });
+
+  it("rejects surrounding whitespace in the secret instead of trimming it", () => {
+    expect(() =>
+      getAuthConfig(env({ ...validEnv, BETTER_AUTH_SECRET: ` ${VALID_SECRET}` })),
+    ).toThrow(/BETTER_AUTH_SECRET must not have leading or trailing whitespace/);
+
+    expect(() =>
+      getAuthConfig(env({ ...validEnv, BETTER_AUTH_SECRET: `${VALID_SECRET} ` })),
+    ).toThrow(/BETTER_AUTH_SECRET must not have leading or trailing whitespace/);
+  });
+
+  it("rejects an HTTP URL in production", () => {
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          NODE_ENV: "production",
+          BETTER_AUTH_URL: "http://localhost:3000",
+        }),
+      ),
+    ).toThrow(/BETTER_AUTH_URL must use https in production/);
+  });
+
+  it("accepts an HTTPS origin in production", () => {
+    expect(
+      getAuthConfig(
+        env({
+          ...validEnv,
+          NODE_ENV: "production",
+          BETTER_AUTH_URL: "https://shadowapi.example.com",
+        }),
+      ).baseUrl,
+    ).toBe("https://shadowapi.example.com");
   });
 
   it("does not require a database connection", () => {

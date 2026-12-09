@@ -1147,6 +1147,44 @@ deployment (Phase 6).
 
 ---
 
+## ADR-025 — Production environment validation contract
+
+- **Status:** Accepted — implemented and locally verified; deployment is not verified
+- **Context:** An absent or unknown `NODE_ENV` previously behaved like non-production and could disable
+  signed client-IP enforcement. The web application read `API_BASE_URL` only at request time, so a
+  missing production value passed the build and failed every authentication request. The Better Auth
+  secret was also checked only for a non-blank value.
+- **Decision:**
+  - The API requires `NODE_ENV` to be exactly `development`, `test`, or `production`. Missing, blank,
+    or unknown values fail startup before the PostgreSQL pool is created.
+  - The API development entry sets `NODE_ENV=development` only when it is absent. It never overrides
+    an explicit value. Production must set `NODE_ENV=production` explicitly.
+  - Production requires `AUTH_PROXY_CLIENT_IP_SECRET` and keeps signed client-IP verification
+    mandatory. Development and test keep proxy signing optional. Retention behavior is unchanged.
+  - `BETTER_AUTH_SECRET` must be at least 32 UTF-8 bytes, have no leading or trailing whitespace, and
+    must not be a known example placeholder. Secret values never appear in errors or logs.
+  - `BETTER_AUTH_URL` must use HTTPS in production. Development keeps HTTP support.
+  - The web application validates `API_BASE_URL` and the proxy secret in Node.js through
+    `instrumentation.ts` at runtime startup. Production is `NODE_ENV=production` or `VERCEL=1`.
+    Production requires an HTTPS API origin and a 32-byte proxy secret configured in both
+    environments. The auth proxy uses the same `isProductionWebEnv()` rule to sign requests in
+    Vercel and self-hosted production. Invalid settings cause affected requests to return HTTP 500;
+    the Next.js process is not guaranteed to exit. Validation is skipped during
+    `NEXT_PHASE=phase-production-build` because build-time and runtime environments can differ, and
+    runs again at runtime.
+  - README and `.env.example` define the local, Render, Vercel, and CI contracts. No Render or Vercel
+    configuration file is added, and no dashboard setting is claimed as verified.
+- **Reasoning / trade-offs:** Explicit mode validation prevents a missing deployment variable from
+  silently disabling security. Runtime web validation catches missing values before authentication
+  traffic, but a Vercel deployment can still become ready with a broken function instance. A post-
+  deployment request check remains necessary. Requiring a strong secret may stop an existing local
+  setup that uses the template placeholder; that is intentional and documented.
+- **Consequences:** Render must set `NODE_ENV=production`; otherwise the API refuses to start. The web
+  build does not fail for runtime-only missing values; runtime instrumentation reports them. The
+  Render/Vercel dashboard values, proxy hop count, and TLS path remain unverified until deployment.
+
+---
+
 ## Decision status summary
 
 | ADR | Topic | Status |
@@ -1175,3 +1213,4 @@ deployment (Phase 6).
 | 022 | Built-in request tester execution runner and server route | Accepted — Stage 1 + Task 2A committed (`8fc92e6`); Task 2B Request Tester UI implemented locally (live multi-process integration unverified) |
 | 023 | Signed client-IP forwarding and Express authentication rate limiting | Accepted — Tasks 1B-1 through 1B-3B implemented and locally verified (uncommitted; production deployment verification pending) |
 | 024 | Separate liveness and readiness probes | Accepted — implemented and locally verified (uncommitted; `/health` recommended for Render, dashboard configuration unverified) |
+| 025 | Production environment validation | Accepted — implemented and locally verified; deployment unverified |

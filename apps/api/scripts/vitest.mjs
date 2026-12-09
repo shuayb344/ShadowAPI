@@ -2,6 +2,10 @@
 // hardcoding a node_modules path, so the scripts keep working if the package is
 // hoisted differently. Node is the outer process so `--env-file-if-exists` can
 // load the root `.env` before Vitest starts; arguments are forwarded unchanged.
+// Tests must always run in test mode, even when the root `.env` contains a
+// development or production NODE_ENV for local use.
+process.env.NODE_ENV = "test";
+
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";

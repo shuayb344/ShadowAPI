@@ -24,7 +24,51 @@ export const MAX_MOCK_RATE_LIMIT_MAX = 100_000;
 const MOCK_RATE_LIMIT_MAX_ERROR_MESSAGE =
   "MOCK_RATE_LIMIT_MAX must be an integer between 1 and 100000";
 
+export type NodeEnv = "development" | "test" | "production";
+
 export type TrustProxySetting = false | number;
+
+const NODE_ENV_ERROR_MESSAGE =
+  "NODE_ENV must be set to development, test, or production";
+
+/**
+ * Reads and validates the application environment mode.
+ *
+ * There is no implicit fallback: a missing, blank, or unknown value is a
+ * startup error. This keeps signed client-IP enforcement from being disabled
+ * silently when a deployment forgets `NODE_ENV`.
+ */
+export function getNodeEnv(env: NodeJS.ProcessEnv = process.env): NodeEnv {
+  const raw = env.NODE_ENV;
+
+  if (raw === undefined) {
+    throw new Error(NODE_ENV_ERROR_MESSAGE);
+  }
+
+  if (
+    raw !== "development" &&
+    raw !== "test" &&
+    raw !== "production"
+  ) {
+    throw new Error(NODE_ENV_ERROR_MESSAGE);
+  }
+
+  return raw;
+}
+
+/**
+ * Applies the local development default without overriding an explicit value.
+ *
+ * This runs only from the development entry point. Production and tests must
+ * set `NODE_ENV` explicitly.
+ */
+export function applyDevelopmentDefault(
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (env.NODE_ENV === undefined) {
+    env.NODE_ENV = "development";
+  }
+}
 
 export interface MockRateLimitConfig {
   windowMs: number;
@@ -149,16 +193,16 @@ export function getMockRateLimitConfig(
 /**
  * Reads and validates proxy client-IP HMAC secrets and strict production mode.
  *
- * In production (`NODE_ENV === "production"`), `AUTH_PROXY_CLIENT_IP_SECRET`
- * is mandatory and must be at least 32 UTF-8 bytes with no surrounding
- * whitespace. In non-production environments the secret may be omitted, but if
- * present it is still validated. `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` is
- * optional for zero-downtime secret rotation and validated whenever set.
+ * In production, `AUTH_PROXY_CLIENT_IP_SECRET` is mandatory and must be at
+ * least 32 UTF-8 bytes with no surrounding whitespace. In development and test
+ * the secret may be omitted, but if present it is still validated.
+ * `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` is optional for zero-downtime secret
+ * rotation and validated whenever set.
  */
 export function getAuthProxyClientIpConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): AuthProxyClientIpConfig {
-  const isProduction = env.NODE_ENV?.trim() === "production";
+  const isProduction = getNodeEnv(env) === "production";
   const rawSecret = env.AUTH_PROXY_CLIENT_IP_SECRET;
   const rawPreviousSecret = env.AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET;
 

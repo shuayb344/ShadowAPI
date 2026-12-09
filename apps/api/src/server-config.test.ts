@@ -4,12 +4,66 @@ import {
   DEFAULT_MOCK_RATE_LIMIT_MAX,
   DEFAULT_MOCK_RATE_LIMIT_WINDOW_MS,
   DEFAULT_TRUST_PROXY_HOPS,
+  applyDevelopmentDefault,
   getAuthProxyClientIpConfig,
   getMockRateLimitConfig,
+  getNodeEnv,
   getPort,
   getTrustProxyHops,
   resolveTrustProxySetting,
 } from "./server-config.js";
+
+describe("getNodeEnv", () => {
+  it("rejects a missing NODE_ENV", () => {
+    expect(() => getNodeEnv({})).toThrow(/NODE_ENV must be set/);
+  });
+
+  it("rejects a blank NODE_ENV", () => {
+    expect(() => getNodeEnv({ NODE_ENV: "   " })).toThrow(/NODE_ENV must be set/);
+  });
+
+  it("rejects an unknown NODE_ENV", () => {
+    expect(() => getNodeEnv({ NODE_ENV: "staging" })).toThrow(
+      /NODE_ENV must be set to development, test, or production/,
+    );
+  });
+
+  it.each(["development", "test", "production"])(
+    "accepts the supported NODE_ENV value %j",
+    (value) => {
+      expect(getNodeEnv({ NODE_ENV: value })).toBe(value);
+    },
+  );
+
+  it.each([" production ", "production ", " production", "\tproduction"])(
+    "rejects a whitespace-padded NODE_ENV %j",
+    (value) => {
+      expect(() => getNodeEnv({ NODE_ENV: value })).toThrow(
+        /NODE_ENV must be set to development, test, or production/,
+      );
+    },
+  );
+});
+
+describe("applyDevelopmentDefault", () => {
+  it("sets development only when NODE_ENV is absent", () => {
+    const env: NodeJS.ProcessEnv = {};
+    applyDevelopmentDefault(env);
+    expect(env.NODE_ENV).toBe("development");
+  });
+
+  it("does not override an explicit value", () => {
+    const env: NodeJS.ProcessEnv = { NODE_ENV: "production" };
+    applyDevelopmentDefault(env);
+    expect(env.NODE_ENV).toBe("production");
+  });
+
+  it("does not hide an explicitly blank value", () => {
+    const env: NodeJS.ProcessEnv = { NODE_ENV: "" };
+    applyDevelopmentDefault(env);
+    expect(env.NODE_ENV).toBe("");
+  });
+});
 
 describe("getPort", () => {
   it("returns 3001 when PORT is undefined", () => {
@@ -154,17 +208,16 @@ describe("getAuthProxyClientIpConfig", () => {
     vi.restoreAllMocks();
   });
 
-  it("allows missing secrets in non-production environments", () => {
-    expect(getAuthProxyClientIpConfig({})).toEqual({
-      requireSignedProxyIp: false,
-      secret: undefined,
-      previousSecret: undefined,
-    });
-    expect(getAuthProxyClientIpConfig({ NODE_ENV: "development" })).toEqual({
-      requireSignedProxyIp: false,
-      secret: undefined,
-      previousSecret: undefined,
-    });
+  it("allows missing secrets in development and test environments", () => {
+    for (const mode of ["development", "test"]) {
+      expect(
+        getAuthProxyClientIpConfig({ NODE_ENV: mode }),
+      ).toEqual({
+        requireSignedProxyIp: false,
+        secret: undefined,
+        previousSecret: undefined,
+      });
+    }
   });
 
   it("rejects explicitly configured invalid secrets in non-production", () => {
@@ -237,6 +290,100 @@ describe("getAuthProxyClientIpConfig", () => {
         AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET: VALID_PREVIOUS_SECRET,
       }),
     ).toThrow(/AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET requires/);
+  });
+
+  it("fails production server startup before creating the database pool when NODE_ENV is missing", async () => {
+    vi.resetModules();
+    const createDatabaseConnection = vi.fn();
+    vi.doMock("./db/client.js", () => ({
+      createDatabaseConnection,
+    }));
+
+    const previousNodeEnv = process.env.NODE_ENV;
+    delete process.env.NODE_ENV;
+    vi.stubEnv("PORT", "3001");
+    vi.stubEnv("BETTER_AUTH_URL", "https://app.example.com");
+    vi.stubEnv("BETTER_AUTH_SECRET", "a".repeat(32));
+    vi.stubEnv("DATABASE_URL", "postgresql://user:pass@127.0.0.1:5432/db");
+
+    try {
+      await expect(import("./server.js")).rejects.toThrow(/NODE_ENV/);
+      expect(createDatabaseConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("./db/client.js");
+      if (previousNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+    }
+  });
+
+  it("fails startup before creating the database pool for a blank NODE_ENV", async () => {
+    vi.resetModules();
+    const createDatabaseConnection = vi.fn();
+    vi.doMock("./db/client.js", () => ({
+      createDatabaseConnection,
+    }));
+
+    vi.stubEnv("NODE_ENV", "   ");
+    vi.stubEnv("PORT", "3001");
+    vi.stubEnv("DATABASE_URL", "postgresql://user:pass@127.0.0.1:5432/db");
+
+    try {
+      await expect(import("./server.js")).rejects.toThrow(/NODE_ENV/);
+      expect(createDatabaseConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("./db/client.js");
+    }
+  });
+
+  it("fails startup before creating the database pool when BETTER_AUTH_SECRET is too short", async () => {
+    vi.resetModules();
+    const createDatabaseConnection = vi.fn();
+    vi.doMock("./db/client.js", () => ({
+      createDatabaseConnection,
+    }));
+
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PORT", "3001");
+    vi.stubEnv("BETTER_AUTH_URL", "https://app.example.com");
+    vi.stubEnv("BETTER_AUTH_SECRET", "a".repeat(31));
+    vi.stubEnv("AUTH_PROXY_CLIENT_IP_SECRET", VALID_PROXY_SECRET);
+    vi.stubEnv("DATABASE_URL", "postgresql://user:pass@127.0.0.1:5432/db");
+
+    try {
+      await expect(import("./server.js")).rejects.toThrow(
+        /BETTER_AUTH_SECRET must be at least 32 UTF-8 bytes/,
+      );
+      expect(createDatabaseConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("./db/client.js");
+    }
+  });
+
+  it("fails startup before creating the database pool when BETTER_AUTH_URL is invalid in production", async () => {
+    vi.resetModules();
+    const createDatabaseConnection = vi.fn();
+    vi.doMock("./db/client.js", () => ({
+      createDatabaseConnection,
+    }));
+
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PORT", "3001");
+    vi.stubEnv("BETTER_AUTH_URL", "http://app.example.com");
+    vi.stubEnv("BETTER_AUTH_SECRET", "a".repeat(32));
+    vi.stubEnv("AUTH_PROXY_CLIENT_IP_SECRET", VALID_PROXY_SECRET);
+    vi.stubEnv("DATABASE_URL", "postgresql://user:pass@127.0.0.1:5432/db");
+
+    try {
+      await expect(import("./server.js")).rejects.toThrow(
+        /BETTER_AUTH_URL must use https in production/,
+      );
+      expect(createDatabaseConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("./db/client.js");
+    }
   });
 
   it("fails production server startup before creating the database pool when AUTH_PROXY_CLIENT_IP_SECRET is missing", async () => {

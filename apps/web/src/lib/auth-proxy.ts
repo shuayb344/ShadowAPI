@@ -12,6 +12,7 @@ import {
   validateClientIpSigningSecret,
   type ClientIpSignatureHeaders,
 } from "./client-ip-signature";
+import { isProductionWebEnv } from "./env";
 
 const API_BASE_URL_ENV = "API_BASE_URL";
 const VERCEL_ENV = "VERCEL";
@@ -329,7 +330,16 @@ export function createAuthProxyHandler(
       });
     }
 
-    const isVercel = readEnv(VERCEL_ENV) === "1";
+    let isProduction: boolean;
+    try {
+      isProduction = isProductionWebEnv({
+        NODE_ENV: readEnv("NODE_ENV"),
+        VERCEL: readEnv(VERCEL_ENV),
+      });
+    } catch {
+      console.error("auth proxy: NODE_ENV configuration is invalid");
+      return errorResponse(500, "authentication proxy is not configured");
+    }
 
     let baseUrl: URL;
     try {
@@ -344,11 +354,9 @@ export function createAuthProxyHandler(
     }
 
     let signingSecret: string | undefined;
-    if (isVercel) {
+    if (isProduction) {
       if (baseUrl.protocol !== "https:") {
-        console.error(
-          "auth proxy: API_BASE_URL must use https in Vercel production",
-        );
+        console.error("auth proxy: API_BASE_URL must use https in production");
         return errorResponse(500, "authentication proxy is not configured");
       }
 
@@ -377,7 +385,7 @@ export function createAuthProxyHandler(
     }
 
     let signedClientIpHeaders: ClientIpSignatureHeaders | undefined;
-    if (isVercel) {
+    if (isProduction) {
       const clientIp = resolveVercelClientIp(request);
       if (!clientIp) {
         console.error(

@@ -1,7 +1,15 @@
+import { getNodeEnv, type NodeEnv } from "../server-config.js";
+
 const BETTER_AUTH_URL_ENV = "BETTER_AUTH_URL";
 const BETTER_AUTH_SECRET_ENV = "BETTER_AUTH_SECRET";
 const GOOGLE_CLIENT_ID_ENV = "GOOGLE_CLIENT_ID";
 const GOOGLE_CLIENT_SECRET_ENV = "GOOGLE_CLIENT_SECRET";
+
+const MIN_AUTH_SECRET_BYTES = 32;
+const AUTH_SECRET_PLACEHOLDERS = new Set([
+  "replace-with-a-random-secret",
+  "better-auth-secret-12345678901234567890",
+]);
 
 export interface GoogleCredentials {
   clientId: string;
@@ -43,7 +51,35 @@ function readOptionalValue(
  * this value, so it must be the frontend's public origin: a bare http/https
  * origin with no credentials, path, query string, or fragment.
  */
-function readBaseUrl(env: NodeJS.ProcessEnv): string {
+function readSecret(env: NodeJS.ProcessEnv): string {
+  const raw = env[BETTER_AUTH_SECRET_ENV];
+
+  if (raw === undefined || raw.trim() === "") {
+    throw new Error(`${BETTER_AUTH_SECRET_ENV} is not set`);
+  }
+
+  if (raw !== raw.trim()) {
+    throw new Error(
+      `${BETTER_AUTH_SECRET_ENV} must not have leading or trailing whitespace`,
+    );
+  }
+
+  if (AUTH_SECRET_PLACEHOLDERS.has(raw.toLowerCase())) {
+    throw new Error(
+      `${BETTER_AUTH_SECRET_ENV} must not use an example placeholder`,
+    );
+  }
+
+  if (Buffer.byteLength(raw, "utf8") < MIN_AUTH_SECRET_BYTES) {
+    throw new Error(
+      `${BETTER_AUTH_SECRET_ENV} must be at least ${MIN_AUTH_SECRET_BYTES} UTF-8 bytes`,
+    );
+  }
+
+  return raw;
+}
+
+function readBaseUrl(env: NodeJS.ProcessEnv, mode: NodeEnv): string {
   const value = readRequiredValue(BETTER_AUTH_URL_ENV, env);
 
   let url: URL;
@@ -55,6 +91,10 @@ function readBaseUrl(env: NodeJS.ProcessEnv): string {
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error(`${BETTER_AUTH_URL_ENV} must use the http or https protocol`);
+  }
+
+  if (mode === "production" && url.protocol !== "https:") {
+    throw new Error(`${BETTER_AUTH_URL_ENV} must use https in production`);
   }
 
   if (url.username || url.password) {
@@ -83,9 +123,8 @@ function readBaseUrl(env: NodeJS.ProcessEnv): string {
  * present value is a configuration error rather than a silently disabled
  * provider, so this function rejects the configuration when it is called.
  *
- * This function validates the configuration at call time. That validation is
- * not yet integrated into API startup, so a half-configured Google provider
- * does not currently fail during server startup.
+ * `getAuthConfig()` calls this during API startup, so a half-configured
+ * Google provider fails startup before the database pool is created.
  */
 function readGoogleCredentials(
   env: NodeJS.ProcessEnv,
@@ -116,9 +155,11 @@ function readGoogleCredentials(
 export function getAuthConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): AuthConfig {
+  const mode = getNodeEnv(env);
+
   return {
-    baseUrl: readBaseUrl(env),
-    secret: readRequiredValue(BETTER_AUTH_SECRET_ENV, env),
+    baseUrl: readBaseUrl(env, mode),
+    secret: readSecret(env),
     google: readGoogleCredentials(env),
   };
 }
