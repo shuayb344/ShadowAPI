@@ -91,7 +91,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | Layer | Technology | Status |
 |---|---|---|
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS | Implemented auth pages (`/sign-up`, `/sign-in`, `/dashboard`), auth proxy, and built-in Request Tester Stage 1 execution route (`POST /api/test-mock`) & runner (`test-runner.ts`); Request Tester UI pending |
-| Backend | Node.js (>= 22.9), Express 5, TypeScript | Implemented health check, Better Auth mounting, session middleware, project CRUD management endpoints (`{ project }` / `{ projects }` envelopes), authenticated account deletion cascade (`DELETE /api/account`), authenticated project monthly usage retrieval (`/api/projects/:projectId/usage`), endpoint management (creation, listing, retrieval, updating, deletion under `/api/projects/:projectId/endpoints` with `{ endpoint }` / `{ endpoints }` envelopes), per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint API key management (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), route path normalization, route CRUD (`POST`/`GET`/`PATCH`/`DELETE`), scenario CRUD (`GET`/`POST`/`PATCH`/`DELETE`) with prohibited response header rejection, atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording with shutdown draining (`apps/api/src/history/history.tracker.ts`, `apps/api/src/shutdown.ts`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history` rejecting blank numeric params), seven-day request history retention cleanup service and scheduler (`apps/api/src/history/history.retention.ts`), JSON 404 fallback for unknown `/api/*` routes, and public mock serving (`apps/api/src/mock/`) implementing route resolution, HTTP method matching, streaming request body parsing (1 MiB stream cap), conditional scenario evaluation (`mock.evaluator.ts`), artificial response delay (0–30,000 ms), failure simulation (`http_error`, `timeout`, `connection_reset`), monthly quota enforcement (HTTP 429), asynchronous history persistence, per-endpoint CORS runtime middleware & preflight handling, per-endpoint runtime API key authentication, prohibited & `Connection`-nominated response header filtering, and response dispatch under `/mock/:publicId/:path` |
+| Backend | Node.js (>= 22.9), Express 5, TypeScript | Implemented liveness (`GET /health`) and readiness (`GET /ready`) probes, Better Auth mounting, session middleware, project CRUD management endpoints (`{ project }` / `{ projects }` envelopes), authenticated account deletion cascade (`DELETE /api/account`), authenticated project monthly usage retrieval (`/api/projects/:projectId/usage`), endpoint management (creation, listing, retrieval, updating, deletion under `/api/projects/:projectId/endpoints` with `{ endpoint }` / `{ endpoints }` envelopes), per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint API key management (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), route path normalization, route CRUD (`POST`/`GET`/`PATCH`/`DELETE`), scenario CRUD (`GET`/`POST`/`PATCH`/`DELETE`) with prohibited response header rejection, atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording with shutdown draining (`apps/api/src/history/history.tracker.ts`, `apps/api/src/shutdown.ts`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history` rejecting blank numeric params), seven-day request history retention cleanup service and scheduler (`apps/api/src/history/history.retention.ts`), JSON 404 fallback for unknown `/api/*` routes, and public mock serving (`apps/api/src/mock/`) implementing route resolution, HTTP method matching, streaming request body parsing (1 MiB stream cap), conditional scenario evaluation (`mock.evaluator.ts`), artificial response delay (0–30,000 ms), failure simulation (`http_error`, `timeout`, `connection_reset`), monthly quota enforcement (HTTP 429), asynchronous history persistence, per-endpoint CORS runtime middleware & preflight handling, per-endpoint runtime API key authentication, prohibited & `Connection`-nominated response header filtering, and response dispatch under `/mock/:publicId/:path` |
 | Database | PostgreSQL, Drizzle ORM, Drizzle Kit | Implemented `auth` and `public` application schemas (migrations 0000 and 0001 applied to dev), runtime pool with graceful shutdown |
 | Authentication | Better Auth 1.7.15 (self-hosted in Express) | Implemented backend mounting, `requireAuth` middleware, PostgreSQL integration tests, and frontend client |
 | Deployment | Vercel (frontend), Render (backend), Neon (database) | Planned — not configured or verified; **nothing is deployed** |
@@ -152,10 +152,12 @@ Start the frontend application (Next.js; port **3000** by default):
 npm run dev:web
 ```
 
-Verify the API health check:
+Verify the API liveness and readiness probes:
 ```bash
 curl http://localhost:3001/health
 # {"status":"ok","service":"shadowapi-api"}
+curl http://localhost:3001/ready
+# {"status":"ready"}
 ```
 
 ### 4. Run tests, typecheck, and build
@@ -236,6 +238,26 @@ Constraint violations, invalid SQL, statement timeouts (`57014`), serialization 
 programming errors keep the generic `500` (`{ "error": "Internal Server Error", "message": "An
 unexpected error occurred" }`); no error detail, SQL, host, or credential is returned or retried.
 
+### Health and readiness probes
+
+`GET /health` is a liveness probe. It does not touch PostgreSQL or any other dependency and returns
+HTTP `200` with `{"status":"ok","service":"shadowapi-api"}` while the process runs, including
+during a database outage. `GET /ready` is a readiness probe. It runs `SELECT 1` on the same
+process-wide pool with a fixed 2,000 ms deadline that covers connection acquisition and query
+execution. It returns HTTP `200` with `{"status":"ready"}` when the database answers, and HTTP
+`503` with `{"status":"not_ready"}` when the check fails or no probe is configured. Both responses
+set `Cache-Control: no-store`, and neither exposes a SQLSTATE, host, URL, SQL, or driver message.
+
+If the deadline expires before a pooled connection is acquired, the HTTP response is sent at once
+and a connection that arrives later is released without running a query. If the query itself
+exceeds the deadline, that connection is destroyed instead of being returned to the pool with work
+still outstanding. Concurrent readiness requests share one in-flight check. Only readiness state
+changes are logged, with the SQLSTATE or socket code only.
+
+Use `/health` as the Render health-check path so a database outage cannot restart the API or block
+a deploy; use `/ready` for an external monitor or load balancer. No deployment configuration is
+stored in this repository.
+
 Migrations run separately with `npm run db:migrate --workspace=@shadowapi/api` and are never part of
 API startup. Graceful shutdown (`SIGINT`/`SIGTERM`) stops background jobs, closes the HTTP server,
 drains pending history work, and closes the single pool with `pool.end()`; only a shutdown stuck
@@ -245,6 +267,7 @@ past the deadline forces `process.exit(1)`.
 
 The repository maintains automated test suites across both workspaces:
 - **Backend (`apps/api`):** Latest verified Task 4B.2 baseline: **32 test files, 1,273 passing API tests**, including PostgreSQL integration tests, 43 evaluator unit tests, mock integration tests (including Suite 13 CORS runtime and Suite 14 API key runtime), 21 quota tests, history tests (including `history.tracker.test.ts` shutdown draining), 90 CORS tests, 53 API key tests, and 8 account deletion cascade tests.
+  - `src/health/readiness.test.ts` (12 tests): `SELECT 1` success, acquisition and query failures, the 2,000 ms deadline before and during acquisition/query, late-client release without a query, no query after an expired deadline, connection destruction on query timeout, a fresh probe after a timeout, single-flight behavior, timer cleanup, and sanitized transition-only logging.
   - `src/api-keys/api-keys.utils.test.ts` (13 tests): CSPRNG entropy, prefix formatting, base64url charset, SHA-256 digest determinism, display prefixes, and expiration boundaries.
   - `src/api-keys/api-keys.schema.test.ts` (19 tests): UUID parameter validation, name trimming and length limits, future expiration date validation with `Z` and offsets, past date rejection, and strict object enforcement.
   - `src/api-keys/api-keys.integration.test.ts` (21 tests): real PostgreSQL integration tests verifying authentication, parameter/body validation, tenant isolation, one-time raw key disclosure, hash-only DB storage, descending list ordering, idempotent revocation (`COALESCE`), hard deletion (204), and parent endpoint cascade deletion.

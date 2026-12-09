@@ -1235,9 +1235,37 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
   1,542 tests passed**; `tsc` typecheck and `tsc -p tsconfig.build.json` build passed;
   `git diff --check` clean. **No commit, push, migration, or deployment occurred.**
 
+### 27. Health and readiness probes (Task 1E)
+- **Liveness (`GET /health`, `apps/api/src/app.ts`):** unchanged body
+  `{"status":"ok","service":"shadowapi-api"}` with HTTP `200`, plus `Cache-Control: no-store`. It
+  never touches PostgreSQL and stays successful during a database outage.
+- **Readiness (`GET /ready`):** uses an injected `readinessProbe` (`AppOptions.readinessProbe`).
+  `createDatabaseReadinessCheck()` (`apps/api/src/health/readiness.ts`) uses the existing
+  process-wide pool, acquires one client, runs `SELECT 1`, and applies a fixed 2,000 ms deadline to
+  both acquisition and query execution. It returns HTTP `200` with `{"status":"ready"}`, or HTTP
+  `503` with `{"status":"not_ready"}` on failure or when no probe is configured. Responses set
+  `Cache-Control: no-store` and never include the error, host, SQL, or SQLSTATE.
+- **Timeout cleanup and single-flight:** a deadline before acquisition sends the response at once;
+  a client acquired later is released without a query. A query that exceeds the deadline releases
+  the connection with an error, which destroys it in pg-pool, so no query remains attached to a
+  pooled connection. Concurrent callers share one in-flight check. Timers are `unref`'ed and
+  cleared in every path.
+- **Logging:** only state transitions (`unknown`/`ready`/`unready`) are logged. Error lines use
+  `describeDatabaseError()` and therefore contain only a SQLSTATE or socket code.
+- **Deployment guidance:** use `/health` as the Render health-check path so a database outage
+  cannot restart the API or block a deploy; use `/ready` for external monitoring. No deployment
+  configuration was changed.
+- **Verification (local only, uncommitted):** focused probe and HTTP tests **53 passed** (12 probe
+  unit tests + 41 `app.test.ts` tests, including 5 new `/ready` tests and the updated `/health`
+  test); full API suite **40 files / 1,559 tests passed**; `tsc` typecheck and
+  `tsc -p tsconfig.build.json` build passed; `git diff --check` clean. The readiness tests use a
+  fake pool; the probe has not been exercised against a live PostgreSQL instance. **No commit,
+  push, migration, or deployment occurred.**
+
 ## Implementation status classification
 
 1. **Implemented in source code:**
+   - Liveness (`GET /health`) and readiness (`GET /ready`) probes (`apps/api/src/health/readiness.ts`, `apps/api/src/app.ts`).
    - Express Better Auth mounting (`/api/auth/*splat`).
    - Session validation middleware (`requireAuth`).
    - Backend project CRUD router (`apps/api/src/projects/projects.router.ts`) and validation schemas (`apps/api/src/projects/projects.schema.ts`).

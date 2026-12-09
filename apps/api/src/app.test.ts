@@ -60,7 +60,107 @@ describe("GET /health", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers["content-type"]).toMatch(/application\/json/);
+    expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.body).toEqual({ status: "ok", service: "shadowapi-api" });
+  });
+});
+
+describe("GET /ready", () => {
+  it("returns 200 with a ready body when the database probe succeeds", async () => {
+    const probe = vi.fn(async () => {});
+    const app = createTestApp({ readinessProbe: probe });
+    const response = await request(app).get("/ready");
+
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toMatch(/application\/json/);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.body).toEqual({ status: "ready" });
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 503 with a generic body when the probe fails", async () => {
+    const error = Object.assign(
+      new Error("connect ECONNREFUSED 10.1.2.3:5432 password=secret"),
+      {
+        code: "ECONNREFUSED",
+        errno: -111,
+        syscall: "connect",
+        address: "10.1.2.3",
+        port: 5432,
+      },
+    );
+    const app = createTestApp({
+      readinessProbe: async () => {
+        throw error;
+      },
+    });
+    const response = await request(app).get("/ready");
+
+    expect(response.status).toBe(503);
+    expect(response.headers["content-type"]).toMatch(/application\/json/);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.body).toEqual({ status: "not_ready" });
+
+    const body = JSON.stringify(response.body);
+    for (const fragment of [
+      "ECONNREFUSED",
+      "10.1.2.3",
+      "5432",
+      "postgresql://",
+      "password",
+      "secret",
+    ]) {
+      expect(body).not.toContain(fragment);
+    }
+  });
+
+  it("returns 503 when no readiness probe is configured", async () => {
+    const app = createTestApp();
+    const response = await request(app).get("/ready");
+
+    expect(response.status).toBe(503);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.body).toEqual({ status: "not_ready" });
+  });
+
+  it("keeps /health successful during a database failure and never runs the probe", async () => {
+    const probe = vi.fn(async () => {
+      throw new Error("database down");
+    });
+    const failingDb = {
+      select: () => ({
+        from: () => ({
+          where: () => Promise.reject(new Error("database down")),
+        }),
+      }),
+    } as unknown as Database;
+    const app = createTestApp({ db: failingDb, readinessProbe: probe });
+
+    const health = await request(app).get("/health");
+
+    expect(health.status).toBe(200);
+    expect(health.headers["cache-control"]).toBe("no-store");
+    expect(health.body).toEqual({ status: "ok", service: "shadowapi-api" });
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("needs no authentication and does not share the /mock rate limit", async () => {
+    const app = createTestApp({
+      db: makeEmptyMockLookupDatabase(),
+      readinessProbe: async () => {},
+      mockRateLimit: { windowMs: 60_000, maxRequests: 1 },
+    });
+
+    await request(app).get("/mock/ep_unknown");
+    const blockedMock = await request(app).get("/mock/ep_unknown");
+    expect(blockedMock.status).toBe(429);
+
+    const ready = await request(app).get("/ready");
+
+    expect(ready.status).toBe(200);
+    expect(ready.body).toEqual({ status: "ready" });
+    expect(ready.headers["ratelimit-limit"]).toBeUndefined();
+    expect(ready.headers["set-cookie"]).toBeUndefined();
   });
 });
 

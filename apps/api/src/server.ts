@@ -3,6 +3,7 @@ import { createAuth } from "./auth/auth.js";
 import { getAuthConfig } from "./auth/config.js";
 import { createDatabaseConnection } from "./db/client.js";
 import { getDatabaseConfig } from "./db/config.js";
+import { createDatabaseReadinessCheck } from "./health/readiness.js";
 import { createRetentionScheduler } from "./history/history.retention.js";
 import { createPendingHistoryTracker } from "./history/history.tracker.js";
 import {
@@ -42,6 +43,7 @@ try {
     trustProxy: resolveTrustProxySetting(trustProxyHops),
     mockRateLimit: mockRateLimitConfig,
     authProxyClientIp: authProxyClientIpConfig,
+    readinessProbe: createDatabaseReadinessCheck(database.pool),
   });
 } catch (error) {
   console.error(

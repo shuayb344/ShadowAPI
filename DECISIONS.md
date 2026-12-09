@@ -1113,6 +1113,38 @@ deployment (Phase 6).
   - **Edge ingress assumption:** Vercel is assumed to be the outermost public ingress. Placing Cloudflare or another upstream CDN/WAF in front of Vercel invalidates `x-vercel-forwarded-for` / single-hop assumptions and requires revisiting trusted client-IP resolution and Vercel Verified Proxy configuration before deployment.
 - **Reasoning / trade-offs:** Cryptographically binding the client IP to the exact upstream request method, pathname, and timestamp prevents header spoofing across the Vercel-to-Render hop without requiring mutual TLS, while category-based Express rate limiting protects high-risk auth flows (sign-up, password reset, sign-in) without penalizing normal session checks. Process-local storage avoids adding Redis in the initial single-instance release (ADR-001) at the cost of requiring shared storage if horizontally scaled.
 
+## ADR-024 — Separate liveness and readiness probes
+
+- **Status:** Accepted — implemented and locally verified (uncommitted)
+- **Context:** Render uses an HTTP health-check path both to gate deploys and to restart running
+  instances. A database outage does not make the API process unresponsive, and restarting the API
+  cannot fix an external database such as Neon. Render times out a probe after about five seconds,
+  while Neon scale-to-zero can make the first connection slower than that. A single probe that
+  queries PostgreSQL would therefore turn a temporary database problem into restart loops and
+  failed deploys.
+- **Decision:**
+  - `GET /health` is a liveness probe. It has no dependencies, always returns HTTP `200` with the
+    existing body while the process runs, and sets `Cache-Control: no-store`.
+  - `GET /ready` is a readiness probe. It uses an injected `readinessProbe`, which runs `SELECT 1`
+    on the existing process-wide pool with a fixed 2,000 ms deadline covering connection
+    acquisition and query execution. It returns HTTP `200` with `{"status":"ready"}` or HTTP
+    `503` with `{"status":"not_ready"}`, including when no probe is configured.
+  - A client acquired after the deadline is released without a query. A connection whose query
+    exceeds the deadline is destroyed with `client.release(error)`, so no query remains attached
+    to a pooled connection. Concurrent readiness requests share one in-flight check.
+  - Only readiness state transitions are logged, with `describeDatabaseError()` output (SQLSTATE or
+    socket code only).
+  - `/health` is the recommended Render health-check path; the actual Render dashboard
+    configuration has not been verified. `/ready` is for external monitors or a future load
+    balancer. No deployment configuration is stored in this repository.
+- **Reasoning / trade-offs:** Splitting liveness from readiness keeps Render's restart and deploy
+  decisions tied to process health while still giving an accurate dependency signal. A dedicated
+  readiness pool was rejected because it would add a second connection per instance and contradict
+  the one-pool architecture in ADR-003. Racing `pool.query()` instead of managing a checked-out
+  client was rejected because a queued query can run after the HTTP response has already been sent.
+  The fixed deadline is not configurable yet, to avoid a new environment variable for a value that
+  must stay below Render's probe limit.
+
 ---
 
 ## Decision status summary
@@ -1142,3 +1174,4 @@ deployment (Phase 6).
 | 021 | Public mock CORS policy and API key authentication | Accepted |
 | 022 | Built-in request tester execution runner and server route | Accepted — Stage 1 + Task 2A committed (`8fc92e6`); Task 2B Request Tester UI implemented locally (live multi-process integration unverified) |
 | 023 | Signed client-IP forwarding and Express authentication rate limiting | Accepted — Tasks 1B-1 through 1B-3B implemented and locally verified (uncommitted; production deployment verification pending) |
+| 024 | Separate liveness and readiness probes | Accepted — implemented and locally verified (uncommitted; `/health` recommended for Render, dashboard configuration unverified) |

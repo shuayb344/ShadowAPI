@@ -20,6 +20,7 @@ import {
   isDatabaseUnavailableError,
 } from "./db/errors.js";
 import { createEndpointsRouter } from "./endpoints/endpoints.router.js";
+import type { ReadinessProbe } from "./health/readiness.js";
 import { createHistoryRouter } from "./history/history.router.js";
 import type { PendingHistoryTracker } from "./history/history.tracker.js";
 import { createMockRouter } from "./mock/mock.router.js";
@@ -51,6 +52,12 @@ export interface AppOptions {
   authProxyClientIp?: AuthClientIpMiddlewareOptions;
   /** Optional configuration overrides for `/api/auth/*` rate limiting. */
   authRateLimit?: AuthRateLimitOptions;
+  /**
+   * Database readiness probe used by `GET /ready`. It resolves when the
+   * database answers and rejects otherwise. When it is omitted (for example in
+   * unit tests), `/ready` answers 503.
+   */
+  readinessProbe?: ReadinessProbe;
 }
 
 /**
@@ -83,9 +90,27 @@ export function createApp(options: AppOptions): Express {
     toNodeHandler(options.auth),
   );
 
-  // 4. Health check probe (always exempt from /mock rate limiting)
+  // 4. Liveness and readiness probes (always exempt from /mock rate limiting)
   app.get("/health", (_req, res) => {
+    res.set("Cache-Control", "no-store");
     res.status(200).json({ status: "ok", service: "shadowapi-api" });
+  });
+
+  app.get("/ready", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+
+    if (!options.readinessProbe) {
+      res.status(503).json({ status: "not_ready" });
+      return;
+    }
+
+    try {
+      await options.readinessProbe();
+      res.status(200).json({ status: "ready" });
+    } catch {
+      // The probe logs sanitized state transitions; the response stays generic.
+      res.status(503).json({ status: "not_ready" });
+    }
   });
 
   // 4. Management routes
