@@ -126,9 +126,10 @@ is deferred and not yet implemented in the backend.)
   - Endpoint listing (`GET /api/projects/:projectId/endpoints`) is implemented and verified with 9 PostgreSQL
     integration tests. It enforces session authentication and parent-project ownership, returns HTTP 404 for nonexistent
     and foreign-owned projects identically, scopes results strictly to the requested project, returns HTTP 200 with
-    `{ "endpoints": [] }` for projects with no endpoints, projects exactly the seven required fields (`id`, `projectId`,
-    `name`, `publicId`, `isEnabled`, `createdAt`, `updatedAt`), orders results deterministically by `createdAt DESC, id DESC`,
-    and introduces no pagination.
+    `{ "endpoints": [], "pagination": { "limit": 50, "offset": 0, "total": 0, "hasMore": false } }` for projects with
+    no endpoints, projects exactly the seven required fields (`id`, `projectId`, `name`, `publicId`, `isEnabled`,
+    `createdAt`, `updatedAt`), orders results deterministically by `createdAt DESC, id DESC`, and paginates with
+    `limit` (default 50, maximum 100) and `offset` (default 0); see §4.14.
   - Individual endpoint retrieval (`GET /api/projects/:projectId/endpoints/:endpointId`) is implemented and verified
     with 10 PostgreSQL integration tests. It enforces session authentication and parent-project ownership, validates both
     `:projectId` and `:endpointId` as UUIDs, executes an explicit database projection joining `endpoints` and `projects`
@@ -291,7 +292,7 @@ is deferred and not yet implemented in the backend.)
     - Captures `statusCode: null` for connection resets and premature client disconnects occurring before headers are sent.
     - Admitted requests that encounter scenario invariant resolution errors record a history entry with `statusCode: 500` and `matched: false`.
 - **Implemented in subsequent tasks:** Backend request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), 7-day retention cleanup (`apps/api/src/history/history.retention.ts`), per-endpoint CORS management and runtime preflight middleware, per-endpoint API key management and runtime authentication, project usage retrieval, and account deletion cascade (`DELETE /api/account`) are implemented and verified.
-- **Pending:** Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), frontend account deletion UI, runtime `path_param` matching, endpoint duplication, and HTTP rate limiting remain pending. (Condition editing is supported through atomic condition collection replacement on scenario updating).
+- **Pending:** Frontend request history dashboard views, the frontend Request Tester UI (Stage 2), frontend account deletion UI, runtime `path_param` matching, endpoint duplication, and client-IP-based HTTP rate limiting remain pending (proxy trust has not yet been verified; management API rate limiting is implemented per authenticated user with a configurable initial default of 600 requests per minute — see §4.14 — while unauthenticated management requests are not covered by that per-user limiter and still incur authentication/session lookup work). (Condition editing is supported through atomic condition collection replacement on scenario updating).
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.
@@ -587,7 +588,8 @@ checks before normal mock execution.
   - *Implementation status:* Implemented in `apps/api/src/quota/quota.service.ts` using atomic PostgreSQL upsert and integrated into `/mock` in `apps/api/src/mock/mock.router.ts`; verified with 21 quota unit and integration tests and 6 mock router integration tests.
 - PostgreSQL is authoritative for usage accounting.
 - Client IP resolution behind the Next.js proxy and Render edge requires a trusted strategy
-  before client IP rate limiting can be relied upon **[NEEDS VALIDATION; HTTP rate limiting is deferred / not yet implemented]**.
+  before client-IP-based rate limiting can be relied upon **[NEEDS VALIDATION; client-IP-based rate limiting remains deferred because proxy trust has not yet been verified]**.
+  Management API rate limiting is implemented per authenticated user (initial default 600 requests per minute, configurable; see §4.14); unauthenticated management requests are not covered by the per-user management limiter and still incur authentication/session lookup work.
 
 ### 4.13 Configuration editing and consistency — [APPROVED]
 
@@ -599,6 +601,41 @@ checks before normal mock execution.
 - In-flight requests retain the configuration snapshot with which they started.
 - Invalid configurations are rejected without changing existing configurations.
 - Configuration updates are atomic; partially saved configurations are never visible.
+
+### 4.14 Management API protection — [APPROVED and implemented]
+
+- **Pagination:** the five collection endpoints (projects, endpoints, routes, API keys, CORS rules) accept
+  `limit` (integer 1–100, default 50) and `offset` (integer >= 0, default 0), reject unknown query parameters
+  with HTTP 400, keep their existing array key, and add
+  `pagination: { limit, offset, total, hasMore }`. Each `total` is a count scoped to the same parent and filter,
+  so metadata never requires loading the collection. Existing ordering (`createdAt DESC, id DESC`) is unchanged.
+  The frontend API client loads every page (page size 100), so the interface never silently truncates a collection.
+  Request history keeps its existing offset pagination.
+- **Creation caps:** 50 projects per user, 100 endpoints per project, 100 routes per endpoint, 50 API keys per
+  endpoint, and 50 CORS rules per endpoint. Each create locks its parent row (`FOR UPDATE`) inside the existing
+  transaction, counts children, rejects at the cap with HTTP 409 `{ error: "Conflict", message: "Limit reached: at most N …" }`,
+  and inserts otherwise. Concurrent creates at the boundary cannot overshoot. No migration is required.
+- **Management rate limiting:** a fixed-window limiter keyed by the authenticated user ID runs after
+  `requireAuth` on management routers. The default is 600 requests per 60-second window per user
+  (`MANAGEMENT_RATE_LIMIT_WINDOW_MS`, `MANAGEMENT_RATE_LIMIT_MAX`, configurable). It sends `RateLimit-Limit`,
+  `RateLimit-Remaining`, `RateLimit-Reset`, and `Retry-After`, and rejects with HTTP 429
+  `{ error: "Too Many Requests", message: "Too many management requests, please try again later" }`.
+  It never uses `req.ip`, `X-Forwarded-For`, or a body value as identity, so `TRUST_PROXY_HOPS=0` stays safe and
+  users behind one NAT each keep their own bucket. `/api/auth/*`, `/health`, `/ready`, and `/mock` are unaffected;
+  `/mock` keeps its independent per-IP limiter. Unauthenticated management requests are not covered by this
+  per-user management limiter and still incur authentication/session lookup work. Storage is in-process and
+  bounded (10,000 keys, lazy expiry, FIFO eviction).
+- **Scenario body parsing:** authentication runs before the bounded 8 MiB JSON parser, so an unauthenticated
+  oversized request receives 401 without parsing. An authenticated oversized request keeps the existing 413.
+  The general `/api` parser stays at 1 MiB.
+- **HTTP ingress timeouts:** the server sets `headersTimeout` 10,000 ms, `requestTimeout` 30,000 ms, and
+  `keepAliveTimeout` 5,000 ms. They bound request receipt only, not response execution, so configured mock delays
+  still complete. Node checks incomplete requests on an interval, so enforcement can be later than the exact deadline.
+- **Database timeout classification:** a pg-pool acquisition timeout ("timeout exceeded when trying to connect") is
+  HTTP 503 with the existing database-unavailable body. A statement cancelled by `statement_timeout` (SQLSTATE
+  `57014` with a PostgreSQL server shape) is HTTP 504 `{ error: "Gateway Timeout", message: "The request timed out" }`
+  and logs `request_timed_out` with a code only. Lock conflicts (`55P03`), deadlocks (`40P01`), constraint violations,
+  and ordinary SQL errors stay 500.
 
 ## 5. Non-functional requirements — [APPROVED]
 
@@ -714,6 +751,11 @@ Known limitations:
   Free scale-to-zero latency; Vercel Hobby non-commercial restriction.
 - Response generation is declarative only; no scripting.
 - Connection reset simulation depends on host proxy support.
+- Management rate limiting is in-process and per instance, so a multi-instance deployment multiplies the
+  effective limit. Bucket state is lost on restart. Unauthenticated management requests are not covered by the
+  per-user management limiter and still incur authentication/session lookup work; client-IP-based rate limiting
+  remains deferred because proxy trust has not yet been verified.
+- Creation caps are fixed application constants; changing them requires a code change.
 
 **[DEFERRED]** — not in the initial release without explicit approval:
 - Team collaboration.

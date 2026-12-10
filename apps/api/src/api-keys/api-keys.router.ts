@@ -1,10 +1,20 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { apiKeys, endpoints, projects } from "../db/schema.js";
+import {
+  capReachedMessage,
+  DEFAULT_RESOURCE_LIMITS,
+  isAtCap,
+  type ResourceLimits,
+} from "../limits/resource-limits.js";
+import {
+  buildPagination,
+  paginationQuerySchema,
+} from "../pagination/pagination.js";
 import {
   apiKeyParamsSchema,
   apiKeySingleParamsSchema,
@@ -19,16 +29,29 @@ import {
 export interface ApiKeysRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional authenticated per-user rate limiter, mounted after auth. */
+  rateLimit?: RequestHandler;
+  /** Creation caps; defaults to the approved production values. */
+  limits?: ResourceLimits;
 }
 
 /**
  * Creates the Express router for endpoint API key management under
  * `/api/projects/:projectId/endpoints/:endpointId/api-keys`.
  */
-export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router {
+export function createApiKeysRouter({
+  db,
+  auth,
+  rateLimit,
+  limits = DEFAULT_RESOURCE_LIMITS,
+}: ApiKeysRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
   router.use(requireAuth(auth));
+
+  if (rateLimit) {
+    router.use(rateLimit);
+  }
 
   router.get("/", async (req, res, next) => {
     try {
@@ -73,6 +96,25 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
         return;
       }
 
+      const queryResult = paginationQuerySchema.safeParse(req.query);
+      if (!queryResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: queryResult.error.issues[0]?.message ?? "Validation failed",
+          details: queryResult.error.issues,
+        });
+        return;
+      }
+
+      const { limit, offset } = queryResult.data;
+      const scopeFilter = eq(apiKeys.endpointId, endpointId);
+
+      const [countResult] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(apiKeys)
+        .where(scopeFilter);
+      const total = countResult?.count ?? 0;
+
       const keys = await db
         .select({
           id: apiKeys.id,
@@ -84,10 +126,15 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
           createdAt: apiKeys.createdAt,
         })
         .from(apiKeys)
-        .where(eq(apiKeys.endpointId, endpointId))
-        .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id));
+        .where(scopeFilter)
+        .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
+        .limit(limit)
+        .offset(offset);
 
-      res.status(200).json({ apiKeys: keys });
+      res.status(200).json({
+        apiKeys: keys,
+        pagination: buildPagination(limit, offset, total, keys.length),
+      });
     } catch (error) {
       next(error);
     }
@@ -141,10 +188,27 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
               eq(projects.ownerId, userId),
             ),
           )
-          .for("key share");
+          .for("update");
 
         if (!parentEndpoint) {
-          return { notFound: true as const, apiKey: null };
+          return {
+            notFound: true as const,
+            capReached: false,
+            apiKey: null,
+          };
+        }
+
+        const [countResult] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(apiKeys)
+          .where(eq(apiKeys.endpointId, endpointId));
+
+        if (isAtCap(countResult?.count ?? 0, limits.maxApiKeysPerEndpoint)) {
+          return {
+            notFound: false,
+            capReached: true as const,
+            apiKey: null,
+          };
         }
 
         const [insertedKey] = await tx
@@ -168,6 +232,7 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
 
         return {
           notFound: false as const,
+          capReached: false,
           apiKey: {
             ...insertedKey,
             key: rawKey,
@@ -179,6 +244,18 @@ export function createApiKeysRouter({ db, auth }: ApiKeysRouterOptions): Router 
         res.status(404).json({
           error: "Not Found",
           message: "Resource not found",
+        });
+        return;
+      }
+
+      if (result.capReached) {
+        res.status(409).json({
+          error: "Conflict",
+          message: capReachedMessage(
+            "API key",
+            limits.maxApiKeysPerEndpoint,
+            "endpoint",
+          ),
         });
         return;
       }

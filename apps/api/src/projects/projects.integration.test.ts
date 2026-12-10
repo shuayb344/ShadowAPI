@@ -373,7 +373,10 @@ describeWithDatabase("Project Management Endpoints", () => {
         .set("Cookie", userACookie);
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ projects: [] });
+      expect(res.body).toEqual({
+        projects: [],
+        pagination: { limit: 50, offset: 0, total: 0, hasMore: false },
+      });
     });
 
     it("4, 5, 7. returns all projects belonging to user, sorted newest first, with all five fields and correct types", async () => {

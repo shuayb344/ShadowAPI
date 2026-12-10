@@ -738,7 +738,7 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
         );
 
         // Endpoint creation request is dispatched via HTTP Supertest
-        // Inside its transaction, SELECT ... FOR KEY SHARE will block waiting for deleteClient
+        // Inside its transaction, SELECT ... FOR UPDATE will block waiting for deleteClient
         let creationFinished = false;
         let creationResponse: request.Response | null = null;
         creationPromise = request(app)
@@ -753,17 +753,17 @@ describeWithDatabase("Endpoint Creation Endpoint (POST /api/projects/:projectId/
 
         // Synchronize based on observable PostgreSQL lock-wait state:
         // Specifically verify that the blocked session is executing the endpoint creation route's
-        // SELECT ... FOR KEY SHARE query on projects
+        // SELECT ... FOR UPDATE query on projects (the cap check needs an exclusive parent lock)
         const lockWait = await waitForLockBlocker({
           observer,
           blockingPid: getClientProcessId(deleteClient),
-          expectedQueryPattern: /select\s+"id"\s+from\s+"projects".*for key share/i,
+          expectedQueryPattern: /select\s+"id"\s+from\s+"projects".*for update/i,
         });
 
         expect(lockWait.waitEventType).toBe("Lock");
         expect(lockWait.blockingPids).toContain(getClientProcessId(deleteClient));
         expect(lockWait.query).toMatch(
-          /select\s+"id"\s+from\s+"projects".*for key share/i,
+          /select\s+"id"\s+from\s+"projects".*for update/i,
         );
         expect(creationFinished).toBe(false);
 
@@ -962,7 +962,10 @@ describeWithDatabase("Endpoint Listing Endpoint (GET /api/projects/:projectId/en
         .set("Cookie", userACookie);
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ endpoints: [] });
+      expect(res.body).toEqual({
+        endpoints: [],
+        pagination: { limit: 50, offset: 0, total: 0, hasMore: false },
+      });
     });
 
     it("lists multiple endpoints belonging to the requested project with exact seven fields", async () => {

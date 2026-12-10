@@ -1,10 +1,20 @@
-import { and, desc, eq } from "drizzle-orm";
-import { Router } from "express";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
-import { projects } from "../db/schema.js";
+import { projects, user } from "../db/schema.js";
+import {
+  capReachedMessage,
+  DEFAULT_RESOURCE_LIMITS,
+  isAtCap,
+  type ResourceLimits,
+} from "../limits/resource-limits.js";
+import {
+  buildPagination,
+  paginationQuerySchema,
+} from "../pagination/pagination.js";
 import { getProjectUsage } from "../quota/quota.service.js";
 import {
   createProjectSchema,
@@ -15,6 +25,10 @@ import {
 export interface ProjectsRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional authenticated per-user rate limiter, mounted after auth. */
+  rateLimit?: RequestHandler;
+  /** Creation caps; defaults to the approved production values. */
+  limits?: ResourceLimits;
 }
 
 /**
@@ -23,10 +37,19 @@ export interface ProjectsRouterOptions {
  * All routes are protected by `requireAuth`, enforcing session validation and
  * deriving the owner ID exclusively from the authenticated user's session.
  */
-export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Router {
+export function createProjectsRouter({
+  db,
+  auth,
+  rateLimit,
+  limits = DEFAULT_RESOURCE_LIMITS,
+}: ProjectsRouterOptions): Router {
   const router = Router();
 
   router.use(requireAuth(auth));
+
+  if (rateLimit) {
+    router.use(rateLimit);
+  }
 
   router.get("/", async (req, res, next) => {
     try {
@@ -39,13 +62,38 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
         return;
       }
 
+      const queryResult = paginationQuerySchema.safeParse(req.query);
+      if (!queryResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: queryResult.error.issues[0]?.message ?? "Validation failed",
+          details: queryResult.error.issues,
+        });
+        return;
+      }
+
+      const { limit, offset } = queryResult.data;
+      const ownerFilter = eq(projects.ownerId, userId);
+
+      // Parent-scoped count: never load the collection to compute metadata.
+      const [countResult] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(projects)
+        .where(ownerFilter);
+      const total = countResult?.count ?? 0;
+
       const userProjects = await db
         .select()
         .from(projects)
-        .where(eq(projects.ownerId, userId))
-        .orderBy(desc(projects.createdAt), desc(projects.id));
+        .where(ownerFilter)
+        .orderBy(desc(projects.createdAt), desc(projects.id))
+        .limit(limit)
+        .offset(offset);
 
-      res.status(200).json({ projects: userProjects });
+      res.status(200).json({
+        projects: userProjects,
+        pagination: buildPagination(limit, offset, total, userProjects.length),
+      });
     } catch (error) {
       next(error);
     }
@@ -277,15 +325,60 @@ export function createProjectsRouter({ db, auth }: ProjectsRouterOptions): Route
         return;
       }
 
-      const [project] = await db
-        .insert(projects)
-        .values({
-          name: result.data.name,
-          ownerId: userId,
-        })
-        .returning();
+      // The user row is the authoritative parent for "projects per user". Lock it
+      // so concurrent creates serialize and the cap cannot be overshot.
+      const creation = await db.transaction(async (tx) => {
+        const [owner] = await tx
+          .select({ id: user.id })
+          .from(user)
+          .where(eq(user.id, userId))
+          .for("update");
 
-      res.status(201).json({ project });
+        if (!owner) {
+          return { kind: "owner_missing" as const, project: null };
+        }
+
+        const [countResult] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(projects)
+          .where(eq(projects.ownerId, userId));
+
+        if (isAtCap(countResult?.count ?? 0, limits.maxProjectsPerUser)) {
+          return { kind: "cap_reached" as const, project: null };
+        }
+
+        const [project] = await tx
+          .insert(projects)
+          .values({
+            name: result.data.name,
+            ownerId: userId,
+          })
+          .returning();
+
+        return { kind: "created" as const, project };
+      });
+
+      if (creation.kind === "owner_missing") {
+        res.status(401).json({
+          error: "Unauthorized",
+          message: "Authentication required",
+        });
+        return;
+      }
+
+      if (creation.kind === "cap_reached") {
+        res.status(409).json({
+          error: "Conflict",
+          message: capReachedMessage(
+            "project",
+            limits.maxProjectsPerUser,
+            "user",
+          ),
+        });
+        return;
+      }
+
+      res.status(201).json({ project: creation.project });
     } catch (error) {
       next(error);
     }

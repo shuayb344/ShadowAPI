@@ -1,10 +1,20 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { Router } from "express";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { endpointCors, endpoints, projects } from "../db/schema.js";
+import {
+  capReachedMessage,
+  DEFAULT_RESOURCE_LIMITS,
+  isAtCap,
+  type ResourceLimits,
+} from "../limits/resource-limits.js";
+import {
+  buildPagination,
+  paginationQuerySchema,
+} from "../pagination/pagination.js";
 import {
   corsParamsSchema,
   corsSingleParamsSchema,
@@ -45,16 +55,29 @@ export function isCorsUniqueViolation(error: unknown): boolean {
 export interface CorsRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional authenticated per-user rate limiter, mounted after auth. */
+  rateLimit?: RequestHandler;
+  /** Creation caps; defaults to the approved production values. */
+  limits?: ResourceLimits;
 }
 
 /**
  * Creates the Express router for endpoint CORS rule management under
  * `/api/projects/:projectId/endpoints/:endpointId/cors`.
  */
-export function createCorsRouter({ db, auth }: CorsRouterOptions): Router {
+export function createCorsRouter({
+  db,
+  auth,
+  rateLimit,
+  limits = DEFAULT_RESOURCE_LIMITS,
+}: CorsRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
   router.use(requireAuth(auth));
+
+  if (rateLimit) {
+    router.use(rateLimit);
+  }
 
   router.get("/", async (req, res, next) => {
     try {
@@ -99,6 +122,25 @@ export function createCorsRouter({ db, auth }: CorsRouterOptions): Router {
         return;
       }
 
+      const queryResult = paginationQuerySchema.safeParse(req.query);
+      if (!queryResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: queryResult.error.issues[0]?.message ?? "Validation failed",
+          details: queryResult.error.issues,
+        });
+        return;
+      }
+
+      const { limit, offset } = queryResult.data;
+      const scopeFilter = eq(endpointCors.endpointId, endpointId);
+
+      const [countResult] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(endpointCors)
+        .where(scopeFilter);
+      const total = countResult?.count ?? 0;
+
       const rules = await db
         .select({
           id: endpointCors.id,
@@ -108,10 +150,15 @@ export function createCorsRouter({ db, auth }: CorsRouterOptions): Router {
           createdAt: endpointCors.createdAt,
         })
         .from(endpointCors)
-        .where(eq(endpointCors.endpointId, endpointId))
-        .orderBy(asc(endpointCors.createdAt), asc(endpointCors.id));
+        .where(scopeFilter)
+        .orderBy(asc(endpointCors.createdAt), asc(endpointCors.id))
+        .limit(limit)
+        .offset(offset);
 
-      res.status(200).json({ cors: rules });
+      res.status(200).json({
+        cors: rules,
+        pagination: buildPagination(limit, offset, total, rules.length),
+      });
     } catch (error) {
       next(error);
     }
@@ -163,10 +210,29 @@ export function createCorsRouter({ db, auth }: CorsRouterOptions): Router {
                 eq(projects.ownerId, userId),
               ),
             )
-            .for("key share");
+            .for("update");
 
           if (!parentEndpoint) {
-            return { notFound: true as const, cors: null };
+            return {
+              notFound: true as const,
+              capReached: false,
+              cors: null,
+            };
+          }
+
+          const [countResult] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(endpointCors)
+            .where(eq(endpointCors.endpointId, endpointId));
+
+          if (
+            isAtCap(countResult?.count ?? 0, limits.maxCorsRulesPerEndpoint)
+          ) {
+            return {
+              notFound: false,
+              capReached: true as const,
+              cors: null,
+            };
           }
 
           const [createdCors] = await tx
@@ -184,13 +250,29 @@ export function createCorsRouter({ db, auth }: CorsRouterOptions): Router {
               createdAt: endpointCors.createdAt,
             });
 
-          return { notFound: false as const, cors: createdCors };
+          return {
+            notFound: false as const,
+            capReached: false,
+            cors: createdCors,
+          };
         });
 
         if (result.notFound) {
           res.status(404).json({
             error: "Not Found",
             message: "Resource not found",
+          });
+          return;
+        }
+
+        if (result.capReached) {
+          res.status(409).json({
+            error: "Conflict",
+            message: capReachedMessage(
+              "CORS rule",
+              limits.maxCorsRulesPerEndpoint,
+              "endpoint",
+            ),
           });
           return;
         }

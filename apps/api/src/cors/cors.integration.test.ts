@@ -500,7 +500,10 @@ describeWithDatabase("Per-Endpoint CORS Management API Integration Tests", () =>
         .set("Cookie", userACookie);
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ cors: [] });
+      expect(res.body).toEqual({
+        cors: [],
+        pagination: { limit: 50, offset: 0, total: 0, hasMore: false },
+      });
     });
 
     it("6. returns HTTP 200 with all configured rules sorted deterministically by createdAt ASC, id ASC", async () => {

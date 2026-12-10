@@ -917,13 +917,6 @@ describe("Database availability error responses", () => {
       }),
     ],
     [
-      "a statement timeout",
-      Object.assign(new Error("canceling statement due to statement timeout"), {
-        severity: "ERROR",
-        code: "57014",
-      }),
-    ],
-    [
       "an application error that reuses a SQLSTATE code",
       Object.assign(new Error("upload failed"), { code: "08006" }),
     ],
@@ -940,6 +933,42 @@ describe("Database availability error responses", () => {
     expect(response.body).toEqual({
       error: "Internal Server Error",
       message: "An unexpected error occurred",
+    });
+  });
+
+  it("returns 504 for a statement timeout without driver details", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const timeout = Object.assign(
+      new Error("canceling statement due to statement timeout"),
+      { severity: "ERROR", code: "57014" },
+    );
+
+    const response = await request(appWithFailingDatabase(timeout)).get(
+      "/mock/ep_database_error",
+    );
+    log.mockRestore();
+
+    expect(response.status).toBe(504);
+    expect(response.body).toEqual({
+      error: "Gateway Timeout",
+      message: "The request timed out",
+    });
+    expect(JSON.stringify(response.body)).not.toContain("57014");
+  });
+
+  it("returns 503 when the pool cannot hand out a connection in time", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const poolTimeout = new Error("timeout exceeded when trying to connect");
+
+    const response = await request(appWithFailingDatabase(poolTimeout)).get(
+      "/mock/ep_database_error",
+    );
+    log.mockRestore();
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({
+      error: "Service Unavailable",
+      message: "Database temporarily unavailable",
     });
   });
 

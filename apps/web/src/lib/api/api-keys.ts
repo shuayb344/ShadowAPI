@@ -1,4 +1,9 @@
-import { encodePathSegment, requestJson, requestVoid } from "./client";
+import {
+  encodePathSegment,
+  requestAllPages,
+  requestJson,
+  requestVoid,
+} from "./client";
 import type {
   ApiKey,
   CreateApiKeyInput,
@@ -18,16 +23,16 @@ function apiKeyPath(
   return `${apiKeysBasePath(projectId, endpointId)}/${encodePathSegment(apiKeyId)}`;
 }
 
-export async function listApiKeys(
+export function listApiKeys(
   projectId: string,
   endpointId: string,
   options?: RequestOptions,
 ): Promise<ApiKey[]> {
-  const data = await requestJson<{ apiKeys: ApiKey[] }>(
+  return requestAllPages<ApiKey>(
     apiKeysBasePath(projectId, endpointId),
+    "apiKeys",
     options,
   );
-  return data.apiKeys;
 }
 
 export async function createApiKey(

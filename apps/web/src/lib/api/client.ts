@@ -232,6 +232,85 @@ export async function requestJson<T>(
   }
 }
 
+export interface PaginationMetadata {
+  limit: number;
+  offset: number;
+  total: number;
+  hasMore: boolean;
+}
+
+/** Matches the API maximum page size (ADR-027). */
+export const COLLECTION_PAGE_SIZE = 100;
+
+/**
+ * Safety bound for the all-pages loader. Creation caps keep every collection at
+ * two pages or fewer, so this is only a guard against a malformed server.
+ */
+const MAX_COLLECTION_PAGES = 20;
+
+function readPagination(payload: Record<string, unknown>): PaginationMetadata | null {
+  const pagination = payload.pagination;
+  if (typeof pagination !== "object" || pagination === null) {
+    return null;
+  }
+
+  const record = pagination as Record<string, unknown>;
+  const limit = record.limit;
+  const offset = record.offset;
+  const total = record.total;
+  const hasMore = record.hasMore;
+
+  if (
+    typeof limit !== "number" ||
+    typeof offset !== "number" ||
+    typeof total !== "number" ||
+    typeof hasMore !== "boolean"
+  ) {
+    return null;
+  }
+
+  return { limit, offset, total, hasMore };
+}
+
+/**
+ * Loads every page of a paginated collection and returns the combined array.
+ *
+ * Callers keep their existing array contract, so the interface still shows the
+ * complete collection instead of silently truncating at the first page. A
+ * response without `pagination` (an older server) is treated as complete.
+ */
+export async function requestAllPages<T>(
+  path: string,
+  itemKey: string,
+  options?: RequestOptions,
+): Promise<T[]> {
+  const items: T[] = [];
+  let offset = 0;
+
+  for (let page = 0; page < MAX_COLLECTION_PAGES; page += 1) {
+    const data = await requestJson<Record<string, unknown>>(path, {
+      ...options,
+      query: { limit: COLLECTION_PAGE_SIZE, offset },
+    });
+
+    const pageItems = data[itemKey];
+    if (!Array.isArray(pageItems)) {
+      return items;
+    }
+
+    items.push(...(pageItems as T[]));
+
+    const pagination = readPagination(data);
+    if (pagination === null || !pagination.hasMore) {
+      return items;
+    }
+
+    offset += pagination.limit > 0 ? pagination.limit : COLLECTION_PAGE_SIZE;
+  }
+
+  return items;
+}
+
 /**
  * Executes a same-origin API request expecting no response body (e.g. HTTP 204).
  */

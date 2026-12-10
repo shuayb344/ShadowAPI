@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
@@ -11,16 +11,26 @@ import { getEndpointHistory } from "./history.service.js";
 export interface HistoryRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional authenticated per-user rate limiter, mounted after auth. */
+  rateLimit?: RequestHandler;
 }
 
 /**
  * Creates the Express router for request history retrieval under
  * `/api/projects/:projectId/endpoints/:endpointId/history`.
  */
-export function createHistoryRouter({ db, auth }: HistoryRouterOptions): Router {
+export function createHistoryRouter({
+  db,
+  auth,
+  rateLimit,
+}: HistoryRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
   router.use(requireAuth(auth));
+
+  if (rateLimit) {
+    router.use(rateLimit);
+  }
 
   router.get("/", async (req, res, next) => {
     try {

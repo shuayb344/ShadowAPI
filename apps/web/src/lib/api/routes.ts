@@ -1,4 +1,9 @@
-import { encodePathSegment, requestJson, requestVoid } from "./client";
+import {
+  encodePathSegment,
+  requestAllPages,
+  requestJson,
+  requestVoid,
+} from "./client";
 import type {
   CreateRouteInput,
   RequestOptions,
@@ -18,16 +23,16 @@ function routePath(
   return `${routesBasePath(projectId, endpointId)}/${encodePathSegment(routeId)}`;
 }
 
-export async function listRoutes(
+export function listRoutes(
   projectId: string,
   endpointId: string,
   options?: RequestOptions,
 ): Promise<Route[]> {
-  const data = await requestJson<{ routes: Route[] }>(
+  return requestAllPages<Route>(
     routesBasePath(projectId, endpointId),
+    "routes",
     options,
   );
-  return data.routes;
 }
 
 export async function getRoute(

@@ -1,4 +1,9 @@
-import { encodePathSegment, requestJson, requestVoid } from "./client";
+import {
+  encodePathSegment,
+  requestAllPages,
+  requestJson,
+  requestVoid,
+} from "./client";
 import type {
   CreateProjectInput,
   Project,
@@ -11,9 +16,9 @@ function projectPath(projectId: string): string {
   return `/api/projects/${encodePathSegment(projectId)}`;
 }
 
-export async function listProjects(options?: RequestOptions): Promise<Project[]> {
-  const data = await requestJson<{ projects: Project[] }>("/api/projects", options);
-  return data.projects;
+export function listProjects(options?: RequestOptions): Promise<Project[]> {
+  // The API paginates; load all pages so the UI never truncates the collection.
+  return requestAllPages<Project>("/api/projects", "projects", options);
 }
 
 export async function getProject(

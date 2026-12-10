@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
@@ -9,6 +9,8 @@ import { user } from "../db/schema.js";
 export interface AccountRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional authenticated per-user rate limiter, mounted after auth. */
+  rateLimit?: RequestHandler;
 }
 
 /**
@@ -17,10 +19,18 @@ export interface AccountRouterOptions {
  * All routes are protected by `requireAuth(auth)`. Target user identity is
  * derived strictly from the authenticated session (`req.user.id`).
  */
-export function createAccountRouter({ db, auth }: AccountRouterOptions): Router {
+export function createAccountRouter({
+  db,
+  auth,
+  rateLimit,
+}: AccountRouterOptions): Router {
   const router = Router();
 
   router.use(requireAuth(auth));
+
+  if (rateLimit) {
+    router.use(rateLimit);
+  }
 
   router.delete("/", async (req, res, next) => {
     try {

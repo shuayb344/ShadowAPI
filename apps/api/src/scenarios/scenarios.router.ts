@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router, type RequestHandler } from "express";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { Auth } from "../auth/auth.js";
@@ -52,6 +52,8 @@ export function isScenarioNameUniqueViolation(error: unknown): boolean {
 export interface ScenariosRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional authenticated per-user rate limiter, mounted after auth. */
+  rateLimit?: RequestHandler;
 }
 
 /**
@@ -61,10 +63,19 @@ export interface ScenariosRouterOptions {
 export function createScenariosRouter({
   db,
   auth,
+  rateLimit,
 }: ScenariosRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
+  // Authentication runs before the 8 MiB parser so an unauthenticated request
+  // is rejected with 401 without allocating or parsing its body (ADR-027).
   router.use(requireAuth(auth));
+
+  if (rateLimit) {
+    router.use(rateLimit);
+  }
+
+  router.use(express.json({ limit: "8mb" }));
 
   router.get("/", async (req, res, next) => {
     try {

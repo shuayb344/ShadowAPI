@@ -1,4 +1,9 @@
-import { encodePathSegment, requestJson, requestVoid } from "./client";
+import {
+  encodePathSegment,
+  requestAllPages,
+  requestJson,
+  requestVoid,
+} from "./client";
 import type {
   CorsRule,
   CreateCorsRuleInput,
@@ -17,16 +22,16 @@ function corsRulePath(
   return `${corsBasePath(projectId, endpointId)}/${encodePathSegment(corsId)}`;
 }
 
-export async function listCorsRules(
+export function listCorsRules(
   projectId: string,
   endpointId: string,
   options?: RequestOptions,
 ): Promise<CorsRule[]> {
-  const data = await requestJson<{ cors: CorsRule[] }>(
+  return requestAllPages<CorsRule>(
     corsBasePath(projectId, endpointId),
+    "cors",
     options,
   );
-  return data.cors;
 }
 
 export async function createCorsRule(

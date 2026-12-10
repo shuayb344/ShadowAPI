@@ -58,13 +58,27 @@ const CONNECTION_ERROR_CODES = new Set([
  * - `Connection terminated` (during `pool.end()`) and
  *   `Connection terminated unexpectedly` (server crash, network loss, terminated
  *   backend) reject in-flight work when a connection ends.
+ * - `timeout exceeded when trying to connect` is what **pg-pool** rejects a
+ *   waiting query with when `pool.connect()` itself times out
+ *   (`pg-pool/index.js`, `timeout exceeded when trying to connect`), with no
+ *   `code`.
  */
 const CONNECTION_LOST_MESSAGES = new Set([
   "Connection terminated due to connection timeout",
+  "timeout exceeded when trying to connect",
   "timeout expired",
   "Connection terminated",
   "Connection terminated unexpectedly",
 ]);
+
+/**
+ * SQLSTATE `57014` is `query_canceled`. PostgreSQL reports it for
+ * `statement_timeout`, for an explicit `pg_cancel_backend()`, and for a
+ * cancelled statement. The API sets no `lock_timeout`, and only classifies it
+ * as a timeout when the server also attached its `severity`, so an application
+ * error reusing the code string is not misclassified.
+ */
+const STATEMENT_TIMEOUT_SQLSTATE = "57014";
 
 /** Bounds the value quoted in logs so no arbitrary error text is echoed. */
 const SAFE_CODE_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
@@ -171,6 +185,30 @@ export function isDatabaseUnavailableError(error: unknown): boolean {
   }
 
   return CONNECTION_LOST_MESSAGES.has(stringField(record, "message") ?? "");
+}
+
+/**
+ * Returns true when the server cancelled the statement because it exceeded
+ * `statement_timeout` (SQLSTATE `57014` with a PostgreSQL server shape).
+ *
+ * pg wraps the cancellation in a `DrizzleQueryError` whose `cause` is the
+ * `DatabaseError`, so the cause is checked first.
+ */
+export function isStatementTimeoutError(error: unknown): boolean {
+  const record = asErrorRecord(error);
+
+  if (record === null) {
+    return false;
+  }
+
+  const causeRecord = asErrorRecord(record.cause);
+  const candidates = causeRecord === null ? [record] : [causeRecord, record];
+
+  return candidates.some(
+    (candidate) =>
+      stringField(candidate, "code") === STATEMENT_TIMEOUT_SQLSTATE &&
+      hasPostgresServerShape(candidate),
+  );
 }
 
 /**

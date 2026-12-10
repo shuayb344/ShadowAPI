@@ -18,6 +18,7 @@ import type { Database } from "./db/client.js";
 import {
   describeDatabaseError,
   isDatabaseUnavailableError,
+  isStatementTimeoutError,
 } from "./db/errors.js";
 import { createEndpointsRouter } from "./endpoints/endpoints.router.js";
 import type { ReadinessProbe } from "./health/readiness.js";
@@ -37,8 +38,10 @@ import {
   createRequestLogMiddleware,
   type RequestLogOptions,
 } from "./logging/request-log.middleware.js";
+import { DEFAULT_RESOURCE_LIMITS, type ResourceLimits } from "./limits/resource-limits.js";
 import { createMockRouter } from "./mock/mock.router.js";
 import type { MockDispatchHandler } from "./mock/mock.types.js";
+import { createManagementRateLimiter } from "./rate-limit/management-rate-limit.middleware.js";
 import { createProjectsRouter } from "./projects/projects.router.js";
 import { createMockRateLimiter } from "./rate-limit/rate-limit.middleware.js";
 import type { RateLimitOptions } from "./rate-limit/rate-limit.types.js";
@@ -62,6 +65,13 @@ export interface AppOptions {
   trustProxy?: TrustProxySetting;
   /** Optional configuration overrides for the public `/mock` rate limiter. */
   mockRateLimit?: RateLimitOptions;
+  /**
+   * Optional configuration overrides for the authenticated per-user management
+   * rate limiter. Defaults to 600 requests per 60-second fixed window per user.
+   */
+  managementRateLimit?: RateLimitOptions;
+  /** Creation caps; defaults to the approved production values. */
+  resourceLimits?: ResourceLimits;
   /** Configuration for proxy client-IP verification on `/api/auth/*`. */
   authProxyClientIp?: AuthClientIpMiddlewareOptions;
   /** Optional configuration overrides for `/api/auth/*` rate limiting. */
@@ -142,17 +152,28 @@ export function createApp(options: AppOptions): Express {
   });
 
   // 6. Management routes
+  // One authenticated per-user limiter is shared by every management router.
+  // Each router mounts it after `requireAuth`, so unauthenticated requests never
+  // consume a bucket and identity is never taken from a header or body.
+  const managementRateLimiter = options.db
+    ? createManagementRateLimiter(options.managementRateLimit)
+    : null;
+  const managementOptions = {
+    rateLimit: managementRateLimiter ?? undefined,
+    limits: options.resourceLimits ?? DEFAULT_RESOURCE_LIMITS,
+  };
+
   // Scenario endpoints support up to 1 MiB decoded UTF-8 response bodies.
   // In the worst case where a 1 MiB response body consists of escaped control
   // characters (e.g. \u0001 requiring 6 ASCII bytes per character in JSON), the
   // raw JSON string requires ~6.0 MiB, plus scenario metadata, headers, and conditions.
-  // Configured with an 8 MiB limit to accommodate this bound with headroom, mounted
-  // ahead of the general 1 MiB `/api` parser so unrelated management endpoints remain restricted to 1 MiB.
+  // The router authenticates first, then applies its own bounded 8 MiB parser, so
+  // an unauthenticated request is answered 401 without parsing its body. Mounting
+  // it ahead of the general 1 MiB `/api` parser keeps other endpoints at 1 MiB.
   if (options.db) {
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios",
-      express.json({ limit: "8mb" }),
-      createScenariosRouter({ db: options.db, auth: options.auth }),
+      createScenariosRouter({ db: options.db, auth: options.auth, ...managementOptions }),
     );
   }
 
@@ -164,23 +185,23 @@ export function createApp(options: AppOptions): Express {
   if (options.db) {
     app.use(
       "/api/account",
-      createAccountRouter({ db: options.db, auth: options.auth }),
+      createAccountRouter({ db: options.db, auth: options.auth, ...managementOptions }),
     );
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/api-keys",
-      createApiKeysRouter({ db: options.db, auth: options.auth }),
+      createApiKeysRouter({ db: options.db, auth: options.auth, ...managementOptions }),
     );
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/cors",
-      createCorsRouter({ db: options.db, auth: options.auth }),
+      createCorsRouter({ db: options.db, auth: options.auth, ...managementOptions }),
     );
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/history",
-      createHistoryRouter({ db: options.db, auth: options.auth }),
+      createHistoryRouter({ db: options.db, auth: options.auth, ...managementOptions }),
     );
     app.use(
       "/api/projects/:projectId/endpoints/:endpointId/routes",
-      createRoutesRouter({ db: options.db, auth: options.auth }),
+      createRoutesRouter({ db: options.db, auth: options.auth, ...managementOptions }),
     );
     app.use(
       "/api/projects/:projectId/endpoints",
@@ -188,11 +209,12 @@ export function createApp(options: AppOptions): Express {
         db: options.db,
         auth: options.auth,
         generatePublicId: options.generateEndpointPublicId,
+        ...managementOptions,
       }),
     );
     app.use(
       "/api/projects",
-      createProjectsRouter({ db: options.db, auth: options.auth }),
+      createProjectsRouter({ db: options.db, auth: options.auth, ...managementOptions }),
     );
   }
 
@@ -255,6 +277,20 @@ export function createApp(options: AppOptions): Express {
       "type" in err &&
       (err as { type?: unknown }).type === "request.aborted"
     ) {
+      return;
+    }
+
+    // A statement cancelled by `statement_timeout` is reported as a gateway
+    // timeout: the server was reachable but did not finish in time.
+    if (isStatementTimeoutError(err)) {
+      logger.error("request_timed_out", {
+        requestId: getRequestId(req),
+        databaseError: describeDatabaseError(err),
+      });
+      res.status(504).json({
+        error: "Gateway Timeout",
+        message: "The request timed out",
+      });
       return;
     }
 

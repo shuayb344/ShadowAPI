@@ -30,6 +30,18 @@ export const MAX_MOCK_RATE_LIMIT_MAX = 100_000;
 const MOCK_RATE_LIMIT_MAX_ERROR_MESSAGE =
   "MOCK_RATE_LIMIT_MAX must be an integer between 1 and 100000";
 
+export const DEFAULT_MANAGEMENT_RATE_LIMIT_WINDOW_MS = 60_000;
+export const MIN_MANAGEMENT_RATE_LIMIT_WINDOW_MS = 1_000;
+export const MAX_MANAGEMENT_RATE_LIMIT_WINDOW_MS = 3_600_000;
+const MANAGEMENT_RATE_LIMIT_WINDOW_ERROR_MESSAGE =
+  "MANAGEMENT_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000";
+
+export const DEFAULT_MANAGEMENT_RATE_LIMIT_MAX = 600;
+export const MIN_MANAGEMENT_RATE_LIMIT_MAX = 1;
+export const MAX_MANAGEMENT_RATE_LIMIT_MAX = 100_000;
+const MANAGEMENT_RATE_LIMIT_MAX_ERROR_MESSAGE =
+  "MANAGEMENT_RATE_LIMIT_MAX must be an integer between 1 and 100000";
+
 export type NodeEnv = "development" | "test" | "production";
 
 export type TrustProxySetting = false | number;
@@ -98,6 +110,11 @@ export function getLogLevel(env: NodeJS.ProcessEnv = process.env): LogLevel {
 }
 
 export interface MockRateLimitConfig {
+  windowMs: number;
+  maxRequests: number;
+}
+
+export interface ManagementRateLimitConfig {
   windowMs: number;
   maxRequests: number;
 }
@@ -212,6 +229,36 @@ export function getMockRateLimitConfig(
     MIN_MOCK_RATE_LIMIT_MAX,
     MAX_MOCK_RATE_LIMIT_MAX,
     MOCK_RATE_LIMIT_MAX_ERROR_MESSAGE,
+  );
+
+  return { windowMs, maxRequests };
+}
+
+/**
+ * Reads and validates management rate-limiter configuration.
+ *
+ * Defaults to 600 requests per 60-second window per authenticated user. Both
+ * values are validated before the database pool or HTTP server exists.
+ */
+export function getManagementRateLimitConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): ManagementRateLimitConfig {
+  const windowMs = readBoundedIntEnv(
+    env,
+    "MANAGEMENT_RATE_LIMIT_WINDOW_MS",
+    DEFAULT_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+    MIN_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+    MAX_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+    MANAGEMENT_RATE_LIMIT_WINDOW_ERROR_MESSAGE,
+  );
+
+  const maxRequests = readBoundedIntEnv(
+    env,
+    "MANAGEMENT_RATE_LIMIT_MAX",
+    DEFAULT_MANAGEMENT_RATE_LIMIT_MAX,
+    MIN_MANAGEMENT_RATE_LIMIT_MAX,
+    MAX_MANAGEMENT_RATE_LIMIT_MAX,
+    MANAGEMENT_RATE_LIMIT_MAX_ERROR_MESSAGE,
   );
 
   return { windowMs, maxRequests };

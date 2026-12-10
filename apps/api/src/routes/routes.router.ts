@@ -1,10 +1,20 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { endpoints, projects, routes, scenarios } from "../db/schema.js";
+import {
+  capReachedMessage,
+  DEFAULT_RESOURCE_LIMITS,
+  isAtCap,
+  type ResourceLimits,
+} from "../limits/resource-limits.js";
+import {
+  buildPagination,
+  paginationQuerySchema,
+} from "../pagination/pagination.js";
 import {
   createRouteSchema,
   routeParamsSchema,
@@ -46,16 +56,29 @@ export function isRouteUniqueViolation(error: unknown): boolean {
 export interface RoutesRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional authenticated per-user rate limiter, mounted after auth. */
+  rateLimit?: RequestHandler;
+  /** Creation caps; defaults to the approved production values. */
+  limits?: ResourceLimits;
 }
 
 /**
  * Creates the Express router for route management under
  * `/api/projects/:projectId/endpoints/:endpointId/routes`.
  */
-export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
+export function createRoutesRouter({
+  db,
+  auth,
+  rateLimit,
+  limits = DEFAULT_RESOURCE_LIMITS,
+}: RoutesRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
   router.use(requireAuth(auth));
+
+  if (rateLimit) {
+    router.use(rateLimit);
+  }
 
   router.get("/", async (req, res, next) => {
     try {
@@ -100,6 +123,25 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
         return;
       }
 
+      const queryResult = paginationQuerySchema.safeParse(req.query);
+      if (!queryResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: queryResult.error.issues[0]?.message ?? "Validation failed",
+          details: queryResult.error.issues,
+        });
+        return;
+      }
+
+      const { limit, offset } = queryResult.data;
+      const scopeFilter = eq(routes.endpointId, endpointId);
+
+      const [countResult] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(routes)
+        .where(scopeFilter);
+      const total = countResult?.count ?? 0;
+
       const endpointRoutes = await db
         .select({
           id: routes.id,
@@ -111,10 +153,15 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
           updatedAt: routes.updatedAt,
         })
         .from(routes)
-        .where(eq(routes.endpointId, endpointId))
-        .orderBy(desc(routes.createdAt), desc(routes.id));
+        .where(scopeFilter)
+        .orderBy(desc(routes.createdAt), desc(routes.id))
+        .limit(limit)
+        .offset(offset);
 
-      res.status(200).json({ routes: endpointRoutes });
+      res.status(200).json({
+        routes: endpointRoutes,
+        pagination: buildPagination(limit, offset, total, endpointRoutes.length),
+      });
     } catch (error) {
       next(error);
     }
@@ -386,10 +433,27 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
                 eq(projects.ownerId, userId),
               ),
             )
-            .for("key share");
+            .for("update");
 
           if (!parentEndpoint) {
-            return { notFound: true as const, route: null };
+            return {
+              notFound: true as const,
+              capReached: false,
+              route: null,
+            };
+          }
+
+          const [countResult] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(routes)
+            .where(eq(routes.endpointId, endpointId));
+
+          if (isAtCap(countResult?.count ?? 0, limits.maxRoutesPerEndpoint)) {
+            return {
+              notFound: false,
+              capReached: true as const,
+              route: null,
+            };
           }
 
           const [createdRoute] = await tx
@@ -422,13 +486,29 @@ export function createRoutesRouter({ db, auth }: RoutesRouterOptions): Router {
             failureType: null,
           });
 
-          return { notFound: false as const, route: createdRoute };
+          return {
+            notFound: false as const,
+            capReached: false,
+            route: createdRoute,
+          };
         });
 
         if (result.notFound) {
           res.status(404).json({
             error: "Not Found",
             message: "Resource not found",
+          });
+          return;
+        }
+
+        if (result.capReached) {
+          res.status(409).json({
+            error: "Conflict",
+            message: capReachedMessage(
+              "route",
+              limits.maxRoutesPerEndpoint,
+              "endpoint",
+            ),
           });
           return;
         }

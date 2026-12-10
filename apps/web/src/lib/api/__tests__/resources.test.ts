@@ -42,7 +42,7 @@ describe("API resource modules", () => {
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ projects: [project] }));
     await expect(api.projects.list()).resolves.toEqual([project]);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/projects");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/projects?limit=100&offset=0");
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ project }));
     await expect(api.projects.get("proj-1")).resolves.toEqual(project);
@@ -91,7 +91,9 @@ describe("API resource modules", () => {
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ endpoints: [endpoint] }));
     await expect(api.endpoints.list("proj-1")).resolves.toEqual([endpoint]);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/projects/proj-1/endpoints");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/projects/proj-1/endpoints?limit=100&offset=0",
+    );
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ endpoint }));
     await expect(api.endpoints.get("proj-1", "ep-1")).resolves.toEqual(endpoint);
@@ -116,7 +118,7 @@ describe("API resource modules", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ routes: [route] }));
     await expect(api.routes.list("proj-1", "ep-1")).resolves.toEqual([route]);
     expect(fetchMock.mock.calls[5]?.[0]).toBe(
-      "/api/projects/proj-1/endpoints/ep-1/routes",
+      "/api/projects/proj-1/endpoints/ep-1/routes?limit=100&offset=0",
     );
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ route }));
@@ -236,7 +238,7 @@ describe("API resource modules", () => {
       apiKeySummary,
     ]);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/projects/proj-1/endpoints/ep-1/api-keys",
+      "/api/projects/proj-1/endpoints/ep-1/api-keys?limit=100&offset=0",
     );
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ apiKey: createdKey }, 201));
@@ -280,6 +282,9 @@ describe("API resource modules", () => {
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ cors: [rule] }));
     await expect(api.cors.list("proj-1", "ep-1")).resolves.toEqual([rule]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/projects/proj-1/endpoints/ep-1/cors?limit=100&offset=0",
+    );
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ cors: rule }, 201));
     await expect(
@@ -293,6 +298,37 @@ describe("API resource modules", () => {
     await expect(api.cors.delete("proj-1", "ep-1", "cors-1")).resolves.toBeUndefined();
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
       "/api/projects/proj-1/endpoints/ep-1/cors/cors-1",
+    );
+  });
+
+  it("list operations follow pagination until the last page", async () => {
+    const pageOne = {
+      id: "proj-1",
+      name: "One",
+      ownerId: "user-1",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const pageTwo = { ...pageOne, id: "proj-2", name: "Two" };
+
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          projects: [pageOne],
+          pagination: { limit: 100, offset: 0, total: 2, hasMore: true },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          projects: [pageTwo],
+          pagination: { limit: 100, offset: 100, total: 2, hasMore: false },
+        }),
+      );
+
+    await expect(api.projects.list()).resolves.toEqual([pageOne, pageTwo]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/projects?limit=100&offset=0");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "/api/projects?limit=100&offset=100",
     );
   });
 

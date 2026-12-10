@@ -184,7 +184,7 @@
   3. **Query scoping & projection:** queries `endpoints` scoped strictly to `projectId = projectId`, projecting exactly the seven
      required fields: `id`, `projectId`, `name`, `publicId`, `isEnabled`, `createdAt`, `updatedAt`.
   4. **Deterministic ordering:** orders results by `createdAt DESC`, then `id DESC` (`orderBy(desc(endpoints.createdAt), desc(endpoints.id))`).
-  5. **Empty collections & pagination:** returns HTTP 200 with `{ endpoints: [] }` when the project has zero endpoints. No pagination is introduced.
+  5. **Empty collections & pagination:** returns HTTP 200 with `{ endpoints: [], pagination: { limit: 50, offset: 0, total: 0, hasMore: false } }` when the project has zero endpoints. Accepts `limit` (1–100, default 50) and `offset` (>= 0, default 0) and adds a `pagination` block.
 - **Endpoint retrieval operation:**
   1. `GET /api/projects/:projectId/endpoints/:endpointId`: validates both `:projectId` and `:endpointId` as UUIDs (`endpointParamsSchema`).
   2. **Ownership verification & query scoping:** joins `endpoints` and `projects` (`endpoints.projectId = projects.id`) scoped by
@@ -1333,6 +1333,51 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
   passed; `git diff --check` passed. No push, migration, deployment, or environment change occurred.
   Render and Vercel log handling is not verified.
 
+### 30. Concurrency, timeouts, pagination, and resource protection (Task 1I)
+- **Modules:** `apps/api/src/http/server-timeouts.ts`, `rate-limit/management-rate-limit.middleware.ts`,
+  `pagination/pagination.ts`, `limits/resource-limits.ts`, plus router, `app.ts`, `server.ts`,
+  `server-config.ts`, and `db/errors.ts` changes. No dependency and no migration were added.
+- **HTTP timeouts:** `server.ts` applies `headersTimeout` 10,000 ms, `requestTimeout` 30,000 ms, and
+  `keepAliveTimeout` 5,000 ms after `app.listen`, validates them, rejects a header timeout above the request
+  timeout, and logs the applied values at startup. These bound request receipt, not response execution, so
+  mock delays are unaffected. Node's 30-second connection-check interval can delay enforcement.
+- **Scenario parser order:** the 8 MiB JSON parser moved from `app.ts` into the scenarios router after
+  `requireAuth` and the limiter. Unauthenticated oversized requests get 401 without parsing; authenticated
+  oversized requests keep 413; the rest of `/api` stays at 1 MiB.
+- **Management rate limiting:** one per-user fixed-window limiter is created in `app.ts` and mounted after
+  `requireAuth` in eight management routers. Default 600 requests per 60-second window per user, configured
+  by `MANAGEMENT_RATE_LIMIT_WINDOW_MS` and `MANAGEMENT_RATE_LIMIT_MAX` (validated, defaulted). It sends
+  `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, and `Retry-After`, and rejects with 429 and
+  `{ error: "Too Many Requests", message: "Too many management requests, please try again later" }`.
+  Identity is the authenticated user ID only; `req.ip`, forwarding headers, and body values are never used.
+  Storage is bounded (10,000 keys, lazy expiry, FIFO eviction). `/api/auth/*`, `/health`, `/ready`, and
+  `/mock` are unaffected. **Limitations:** unauthenticated management requests are not covered by the per-user
+  management limiter and still incur authentication/session lookup work; client-IP-based rate limiting remains
+  deferred because proxy trust has not yet been verified; and in-process limiter state is per instance and
+  resets on restart.
+- **Pagination:** projects, endpoints, routes, API keys, and CORS rules accept `limit` (1–100, default 50) and
+  `offset` (>= 0, default 0), reject unknown or invalid values with 400, keep their array key, and add
+  `pagination: { limit, offset, total, hasMore }`. `total` comes from a parent-scoped `count(*)::int`; ordering
+  stays `createdAt DESC, id DESC`. History pagination is unchanged. The web client loads all pages at page
+  size 100, so existing views still receive complete arrays.
+- **Creation caps:** 50 projects per user, 100 endpoints per project, 100 routes per endpoint, 50 API keys per
+  endpoint, 50 CORS rules per endpoint. Each create locks its parent row with `FOR UPDATE` in the existing
+  transaction, counts children, returns 409 `{ error: "Conflict", message: "Limit reached: at most N …" }` at
+  the cap, and otherwise inserts. Concurrent creates at the boundary were tested and cannot overshoot.
+- **Database classification:** the pg-pool acquire timeout is now 503 (existing body), SQLSTATE `57014` with a
+  server shape is 504 `{ error: "Gateway Timeout", message: "The request timed out" }` with a `request_timed_out`
+  log record, and lock conflicts, deadlocks, constraint violations, and ordinary SQL errors stay 500.
+- **History tracker:** no cap added. Its size is bounded in practice by the pool and the request path, records
+  are never dropped, and shutdown still drains.
+- **Documentation:** ADR-027, `.env.example`, `README.md`, `PRODUCT_BRIEF.md` (§4.14), and this section.
+- **Verification (local only, not committed, not pushed):** focused API tests passed — pagination (17),
+  resource limits (3), server timeouts (9), management limiter (8), management config (8), timeout
+  classification (7), and resource-protection integration (15). The full API suite passed **55 files /
+  1,823 tests** (0 failures); the web suite passed **40 files / 508 tests** (0 failures) after two runs were
+  disturbed by CPU contention from a simultaneous API suite (one timing-sensitive endpoint-detail test
+  failed in each; it passed alone and in the final clean run); both TypeScript typechecks, both production
+  builds, and `git diff --check` passed. No push, migration, deployment, or environment change occurred.
+
 ## Implementation status classification
 
 1. **Implemented in source code:**
@@ -1435,6 +1480,7 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
 - No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
 - No live GitHub Actions CI pipeline execution verified on GitHub remote (workflow is authored at `.github/workflows/ci.yml` and locally validated; actionlint validation remains outstanding); no lint/formatting tooling configured.
 - No deployment configured or verified — **nothing is deployed**.
+- Management API rate limiting covers authenticated users only (configurable, default 600 requests per minute); unauthenticated management requests are not covered by the per-user management limiter and still incur authentication/session lookup work, and client-IP-based rate limiting remains deferred because proxy trust has not yet been verified.
 
 ## Unresolved questions and items requiring validation
 

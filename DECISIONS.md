@@ -1235,6 +1235,75 @@ deployment (Phase 6).
 
 ---
 
+## ADR-027 — HTTP timeouts, management rate limiting, pagination, creation caps, and database timeout classification
+
+- **Status:** Accepted — implemented and locally verified; not committed, not pushed, and deployment is
+  not verified
+- **Context:** Management endpoints had no rate limit, five collection endpoints returned complete
+  collections, creation had no upper bound, the 8 MiB scenario parser ran before authentication, and the
+  HTTP server and database timeout errors had no explicit configuration or classification. A client could
+  therefore make the API spend memory, database work, and serialization time without limit, and a
+  pg-pool acquisition timeout surfaced as an unclassified error.
+- **Decision:**
+  - **Ingress timeouts:** `apps/api/src/http/server-timeouts.ts` validates and applies
+    `headersTimeout` 10,000 ms, `requestTimeout` 30,000 ms, and `keepAliveTimeout` 5,000 ms in `server.ts`.
+    A header timeout larger than the request timeout is rejected. These bound request receipt only; mock
+    delay timers start after the request is received, so a configured delay still completes. Node checks
+    incomplete requests on `connectionsCheckingInterval` (30-second default), so a stalled connection can
+    be dropped later than the exact configured deadline; the values are logged at startup.
+  - **Scenario body parsing:** the 8 MiB parser moved into the scenarios router, after `requireAuth` and the
+    limiter. An unauthenticated oversized request gets 401 before any parsing; an authenticated oversized
+    request keeps the existing 413. Other `/api` routes stay at 1 MiB, and Better Auth still owns its raw
+    request stream.
+  - **Management rate limiting:** one fixed-window limiter is created in `app.ts` and mounted after
+    `requireAuth` in the account, projects, endpoints, routes, scenarios, API keys, CORS, and history
+    routers. Identity is the authenticated `req.user.id` only; no IP, header, or body value is used, so
+    `TRUST_PROXY_HOPS=0` remains safe and each user behind a shared NAT keeps a separate bucket. The limit
+    is 600 requests per 60-second window per user (`MANAGEMENT_RATE_LIMIT_WINDOW_MS`,
+    `MANAGEMENT_RATE_LIMIT_MAX`, validated at startup). Responses carry `RateLimit-Limit`,
+    `RateLimit-Remaining`, `RateLimit-Reset`, and, on rejection, `Retry-After` and HTTP 429 with a stable
+    body. Storage is bounded (10,000 keys, lazy expiry, FIFO eviction). `/api/auth/*`, `/health`, `/ready`,
+    and `/mock` are not affected; `/mock` keeps its own per-IP limiter.
+  - **Pagination:** `apps/api/src/pagination/pagination.ts` holds one strict schema: `limit` integer 1–100
+    (default 50) and `offset` integer >= 0 (default 0); unknown parameters are rejected with 400. The five
+    collection endpoints keep their array key and add
+    `pagination: { limit, offset, total, hasMore }`, with `total` from a parent-scoped `count(*)::int` and
+    `hasMore = offset + returned < total`. Existing ordering stays `createdAt DESC, id DESC`. History keeps
+    its existing offset pagination. The frontend client (`requestAllPages`) loads every page at page size
+    100 so no view silently truncates a collection; the safety bound is unreachable because the caps keep
+    collections within two pages.
+  - **Creation caps:** `apps/api/src/limits/resource-limits.ts` defines 50 projects per user, 100 endpoints
+    per project, 100 routes per endpoint, 50 API keys per endpoint, and 50 CORS rules per endpoint. Each
+    create locks its authoritative parent row (`user`, `projects`, or `endpoints`) with `FOR UPDATE` inside
+    the existing transaction, counts children, answers 409 with
+    `{ error: "Conflict", message: "Limit reached: at most N …" }` at the cap, and inserts otherwise. This
+    follows the existing scenario locking pattern, so concurrent creates at the boundary cannot exceed the
+    cap. Caps are injectable router options for tests; production defaults are constants. No migration is
+    added.
+  - **Database timeout classification:** `db/errors.ts` recognizes the pg-pool acquire-timeout message
+    `timeout exceeded when trying to connect` as database-unavailable (503, existing body) and adds
+    `isStatementTimeoutError` for SQLSTATE `57014` with a PostgreSQL server shape, including a wrapped
+    Drizzle `cause`. The final handler answers 504 `{ error: "Gateway Timeout", message: "The request timed out" }`
+    and logs `request_timed_out` with a code only. Lock conflicts (`55P03`), deadlocks (`40P01`),
+    constraint violations, and ordinary SQL errors stay 500. No `lock_timeout` is added.
+  - **Asynchronous history:** the pending-write tracker keeps its current design. Its size is bounded in
+    practice by the pool queue and the request path, no record is dropped, shutdown still drains, and the
+    queue can only grow with requests that hold connections, so an arbitrary cap would add loss without a
+    measured benefit.
+- **Reasoning / trade-offs:** Per-user limiting protects authenticated operations without punishing shared
+  addresses, at the cost of no pre-auth protection beyond the existing auth limiter, and of per-instance
+  state that multiplies across instances and resets on restart. Caps chosen here are far above normal use
+  but keep every collection small enough to page in one or two requests. Pagination changes list responses,
+  so consumers had to be updated; a default page size keeps existing payloads small. 504 for statement
+  timeouts separates "server too slow" from "database unreachable". No indexes are added: the existing
+  parent foreign-key indexes serve the scoped counts and the paginated reads.
+- **Consequences:** List responses now carry a `pagination` block and are capped at 100 rows per request.
+  A create at the cap returns 409 instead of succeeding. Clients that burst on management routes can see
+  429 with `Retry-After`. Slow uploads are cut off, and database timeouts are distinguishable from outages.
+  None of these values is verified in a deployed environment.
+
+---
+
 ## Decision status summary
 
 | ADR | Topic | Status |
@@ -1265,3 +1334,4 @@ deployment (Phase 6).
 | 024 | Separate liveness and readiness probes | Accepted — implemented and locally verified (uncommitted; `/health` recommended for Render, dashboard configuration unverified) |
 | 025 | Production environment validation | Accepted — implemented and locally verified; deployment unverified |
 | 026 | Structured logging, request IDs, and redaction | Accepted — implemented and locally verified; deployment unverified |
+| 027 | HTTP timeouts, management rate limiting, pagination, creation caps, and database timeout classification | Accepted — implemented and locally verified; deployment unverified |

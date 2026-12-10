@@ -317,6 +317,12 @@ Tasks:
 
 ## Phase 5 — Hardening and documentation
 
+> **Progress note (Task 1I, local and uncommitted):** management API hardening is implemented — explicit
+> ingress timeouts, authenticated per-user management rate limiting, pagination on five collection
+> endpoints, creation caps enforced transactionally, authentication before the 8 MiB scenario parser, and
+> 503/504 classification for pool-acquisition and statement timeouts (ADR-027). Load testing, multi-instance
+> rate-limit coordination, and deployment verification remain outstanding.
+
 **Outcome:** Security limits reviewed, API keys and CORS enforced, critical workflows covered,
 user-facing errors improved, and behavior documented.
 

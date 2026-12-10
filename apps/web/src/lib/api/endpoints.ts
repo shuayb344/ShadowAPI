@@ -1,4 +1,9 @@
-import { encodePathSegment, requestJson, requestVoid } from "./client";
+import {
+  encodePathSegment,
+  requestAllPages,
+  requestJson,
+  requestVoid,
+} from "./client";
 import type {
   CreateEndpointInput,
   Endpoint,
@@ -14,15 +19,15 @@ function endpointPath(projectId: string, endpointId: string): string {
   return `${endpointsBasePath(projectId)}/${encodePathSegment(endpointId)}`;
 }
 
-export async function listEndpoints(
+export function listEndpoints(
   projectId: string,
   options?: RequestOptions,
 ): Promise<Endpoint[]> {
-  const data = await requestJson<{ endpoints: Endpoint[] }>(
+  return requestAllPages<Endpoint>(
     endpointsBasePath(projectId),
+    "endpoints",
     options,
   );
-  return data.endpoints;
 }
 
 export async function getEndpoint(

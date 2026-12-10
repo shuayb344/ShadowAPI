@@ -99,7 +99,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | CI | GitHub Actions | Workflow committed (`.github/workflows/ci.yml`) with parallel API (PostgreSQL 17 service) and Web jobs; locally validated (remote GitHub execution unverified) |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
-See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-026).
+See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-027).
 
 ## Development prerequisites
 
@@ -193,6 +193,8 @@ npm run build
 | `DATABASE_POOL_MAX` | API server | Optional. Connections per process, integer `1`–`50` (default `10`). |
 | `MOCK_RATE_LIMIT_WINDOW_MS` | API server | Optional. Fixed rate-limit window, integer `1000`–`3600000` ms (default `60000`). |
 | `MOCK_RATE_LIMIT_MAX` | API server | Optional. Requests per window per IP, integer `1`–`100000` (default `240`). |
+| `MANAGEMENT_RATE_LIMIT_WINDOW_MS` | API server | Optional. Fixed window for the per-user management limit, integer `1000`–`3600000` ms (default `60000`). |
+| `MANAGEMENT_RATE_LIMIT_MAX` | API server | Optional. Management requests per window per authenticated user, integer `1`–`100000` (default `600`). |
 | `API_BASE_URL` | Frontend server proxies and tester | Server-only origin of the Express API (e.g. `http://127.0.0.1:3001`), used by the auth proxy, management proxy, and request tester. Required at runtime. Must use `https://` in production. Never exposed via `NEXT_PUBLIC_*`. |
 | `VERCEL` | Frontend | Platform value. `1` activates Vercel production validation. Do not set it locally. |
 | `AUTH_PROXY_CLIENT_IP_SECRET` | Frontend auth proxy & API | **Required in production** (>= 32 UTF-8 bytes, no leading/trailing whitespace; optional locally). Shared HMAC-SHA256 secret used by the Next.js proxy to sign client-IP metadata and by Express to verify it. |
@@ -244,8 +246,8 @@ Platform and deployment values:
   forwarded headers and is the local default. The correct Render value is **not verified**.
 - Optional: `DATABASE_CONNECTION_TIMEOUT_MS`, `DATABASE_STATEMENT_TIMEOUT_MS`,
   `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS`, `DATABASE_POOL_MAX`, `MOCK_RATE_LIMIT_WINDOW_MS`,
-  `MOCK_RATE_LIMIT_MAX`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and
-  `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET`.
+  `MOCK_RATE_LIMIT_MAX`, `MANAGEMENT_RATE_LIMIT_WINDOW_MS`, `MANAGEMENT_RATE_LIMIT_MAX`,
+  `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET`.
 
 Do not set `TEST_DATABASE_URL` or `ALLOW_REMOTE_TEST_DATABASE` on Render.
 
@@ -431,13 +433,20 @@ The repository maintains automated test suites across both workspaces:
   - `src/cors/cors.schema.test.ts` (12 tests): UUID parameters, strict objects, default credentials, and wildcard invariant.
   - `src/cors/cors.integration.test.ts` (35 tests): real PostgreSQL integration tests verifying CORS rule CRUD, origin uniqueness conflict mapping (409), credentials rules, and cascade deletes.
   - `src/db/config.test.ts` (31 tests): DB URL validation, test DB safety guards, local allowlists.
+  - `src/pagination/pagination.test.ts` (17 tests): default and maximum limits, invalid limits and offsets, unknown query parameters, and `hasMore` metadata.
+  - `src/limits/resource-limits.test.ts` (3 tests): approved cap values, boundary predicate, and conflict messages.
+  - `src/http/server-timeouts.test.ts` (9 tests): default and overridden timeout application, validation, real-server settings, and a stalled upload that does not block other clients.
+  - `src/rate-limit/management-rate-limit.test.ts` (8 tests): per-user admission isolation, 429 shape and headers, `Retry-After`, window reset, bounded storage, and disabled mode.
+  - `src/db/timeout-errors.test.ts` (7 tests): pg-pool acquire timeout, statement timeout (including a wrapped cause), and lock/constraint/ordinary error classification.
+  - `src/management-rate-limit-config.test.ts` (8 tests): management rate-limit defaults and validated overrides.
+  - `src/resource-protection.integration.test.ts` (15 tests): PostgreSQL pagination contract, invalid queries, nested parent-scoped totals, every creation cap, concurrent creation at the boundary, ownership precedence, 429 through the app with user isolation, and 401-before-parse versus authenticated 413.
   - `src/auth/middleware.test.ts` (5 tests): `requireAuth` session middleware unit tests.
   - `src/validation/mock-endpoint-config.test.ts` (192 tests): input validation for mock endpoint configs.
   - `src/shutdown.test.ts` (7 tests): graceful shutdown handlers, deadlines, pool draining, and retention scheduler shutdown.
   - `src/auth/config.test.ts` (20 tests): Better Auth environment validation.
   - `src/db/client.test.ts` (1 test): PostgreSQL connectivity smoke test.
   - `src/auth/auth.test.ts` (7 tests): Better Auth factory unit test.
-  - `src/app.test.ts` (3 tests): Express app health check and `/api/auth/*` route mounting.
+  - `src/app.test.ts` (42 tests): Express app health check and `/api/auth/*` route mounting.
   - `src/auth/auth.integration.test.ts` (13 tests): real PostgreSQL integration tests verifying
     registration, automatic session creation, separate sign-in, session retrieval, protected routes,
     and sign-out invalidation.
@@ -475,11 +484,11 @@ The repository maintains automated test suites across both workspaces:
   - `src/lib/management-proxy.test.ts` (47 tests): management API proxy forwarding, streaming, header filtering, and timeout/cancellation handling.
   - `src/app/api/test-mock/route.test.ts` (10 tests): request tester server execution route tests.
   - `src/lib/test-runner.test.ts` (41 tests): request tester runner unit tests.
-  - `src/lib/api/__tests__/` (`client.test.ts` [12 tests], `resources.test.ts` [6 tests]): typed frontend API client, error normalization, cancellation, and resource modules.
+  - `src/lib/api/__tests__/` (`client.test.ts` [12 tests], `resources.test.ts` [7 tests]): typed frontend API client, error normalization, cancellation, and resource modules.
   - `src/components/ui/` (`Button.test.tsx` [8], `Input.test.tsx` [4], `Select.test.tsx` [3], `Badge.test.tsx` [2], `Dialog.test.tsx` [8], `Drawer.test.tsx` [5]): reusable UI primitive unit and accessibility tests.
   - `src/components/shell/__tests__/` (`AppShell.test.tsx` [8], `Navigation.test.tsx` [4], `ProjectProvider.test.tsx` [17], `ShellProjectManagement.test.tsx` [6]): authenticated shell, navigation, `ProjectProvider` CRUD/persistence, and shell project management integration tests.
   - `src/components/projects/__tests__/ProjectDialogs.test.tsx` (13 tests): project create/rename/delete dialogs and empty-state tests.
-- **Verification baseline:** With Task 1H structured logging, the API suite passed **1,755 tests across 48 test files** (0 failures), and the API TypeScript typecheck and production build passed locally. The earlier Task 4B.2 baseline passed **1,273 API tests across 32 test files** (0 failures) with typecheck and production build inside a clean **Node 22.23.5 Docker** container. On `bedacc0`, `apps/web` passed **262 tests across 24 test files** (0 failures) along with `tsc` typecheck and `next build`.
+- **Verification baseline:** With Task 1I resource protection, the API suite passed **1,823 tests across 55 test files** (0 failures), the web suite passed **508 tests across 40 test files** (0 failures), and both TypeScript typechecks plus both production builds passed locally. These runs are local only; nothing is deployed. The earlier Task 1H baseline was 1,755 API tests across 48 test files. The earlier Task 4B.2 baseline passed **1,273 API tests across 32 test files** (0 failures) with typecheck and production build inside a clean **Node 22.23.5 Docker** container.
 
 ## Current status and limitations
 
@@ -487,7 +496,7 @@ The repository maintains automated test suites across both workspaces:
   - **Phase 1:** Complete.
   - **Phase 2:** Partially implemented, with authentication, project management, management API proxying (`/api/projects/*`), account deletion cascade (`DELETE /api/account`), frontend foundation/authenticated shell (Task 30), and frontend project management UI (Task 31) in place; remaining integration work includes Google OAuth end-to-end verification and live browser-to-proxy-to-Express testing.
   - **Phase 3:** Complete. Backend endpoint management (creation, listing, retrieval, updating, deletion), route path normalization, route management (creation, listing, retrieval, updating, deletion), scenario management (listing, creation, retrieval, updating, deletion, including condition editing), and public mock serving (route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, prohibited response header filtering, default scenario response dispatch) are implemented and tested. All 10 Phase 3 exit criteria are satisfied.
-  - **Phase 4:** In progress. Atomic monthly quota admission (`apps/api/src/quota/`), quota enforcement in public mock serving (HTTP 429 with HEAD body suppression), best-effort asynchronous metadata-only request history recording with shutdown draining (`history.tracker.ts`, `shutdown.ts`), authenticated history retrieval (`GET .../history`), seven-day retention cleanup (`history.retention.ts`), per-endpoint CORS management and runtime preflight middleware, per-endpoint API key management and runtime authentication, project usage retrieval (`GET .../usage`), and Stage 1 of the built-in request tester (`POST /api/test-mock` + `test-runner.ts`) are implemented and tested. Frontend request history dashboard views, the built-in Request Tester UI (Stage 2), frontend account deletion UI, and deferred items (`path_param` runtime matching, HTTP rate limiting, endpoint duplication) remain pending.
+  - **Phase 4:** In progress. Atomic monthly quota admission (`apps/api/src/quota/`), quota enforcement in public mock serving (HTTP 429 with HEAD body suppression), best-effort asynchronous metadata-only request history recording with shutdown draining (`history.tracker.ts`, `shutdown.ts`), authenticated history retrieval (`GET .../history`), seven-day retention cleanup (`history.retention.ts`), per-endpoint CORS management and runtime preflight middleware, per-endpoint API key management and runtime authentication, project usage retrieval (`GET .../usage`), and Stage 1 of the built-in request tester (`POST /api/test-mock` + `test-runner.ts`) are implemented and tested. Frontend request history dashboard views, the built-in Request Tester UI (Stage 2), frontend account deletion UI, and deferred items (`path_param` runtime matching, endpoint duplication) remain pending. Management API hardening (pagination, creation caps, per-user rate limiting, ingress timeouts, and 503/504 timeout classification) is implemented under ADR-027.
 - **Nothing is deployed.** Deployment targets (Vercel, Render, Neon) are planned but not configured.
 - **Request history is best-effort:** Entries are recorded asynchronously and may be lost on crash or DB failure.
 - **Free-tier hosting constraints:** Render Free cold-start latency (~1 min after 15 min idle) and Neon
@@ -498,7 +507,7 @@ The repository maintains automated test suites across both workspaces:
 - `PRODUCT_BRIEF.md` — Product requirements, workflow, and limits.
 - `ROADMAP.md` — Phased implementation plan and exit criteria.
 - `PROJECT_STATUS.md` — Evidence-based implementation status and verified accomplishments.
-- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-026).
+- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-027).
 
 ## License
 

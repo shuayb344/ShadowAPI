@@ -784,7 +784,7 @@ describeWithDatabase(
           );
 
           // Route creation request is dispatched via HTTP Supertest
-          // Inside its transaction, SELECT ... FOR KEY SHARE will block waiting for deleteClient
+          // Inside its transaction, SELECT ... FOR UPDATE will block waiting for deleteClient
           let creationFinished = false;
           let creationResponse: request.Response | null = null;
           creationPromise = request(app)
@@ -801,7 +801,7 @@ describeWithDatabase(
           const lockWait = await waitForLockBlocker({
             observer,
             blockingPid: getClientProcessId(deleteClient),
-            expectedQueryPattern: /for key share/i,
+            expectedQueryPattern: /for update/i,
           });
 
           expect(lockWait.waitEventType).toBe("Lock");
@@ -882,7 +882,7 @@ describeWithDatabase(
           const lockWait = await waitForLockBlocker({
             observer,
             blockingPid: getClientProcessId(deleteClient),
-            expectedQueryPattern: /for key share/i,
+            expectedQueryPattern: /for update/i,
           });
 
           expect(lockWait.waitEventType).toBe("Lock");
@@ -1192,7 +1192,10 @@ describeWithDatabase(
           .set("Cookie", userACookie);
 
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ routes: [] });
+        expect(res.body).toEqual({
+          routes: [],
+          pagination: { limit: 50, offset: 0, total: 0, hasMore: false },
+        });
       });
 
       it("returns HTTP 200 with multiple routes for an endpoint with routes", async () => {

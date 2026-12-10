@@ -6,11 +6,13 @@ import { getDatabaseConfig } from "./db/config.js";
 import { createDatabaseReadinessCheck } from "./health/readiness.js";
 import { createRetentionScheduler } from "./history/history.retention.js";
 import { createPendingHistoryTracker } from "./history/history.tracker.js";
+import { applyHttpServerTimeouts } from "./http/server-timeouts.js";
 import { createLogger, setDefaultLogger } from "./logging/logger.js";
 import { toSafeErrorMessage, toSafeErrorName } from "./logging/redaction.js";
 import {
   getAuthProxyClientIpConfig,
   getLogLevel,
+  getManagementRateLimitConfig,
   getMockRateLimitConfig,
   getNodeEnv,
   getPort,
@@ -33,6 +35,7 @@ setDefaultLogger(logger);
 const port = getPort();
 const trustProxyHops = getTrustProxyHops();
 const mockRateLimitConfig = getMockRateLimitConfig();
+const managementRateLimitConfig = getManagementRateLimitConfig();
 const authProxyClientIpConfig = getAuthProxyClientIpConfig();
 
 // Auth configuration is validated first so a missing or malformed secret or
@@ -56,6 +59,7 @@ try {
     historyTracker,
     trustProxy: resolveTrustProxySetting(trustProxyHops),
     mockRateLimit: mockRateLimitConfig,
+    managementRateLimit: managementRateLimitConfig,
     authProxyClientIp: authProxyClientIpConfig,
     readinessProbe: createDatabaseReadinessCheck(database.pool),
   });
@@ -82,6 +86,11 @@ try {
 // startup message is tied to the `listening` event instead.
 const server = app.listen(port);
 
+// Explicit ingress receive timeouts: a slow or incomplete upload cannot hold a
+// connection open indefinitely. These bound request receipt only; mock delay
+// timers run after the request is received and are unaffected.
+const httpTimeouts = applyHttpServerTimeouts(server);
+
 const retentionScheduler = createRetentionScheduler({
   db: database.db,
   enabled: nodeEnv !== "test",
@@ -95,6 +104,9 @@ server.once("listening", () => {
     port,
     nodeEnv,
     message: "HTTP server bound to the configured PORT",
+    headersTimeoutMs: httpTimeouts.headersTimeoutMs,
+    requestTimeoutMs: httpTimeouts.requestTimeoutMs,
+    keepAliveTimeoutMs: httpTimeouts.keepAliveTimeoutMs,
   });
   retentionScheduler.start();
 });

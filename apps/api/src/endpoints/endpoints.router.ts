@@ -1,11 +1,21 @@
 import crypto from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { Router } from "express";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { endpoints, projects } from "../db/schema.js";
+import {
+  capReachedMessage,
+  DEFAULT_RESOURCE_LIMITS,
+  isAtCap,
+  type ResourceLimits,
+} from "../limits/resource-limits.js";
+import {
+  buildPagination,
+  paginationQuerySchema,
+} from "../pagination/pagination.js";
 import {
   createEndpointSchema,
   endpointParamsSchema,
@@ -57,6 +67,10 @@ export interface EndpointsRouterOptions {
   db: Database;
   auth: Auth;
   generatePublicId?: () => string;
+  /** Optional authenticated per-user rate limiter, mounted after auth. */
+  rateLimit?: RequestHandler;
+  /** Creation caps; defaults to the approved production values. */
+  limits?: ResourceLimits;
 }
 
 /**
@@ -69,10 +83,16 @@ export function createEndpointsRouter({
   db,
   auth,
   generatePublicId = defaultGenerateEndpointPublicId,
+  rateLimit,
+  limits = DEFAULT_RESOURCE_LIMITS,
 }: EndpointsRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
   router.use(requireAuth(auth));
+
+  if (rateLimit) {
+    router.use(rateLimit);
+  }
 
   router.get("/", async (req, res, next) => {
     try {
@@ -115,6 +135,25 @@ export function createEndpointsRouter({
         return;
       }
 
+      const queryResult = paginationQuerySchema.safeParse(req.query);
+      if (!queryResult.success) {
+        res.status(400).json({
+          error: "Bad Request",
+          message: queryResult.error.issues[0]?.message ?? "Validation failed",
+          details: queryResult.error.issues,
+        });
+        return;
+      }
+
+      const { limit, offset } = queryResult.data;
+      const scopeFilter = eq(endpoints.projectId, projectId);
+
+      const [countResult] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(endpoints)
+        .where(scopeFilter);
+      const total = countResult?.count ?? 0;
+
       const projectEndpoints = await db
         .select({
           id: endpoints.id,
@@ -126,10 +165,15 @@ export function createEndpointsRouter({
           updatedAt: endpoints.updatedAt,
         })
         .from(endpoints)
-        .where(eq(endpoints.projectId, projectId))
-        .orderBy(desc(endpoints.createdAt), desc(endpoints.id));
+        .where(scopeFilter)
+        .orderBy(desc(endpoints.createdAt), desc(endpoints.id))
+        .limit(limit)
+        .offset(offset);
 
-      res.status(200).json({ endpoints: projectEndpoints });
+      res.status(200).json({
+        endpoints: projectEndpoints,
+        pagination: buildPagination(limit, offset, total, projectEndpoints.length),
+      });
     } catch (error) {
       next(error);
     }
@@ -376,6 +420,8 @@ export function createEndpointsRouter({
 
         try {
           const result = await db.transaction(async (tx) => {
+            // FOR UPDATE serializes endpoint creation per project so the cap
+            // holds under concurrency and still blocks parent deletion.
             const [project] = await tx
               .select({ id: projects.id })
               .from(projects)
@@ -385,10 +431,29 @@ export function createEndpointsRouter({
                   eq(projects.ownerId, userId),
                 ),
               )
-              .for("key share");
+              .for("update");
 
             if (!project) {
-              return { notFound: true as const, endpoint: null };
+              return {
+                notFound: true as const,
+                capReached: false,
+                endpoint: null,
+              };
+            }
+
+            const [countResult] = await tx
+              .select({ count: sql<number>`count(*)::int` })
+              .from(endpoints)
+              .where(eq(endpoints.projectId, projectId));
+
+            if (
+              isAtCap(countResult?.count ?? 0, limits.maxEndpointsPerProject)
+            ) {
+              return {
+                notFound: false,
+                capReached: true as const,
+                endpoint: null,
+              };
             }
 
             const [endpoint] = await tx
@@ -401,13 +466,29 @@ export function createEndpointsRouter({
               })
               .returning();
 
-            return { notFound: false as const, endpoint };
+            return {
+              notFound: false as const,
+              capReached: false,
+              endpoint,
+            };
           });
 
           if (result.notFound) {
             res.status(404).json({
               error: "Not Found",
               message: "Project not found",
+            });
+            return;
+          }
+
+          if (result.capReached) {
+            res.status(409).json({
+              error: "Conflict",
+              message: capReachedMessage(
+                "endpoint",
+                limits.maxEndpointsPerProject,
+                "project",
+              ),
             });
             return;
           }
