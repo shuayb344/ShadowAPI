@@ -1,5 +1,7 @@
 import type { Request, RequestHandler } from "express";
 
+import { getDefaultLogger } from "../logging/logger.js";
+import { getRequestId } from "../logging/request-id.middleware.js";
 import {
   CLIENT_IP_HEADER,
   CLIENT_IP_SIGNATURE_HEADER,
@@ -21,6 +23,14 @@ export interface AuthProxyIpRejectedLog {
   reason: VerifyClientIpFailureReason;
   method: string;
   path: string;
+  /** Correlation identifier of the rejected request, when one was assigned. */
+  requestId?: string;
+  /**
+   * Rejections suppressed by the throttle window before this record. It is
+   * present only when at least one rejection was suppressed; the throttle
+   * timing itself is unchanged.
+   */
+  suppressedCount?: number;
 }
 
 export interface AuthClientIpMiddlewareOptions {
@@ -118,7 +128,8 @@ function sanitizeLogValue(raw: unknown, maxLength: number): string {
 }
 
 function defaultWarnLogger(entry: AuthProxyIpRejectedLog): void {
-  console.warn(JSON.stringify(entry));
+  const { event, ...fields } = entry;
+  getDefaultLogger().warn(event, fields);
 }
 
 /**
@@ -148,7 +159,12 @@ export function createAuthClientIpMiddleware(
   const logWarning = options.logWarning ?? defaultWarnLogger;
   const logThrottleWindowMs =
     options.logThrottleWindowMs ?? DEFAULT_LOG_THROTTLE_WINDOW_MS;
-  const lastLoggedByReason = new Map<VerifyClientIpFailureReason, number>();
+  interface ThrottleEntry {
+    lastLoggedMs: number;
+    suppressed: number;
+  }
+
+  const throttleByReason = new Map<VerifyClientIpFailureReason, ThrottleEntry>();
 
   function emitThrottledRejectionLog(
     reason: VerifyClientIpFailureReason,
@@ -156,14 +172,24 @@ export function createAuthClientIpMiddleware(
     pathname: string,
     currentTimeMs: number,
   ): void {
-    const previousLogMs = lastLoggedByReason.get(reason);
+    const previous = throttleByReason.get(reason);
     if (
-      previousLogMs !== undefined &&
-      currentTimeMs - previousLogMs < logThrottleWindowMs
+      previous !== undefined &&
+      currentTimeMs - previous.lastLoggedMs < logThrottleWindowMs
     ) {
+      // Counting a suppressed rejection does not change when the next record is
+      // written, so the throttle semantics stay exactly as they were.
+      previous.suppressed += 1;
       return;
     }
-    lastLoggedByReason.set(reason, currentTimeMs);
+
+    const suppressedCount = previous?.suppressed ?? 0;
+    throttleByReason.set(reason, {
+      lastLoggedMs: currentTimeMs,
+      suppressed: 0,
+    });
+
+    const requestId = getRequestId(req);
 
     logWarning({
       event: "auth_proxy_ip_rejected",
@@ -173,6 +199,8 @@ export function createAuthClientIpMiddleware(
         MAX_LOG_METHOD_LENGTH,
       ),
       path: sanitizeLogValue(pathname, MAX_LOG_PATH_LENGTH),
+      ...(requestId === undefined ? {} : { requestId }),
+      ...(suppressedCount > 0 ? { suppressedCount } : {}),
     });
   }
 

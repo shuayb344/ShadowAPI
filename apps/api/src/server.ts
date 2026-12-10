@@ -6,8 +6,11 @@ import { getDatabaseConfig } from "./db/config.js";
 import { createDatabaseReadinessCheck } from "./health/readiness.js";
 import { createRetentionScheduler } from "./history/history.retention.js";
 import { createPendingHistoryTracker } from "./history/history.tracker.js";
+import { createLogger, setDefaultLogger } from "./logging/logger.js";
+import { toSafeErrorMessage, toSafeErrorName } from "./logging/redaction.js";
 import {
   getAuthProxyClientIpConfig,
+  getLogLevel,
   getMockRateLimitConfig,
   getNodeEnv,
   getPort,
@@ -18,6 +21,15 @@ import { createShutdownHandler } from "./shutdown.js";
 
 // Validate startup configuration first so invalid env vars fail before creating any pool.
 const nodeEnv = getNodeEnv();
+const logLevel = getLogLevel();
+
+// One structured logger for the whole process. `LOG_LEVEL` sets the minimum
+// level; error records go to stderr and every other level goes to stdout. The
+// same instance becomes the default, so readiness, history, and mock logging
+// share the configured level.
+const logger = createLogger({ level: logLevel });
+setDefaultLogger(logger);
+
 const port = getPort();
 const trustProxyHops = getTrustProxyHops();
 const mockRateLimitConfig = getMockRateLimitConfig();
@@ -48,18 +60,19 @@ try {
     readinessProbe: createDatabaseReadinessCheck(database.pool),
   });
 } catch (error) {
-  console.error(
-    "Failed to initialize application dependencies:",
-    error instanceof Error ? error.message : error,
-  );
+  logger.error("application_init_failed", {
+    errorName: toSafeErrorName(error),
+    message: toSafeErrorMessage(error),
+  });
 
   try {
     await database.close();
   } catch (closeError) {
-    console.error(
-      "Failed to close the database pool after an initialization error:",
-      closeError instanceof Error ? closeError.message : closeError,
-    );
+    logger.error("database_pool_close_failed", {
+      phase: "application_init",
+      errorName: toSafeErrorName(closeError),
+      message: toSafeErrorMessage(closeError),
+    });
   }
 
   throw error;
@@ -75,7 +88,14 @@ const retentionScheduler = createRetentionScheduler({
 });
 
 server.once("listening", () => {
-  console.log(`ShadowAPI API listening on http://localhost:${port}`);
+  // The server binds the configured port on the host default interface, which
+  // is not necessarily localhost (Render forwards external traffic to it).
+  // Log the port and the mode, and make no claim about localhost.
+  logger.info("server_listening", {
+    port,
+    nodeEnv,
+    message: "HTTP server bound to the configured PORT",
+  });
   retentionScheduler.start();
 });
 
@@ -96,9 +116,13 @@ const handleShutdown = createShutdownHandler({
   // Only reached if the graceful shutdown deadline is exceeded, which means a
   // connection is stuck; without it the deployment host would SIGKILL later.
   forceExit: (exitCode) => process.exit(exitCode),
-  log: (message) => console.log(message),
+  log: (message) => logger.info("shutdown_progress", { message }),
   logError: (message, error) => {
-    console.error(message, error instanceof Error ? error.message : error);
+    logger.error("shutdown_step_failed", {
+      step: message,
+      errorName: toSafeErrorName(error),
+      message: toSafeErrorMessage(error),
+    });
   },
 });
 
@@ -106,36 +130,40 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     // The handler never rejects; the catch is a guard against future changes.
     void handleShutdown(signal).catch((error: unknown) => {
-      console.error(
-        "Shutdown failed:",
-        error instanceof Error ? error.message : error,
-      );
+      logger.error("shutdown_failed", {
+        signal,
+        errorName: toSafeErrorName(error),
+        message: toSafeErrorMessage(error),
+      });
     });
   });
 }
 
 server.on("error", (error: NodeJS.ErrnoException) => {
-  console.error(
-    `Failed to start the HTTP server on port ${port}: ${error.message}`,
-  );
+  logger.error("server_bind_failed", {
+    port,
+    errorName: toSafeErrorName(error),
+    message: toSafeErrorMessage(error),
+  });
 
   void (async () => {
     try {
       await retentionScheduler.stop();
     } catch (stopError) {
-      console.error(
-        "Failed to stop retention scheduler after startup error:",
-        stopError instanceof Error ? stopError.message : stopError,
-      );
+      logger.error("retention_scheduler_stop_failed", {
+        errorName: toSafeErrorName(stopError),
+        message: toSafeErrorMessage(stopError),
+      });
     }
 
     try {
       await database.close();
     } catch (closeError) {
-      console.error(
-        "Failed to close the database pool after a startup error:",
-        closeError instanceof Error ? closeError.message : closeError,
-      );
+      logger.error("database_pool_close_failed", {
+        phase: "server_start",
+        errorName: toSafeErrorName(closeError),
+        message: toSafeErrorMessage(closeError),
+      });
     }
 
     // No process.exit(): with the pool closed and the server never listening,

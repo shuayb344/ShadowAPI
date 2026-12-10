@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
 import { describeDatabaseError } from "../db/errors.js";
+import { getDefaultLogger } from "../logging/logger.js";
 
 /**
  * Fixed deadline for one readiness check. It covers both waiting for a pooled
@@ -15,10 +16,11 @@ export type ReadinessProbe = () => Promise<void>;
 export interface ReadinessCheckOptions {
   /** Total budget for connection acquisition plus query execution. */
   timeoutMs?: number;
-  /** Logs a healthy transition. Defaults to `console.log`. */
+  /** Logs a healthy transition. Defaults to a structured info record. */
   log?: (message: string) => void;
   /**
-   * Logs an unhealthy transition. The default implementation appends only
+   * Logs an unhealthy transition. The default implementation writes the
+   * structured `readiness_check_failed` record with only
    * `describeDatabaseError(error)`, so no driver message, host, URL, or SQL is
    * written. Callers that supply their own logger must keep the same rule.
    */
@@ -78,11 +80,18 @@ export function createDatabaseReadinessCheck(
   options: ReadinessCheckOptions = {},
 ): ReadinessProbe {
   const timeoutMs = options.timeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS;
-  const log = options.log ?? ((message: string) => console.log(message));
+  const log =
+    options.log ??
+    ((message: string) =>
+      getDefaultLogger().info("readiness_check_passed", { message }));
   const logError =
     options.logError ??
     ((message: string, error: unknown) =>
-      console.error(message, describeDatabaseError(error)));
+      getDefaultLogger().error("readiness_check_failed", {
+        message,
+        // Sanitized description only: never the driver message, host, URL, or SQL.
+        databaseError: describeDatabaseError(error),
+      }));
 
   let inFlight: Promise<void> | null = null;
   let state: ReadinessState = "unknown";

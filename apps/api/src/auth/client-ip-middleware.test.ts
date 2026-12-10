@@ -418,4 +418,59 @@ describe("createAuthClientIpMiddleware", () => {
     expect(req.headers[VERIFIED_CLIENT_IP_HEADER]).toBe("127.0.0.1");
     expect(req.headers[CLIENT_IP_HEADER]).toBeUndefined();
   });
+
+  it("adds the request ID and a suppressed count without changing throttling", () => {
+    let clockMs = BASE_NOW_MS;
+    const logs: AuthProxyIpRejectedLog[] = [];
+    const middleware = createAuthClientIpMiddleware({
+      requireSignedProxyIp: true,
+      secret: SECRET_CURRENT,
+      now: () => clockMs,
+      logWarning: (entry) => logs.push(entry),
+      logThrottleWindowMs: 10_000,
+    });
+
+    const identifiedRequest = createMockRequest({
+      method: "POST",
+      originalUrl: "/api/auth/sign-in/email",
+    });
+    identifiedRequest.id = "req-abc";
+    middleware(identifiedRequest, createMockResponse().res, vi.fn());
+
+    // Two rejections inside the throttle window are counted, not logged.
+    for (const offset of [1_000, 2_000]) {
+      clockMs = BASE_NOW_MS + offset;
+      middleware(
+        createMockRequest({ method: "POST", originalUrl: "/api/auth/sign-in/email" }),
+        createMockResponse().res,
+        vi.fn(),
+      );
+    }
+
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      event: "auth_proxy_ip_rejected",
+      reason: "missing-headers",
+      method: "POST",
+      path: "/api/auth/sign-in/email",
+      requestId: "req-abc",
+    });
+    expect(logs[0]).not.toHaveProperty("suppressedCount");
+
+    // The next rejection after the window reports the two suppressed ones.
+    clockMs = BASE_NOW_MS + 12_000;
+    middleware(
+      createMockRequest({ method: "POST", originalUrl: "/api/auth/sign-in/email" }),
+      createMockResponse().res,
+      vi.fn(),
+    );
+
+    expect(logs).toHaveLength(2);
+    expect(logs[1]).toMatchObject({
+      event: "auth_proxy_ip_rejected",
+      reason: "missing-headers",
+      suppressedCount: 2,
+    });
+    expect(logs[1]).not.toHaveProperty("requestId");
+  });
 });

@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  createLogger,
+  getDefaultLogger,
+  setDefaultLogger,
+} from "../logging/logger.js";
 import { createDatabaseConnection } from "./client.js";
 
 // Constructing the pool opens no socket: `pg` connects lazily on first query, so
@@ -9,6 +14,31 @@ import { createDatabaseConnection } from "./client.js";
 const unconnectedPoolUrl =
   process.env.TEST_DATABASE_URL?.trim() ||
   "postgresql://shadowapi:placeholder@127.0.0.1:5432/shadowapi_test";
+
+const originalLogger = getDefaultLogger();
+
+interface Capture {
+  lines: string[];
+  records: Record<string, unknown>[];
+}
+
+function installCaptureLogger(): Capture {
+  const capture: Capture = { lines: [], records: [] };
+  const record = (line: string) => {
+    capture.lines.push(line);
+    capture.records.push(JSON.parse(line) as Record<string, unknown>);
+  };
+
+  setDefaultLogger(
+    createLogger({
+      level: "debug",
+      writeStdout: record,
+      writeStderr: record,
+    }),
+  );
+
+  return capture;
+}
 
 function idleShutdownError(): Error {
   return Object.assign(
@@ -35,6 +65,7 @@ function refusedError(): Error {
 }
 
 afterEach(() => {
+  setDefaultLogger(originalLogger);
   vi.restoreAllMocks();
 });
 
@@ -47,7 +78,7 @@ describe("PostgreSQL pool idle-client error handling", () => {
 
   it("handles an emitted idle-client error without throwing, exiting, or closing the pool", async () => {
     const { pool, close } = createDatabaseConnection(unconnectedPoolUrl);
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const capture = installCaptureLogger();
     const exit = vi.spyOn(process, "exit").mockImplementation(((
       _code?: number,
     ) => undefined) as never);
@@ -56,7 +87,7 @@ describe("PostgreSQL pool idle-client error handling", () => {
     expect(() => pool.emit("error", idleShutdownError())).not.toThrow();
     expect(() => pool.emit("error", refusedError())).not.toThrow();
 
-    expect(log).toHaveBeenCalledTimes(2);
+    expect(capture.records).toHaveLength(2);
     expect(exit).not.toHaveBeenCalled();
     expect(end).not.toHaveBeenCalled();
     expect(pool.listenerCount("error")).toBe(1);
@@ -65,33 +96,66 @@ describe("PostgreSQL pool idle-client error handling", () => {
     await expect(close()).resolves.toBeUndefined();
   });
 
-  it("logs the error code without the driver message, host, port, URL, or password", () => {
+  it("writes one structured record per error with only safe database detail", () => {
     const { pool } = createDatabaseConnection(unconnectedPoolUrl);
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const capture = installCaptureLogger();
 
     pool.emit("error", idleShutdownError());
     pool.emit("error", refusedError());
 
-    const logged = log.mock.calls.flat().join(" ");
+    expect(capture.records).toHaveLength(2);
 
-    expect(logged).toContain("57P01");
-    expect(logged).toContain("ECONNREFUSED");
-    expect(logged).not.toContain("administrator command");
-    expect(logged).not.toContain("10.1.2.3");
-    expect(logged).not.toContain(":5432");
-    expect(logged).not.toContain("postgresql://");
-    expect(logged).not.toContain("secret");
+    // One JSON object per line, with the fixed prefix and one safe field.
+    for (const line of capture.lines) {
+      expect(typeof JSON.parse(line)).toBe("object");
+    }
+
+    expect(capture.records[0]).toEqual({
+      time: expect.any(String),
+      level: "error",
+      service: "shadowapi-api",
+      event: "database_pool_idle_client_error",
+      databaseError: "code 57P01",
+    });
+    expect(capture.records[1]).toEqual({
+      time: expect.any(String),
+      level: "error",
+      service: "shadowapi-api",
+      event: "database_pool_idle_client_error",
+      databaseError: "code ECONNREFUSED",
+    });
+
+    for (const record of capture.records) {
+      expect(Object.keys(record).sort()).toEqual([
+        "databaseError",
+        "event",
+        "level",
+        "service",
+        "time",
+      ]);
+    }
+
+    const serialized = JSON.stringify(capture.records);
+    expect(serialized).not.toContain("administrator command");
+    expect(serialized).not.toContain("10.1.2.3");
+    expect(serialized).not.toContain(":5432");
+    expect(serialized).not.toContain("postgresql://");
+    expect(serialized).not.toContain("secret");
   });
 
   it("logs a codeless connection loss without echoing its message", () => {
     const { pool } = createDatabaseConnection(unconnectedPoolUrl);
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const capture = installCaptureLogger();
 
     pool.emit("error", new Error("Connection terminated unexpectedly"));
 
-    const logged = log.mock.calls.flat().join(" ");
+    expect(capture.records).toHaveLength(1);
+    expect(capture.records[0]).toMatchObject({
+      event: "database_pool_idle_client_error",
+      databaseError: "no error code",
+    });
 
-    expect(logged).toContain("no error code");
-    expect(logged).not.toContain("Connection terminated unexpectedly");
+    const serialized = JSON.stringify(capture.records);
+    expect(serialized).not.toContain("Connection terminated unexpectedly");
   });
 });

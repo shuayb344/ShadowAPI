@@ -1,3 +1,6 @@
+import { describeDatabaseError } from "../db/errors.js";
+import { getDefaultLogger } from "../logging/logger.js";
+
 export interface PendingHistoryTrackerOptions {
   logError?: (message: string, error: unknown) => void;
 }
@@ -21,7 +24,12 @@ export function createPendingHistoryTracker(
   const logError =
     options.logError ??
     ((message: string, error: unknown) => {
-      console.error(message, error instanceof Error ? error.message : error);
+      // A history write failure is a database failure: log the sanitized code
+      // only, never the driver message, URL, host, or statement.
+      getDefaultLogger().error("history_write_failed", {
+        message,
+        databaseError: describeDatabaseError(error),
+      });
     });
 
   const pending = new Set<Promise<void>>();

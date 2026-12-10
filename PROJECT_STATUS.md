@@ -1293,10 +1293,52 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
   and logged the variable error; `git diff --check` passed. No commit, push, migration, or deployment
   occurred.
 
+### 29. Structured logging, request correlation, and redaction (Task 1H)
+- **Modules:** `apps/api/src/logging/logger.ts`, `redaction.ts`, `request-id.middleware.ts`, and
+  `request-log.middleware.ts`. No logging dependency was added.
+- **Logger:** one JSON record per line with `time`, `level`, `service` (`shadowapi-api`), `event`,
+  `requestId` when available, and the supplied safe fields. Levels are `debug`, `info`, `warn`, and
+  `error`; `LOG_LEVEL` sets the minimum and defaults to `info`. Error records go to stderr, all other
+  levels to stdout. The clock, writers, and level are injectable for deterministic tests.
+- **Request IDs:** an incoming `X-Request-Id` is reused only when it matches
+  `^[A-Za-z0-9._-]{1,128}$`, otherwise a UUID is generated. The ID is attached to `req.id` and returned
+  in the `X-Request-Id` response header, including on `404`, `413`, `429`, `500`, and `503` responses.
+  It never influences authentication, authorization, rate limiting, routing, or trust.
+- **Completion logging:** one `request_completed` record per request with request ID, method, path
+  without query string, status code, and duration. The logged path is percent-decoded and then redacted,
+  including when another part of the path is malformed (malformed escapes stay literal); the routing
+  URL is never changed. `/health` is skipped. `finish` and `close` are both observed, so an aborted connection is recorded once with
+  `aborted: true`.
+- **Redaction:** sensitive key values become `[REDACTED]` at any depth, and free text is scrubbed for
+  PostgreSQL connection URLs, URL credentials, bearer tokens, `sh_live_`/`sk_live_` API keys, JSON Web
+  Tokens, and `password=`/`token=` assignments. Inputs are never mutated. Redaction is best-effort and
+  does not detect every possible secret format.
+- **Error handling:** the final handler still returns `503` for database-unavailable errors (logged as
+  `database_unavailable` with `describeDatabaseError()` code only) and the same generic `500` for every
+  other error (logged as `request_failed` with request ID, error name, redacted message, and
+  server-side stack). No stack trace or internal message is returned to a client.
+- **Converted call sites:** `server.ts`, `dev.ts`, `app.ts`, `db/client.ts`, `health/readiness.ts`,
+  `history/history.tracker.ts`, `history/history.retention.ts` (raw `Error` removed),
+  `auth/client-ip-middleware.ts` (request ID plus optional `suppressedCount`; throttle timing
+  unchanged), and `mock/mock.router.ts` (the missing-default-scenario invariant is now logged). The
+  injectable `log`/`logError` seams are preserved.
+- **Server lifecycle:** the startup message logs the configured port and mode and no longer claims the
+  API listens on localhost. Startup, bind, shutdown, and initialization failures are structured
+  records. Shutdown behavior is unchanged.
+- **Configuration and documentation:** `LOG_LEVEL` is validated in `getLogLevel()`; an invalid value
+  fails startup and the error names the variable only. `.env.example`, README, and ADR-026 document the
+  fields, levels, request-ID rules, redaction policy, and the no-logging rules.
+- **Verification (local only, not pushed):** focused logging tests passed (6 files / 155 tests); the
+  full API suite passed **48 files / 1,755 tests**; API typecheck passed; the API production build
+  passed; `git diff --check` passed. No push, migration, deployment, or environment change occurred.
+  Render and Vercel log handling is not verified.
+
 ## Implementation status classification
 
 1. **Implemented in source code:**
    - Liveness (`GET /health`) and readiness (`GET /ready`) probes (`apps/api/src/health/readiness.ts`, `apps/api/src/app.ts`).
+   - Structured JSON logging, request-ID correlation, request completion records, and central
+     redaction (`apps/api/src/logging/`), mounted first in `apps/api/src/app.ts`.
    - Express Better Auth mounting (`/api/auth/*splat`).
    - Session validation middleware (`requireAuth`).
    - Backend project CRUD router (`apps/api/src/projects/projects.router.ts`) and validation schemas (`apps/api/src/projects/projects.schema.ts`).

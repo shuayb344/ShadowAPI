@@ -23,6 +23,20 @@ import { createEndpointsRouter } from "./endpoints/endpoints.router.js";
 import type { ReadinessProbe } from "./health/readiness.js";
 import { createHistoryRouter } from "./history/history.router.js";
 import type { PendingHistoryTracker } from "./history/history.tracker.js";
+import { getDefaultLogger, type Logger } from "./logging/logger.js";
+import {
+  toSafeErrorMessage,
+  toSafeErrorName,
+  toSafeErrorStack,
+} from "./logging/redaction.js";
+import {
+  createRequestIdMiddleware,
+  getRequestId,
+} from "./logging/request-id.middleware.js";
+import {
+  createRequestLogMiddleware,
+  type RequestLogOptions,
+} from "./logging/request-log.middleware.js";
 import { createMockRouter } from "./mock/mock.router.js";
 import type { MockDispatchHandler } from "./mock/mock.types.js";
 import { createProjectsRouter } from "./projects/projects.router.js";
@@ -58,6 +72,13 @@ export interface AppOptions {
    * unit tests), `/ready` answers 503.
    */
   readinessProbe?: ReadinessProbe;
+  /**
+   * Logger for request errors and completion records. Defaults to the
+   * process-wide logger configured from `LOG_LEVEL`.
+   */
+  logger?: Logger;
+  /** Optional overrides for the request completion middleware. */
+  requestLog?: RequestLogOptions;
 }
 
 /**
@@ -70,18 +91,25 @@ export interface AppOptions {
  */
 export function createApp(options: AppOptions): Express {
   const app = express();
+  const logger = options.logger ?? getDefaultLogger();
 
-  // 1. Trusted proxy setting (defaults to false; validated numeric hops convert cleanly)
+  // 1. Request correlation: the ID is assigned and the response header is set
+  // before any other middleware, so every route, error response, and log record
+  // carries it. Completion logging is mounted next and reads the same ID.
+  app.use(createRequestIdMiddleware());
+  app.use(createRequestLogMiddleware({ logger, ...options.requestLog }));
+
+  // 2. Trusted proxy setting (defaults to false; validated numeric hops convert cleanly)
   const trustProxySetting =
     options.trustProxy === undefined || options.trustProxy === false
       ? false
       : resolveTrustProxySetting(options.trustProxy);
   app.set("trust proxy", trustProxySetting);
 
-  // 2. Strip any client-supplied verified-IP header ahead of all routes.
+  // 3. Strip any client-supplied verified-IP header ahead of all routes.
   app.use(sanitizeVerifiedClientIpHeader);
 
-  // 3. Better Auth handler must be mounted before any body-parsing middleware
+  // 4. Better Auth handler must be mounted before any body-parsing middleware
   // so the raw request stream is not consumed beforehand.
   app.all(
     "/api/auth/*splat",
@@ -90,7 +118,7 @@ export function createApp(options: AppOptions): Express {
     toNodeHandler(options.auth),
   );
 
-  // 4. Liveness and readiness probes (always exempt from /mock rate limiting)
+  // 5. Liveness and readiness probes (always exempt from /mock rate limiting)
   app.get("/health", (_req, res) => {
     res.set("Cache-Control", "no-store");
     res.status(200).json({ status: "ok", service: "shadowapi-api" });
@@ -113,7 +141,7 @@ export function createApp(options: AppOptions): Express {
     }
   });
 
-  // 4. Management routes
+  // 6. Management routes
   // Scenario endpoints support up to 1 MiB decoded UTF-8 response bodies.
   // In the worst case where a 1 MiB response body consists of escaped control
   // characters (e.g. \u0001 requiring 6 ASCII bytes per character in JSON), the
@@ -176,7 +204,7 @@ export function createApp(options: AppOptions): Express {
     });
   });
 
-  // 5–7. Public mock serving: /mock rate limiter -> /mock JSON parser -> mock router
+  // 7–9. Public mock serving: /mock rate limiter -> /mock JSON parser -> mock router
   if (options.db) {
     const mockRateLimiter = createMockRateLimiter(options.mockRateLimit);
     app.use(
@@ -191,8 +219,10 @@ export function createApp(options: AppOptions): Express {
     );
   }
 
-  // Safe error handler: catch malformed JSON and prevent leaking internal stack traces
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  // Safe error handler: catch malformed JSON, keep responses generic, and log
+  // one redacted structured record. No stack trace or internal detail is ever
+  // returned to the client.
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     if (
       err instanceof SyntaxError &&
       "status" in err &&
@@ -233,10 +263,12 @@ export function createApp(options: AppOptions): Express {
     // a generic body. Constraint violations, invalid SQL, and programming errors
     // fall through to the generic 500 below.
     if (isDatabaseUnavailableError(err)) {
-      console.error(
-        "Database temporarily unavailable while handling a request:",
-        describeDatabaseError(err),
-      );
+      // Code only: the driver message embeds the host, port, and sometimes the
+      // failing statement, so it must not reach the log.
+      logger.error("database_unavailable", {
+        requestId: getRequestId(req),
+        databaseError: describeDatabaseError(err),
+      });
       res.status(503).json({
         error: "Service Unavailable",
         message: "Database temporarily unavailable",
@@ -244,10 +276,13 @@ export function createApp(options: AppOptions): Express {
       return;
     }
 
-    console.error(
-      "Unhandled request error:",
-      err instanceof Error ? err.message : err,
-    );
+    // The stack is written server-side only and passes through redaction first.
+    logger.error("request_failed", {
+      requestId: getRequestId(req),
+      errorName: toSafeErrorName(err),
+      message: toSafeErrorMessage(err),
+      stack: toSafeErrorStack(err),
+    });
     res.status(500).json({
       error: "Internal Server Error",
       message: "An unexpected error occurred",

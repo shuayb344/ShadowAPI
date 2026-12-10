@@ -16,6 +16,9 @@ import {
 import type { CorsMatchResult } from "../cors/cors.types.js";
 import { recordMockRequestHistory } from "../history/history.service.js";
 import type { PendingHistoryTracker } from "../history/history.tracker.js";
+import { getDefaultLogger } from "../logging/logger.js";
+import { toSafeErrorMessage } from "../logging/redaction.js";
+import { getRequestId } from "../logging/request-id.middleware.js";
 import { admitProjectRequest } from "../quota/quota.service.js";
 import { normalizeRoutePath, RoutePathError } from "../routes/routes.utils.js";
 import { isProhibitedResponseHeader } from "../scenarios/response-headers.js";
@@ -219,8 +222,17 @@ export async function defaultMockDispatchHandler(
   const scenario =
     req.mockContext.selectedScenario ?? req.mockContext.defaultScenario;
 
-  // Invariant check: Every active route must resolve to a valid scenario
+  // Invariant check: Every active route must resolve to a valid scenario.
+  // This must never happen, so it is recorded with safe identifiers only: no
+  // request body, query values, headers, or API keys.
   if (!scenario) {
+    getDefaultLogger().error("mock_dispatch_missing_scenario", {
+      requestId: getRequestId(req as unknown as Request),
+      method: req.method.toUpperCase(),
+      endpointPublicId: req.mockContext?.endpoint?.publicId,
+      routeId: req.mockContext?.route?.id,
+      path: req.mockContext?.normalizedPath,
+    });
     res.status(500).json({
       error: "Internal Server Error",
       message: "An unexpected error occurred",
@@ -719,10 +731,10 @@ export function createMockRouter(options: MockRouterOptions): Router {
           void options.historyTracker.track(historyWrite);
         } else {
           historyWrite.catch((err) => {
-            console.error(
-              "Failed to record request history:",
-              err instanceof Error ? err.message : err,
-            );
+            getDefaultLogger().error("mock_history_write_failed", {
+              requestId: getRequestId(req),
+              message: `Failed to record request history: ${toSafeErrorMessage(err)}`,
+            });
           });
         }
       };

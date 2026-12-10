@@ -7,6 +7,12 @@ declare global {
     interface Request {
       user?: BetterAuthSession["user"];
       session?: BetterAuthSession["session"];
+      /**
+       * Correlation identifier assigned by the request-ID middleware. It is
+       * for logging only and never affects authentication, authorization,
+       * rate limiting, or routing.
+       */
+      id?: string;
     }
   }
 }

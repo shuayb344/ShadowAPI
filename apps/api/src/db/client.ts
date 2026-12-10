@@ -8,6 +8,7 @@ import {
   DEFAULT_DATABASE_STATEMENT_TIMEOUT_MS,
   type DatabaseConfig,
 } from "./config.js";
+import { getDefaultLogger } from "../logging/logger.js";
 import { describeDatabaseError } from "./errors.js";
 import * as schema from "./schema.js";
 
@@ -63,13 +64,14 @@ export function createDatabaseConnection(
   // An idle pooled client can fail independently of any request (server restart,
   // network drop, terminated backend). pg-pool re-emits that error on the pool,
   // and an unhandled `error` event would terminate the process, so log a
-  // sanitized line and let pg-pool discard the client and open a new one. No
-  // process.exit(), no pool.end(), no manual reconnection.
+  // sanitized structured record and let pg-pool discard the client and open a
+  // new one. No process.exit(), no pool.end(), no manual reconnection.
   pool.on("error", (error: unknown) => {
-    console.error(
-      "Unexpected error on an idle PostgreSQL client:",
-      describeDatabaseError(error),
-    );
+    getDefaultLogger().error("database_pool_idle_client_error", {
+      // Code only: the driver message embeds the host, port, and sometimes the
+      // failing statement, so it must not reach the log.
+      databaseError: describeDatabaseError(error),
+    });
   });
 
   const db = drizzle(pool, { schema });

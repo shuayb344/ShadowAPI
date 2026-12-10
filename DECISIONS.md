@@ -1185,6 +1185,56 @@ deployment (Phase 6).
 
 ---
 
+## ADR-026 — Structured logging, request correlation, and redaction
+
+- **Status:** Accepted — implemented and locally verified; not committed, not pushed, and deployment is
+  not verified
+- **Context:** Logging was ad-hoc `console.*` output with no log level, no correlation between a
+  client report and a server record, no completion record per request, and no central redaction.
+  Some paths logged nothing at all: a missing default scenario returned a generic `500` silently, and
+  the retention scheduler logged a raw `Error`. Free-text error messages could carry a connection URL
+  or a token into the logs.
+- **Decision:**
+  - A small in-repository logger writes one JSON object per line to stdout (`debug`, `info`, `warn`) or
+    stderr (`error`). Every record carries `time`, `level`, `service` (`shadowapi-api`), `event`, and
+    `requestId` when one is available. The level comes from `LOG_LEVEL` (`debug`, `info`, `warn`, or
+    `error`; default `info`), validated at startup. No logging dependency is added; the implementation
+    uses Node.js built-ins (`crypto.randomUUID`, `JSON`) and lives in `apps/api/src/logging/`.
+  - Request correlation: the first middleware accepts an incoming `X-Request-Id` only when it matches
+    `^[A-Za-z0-9._-]{1,128}$`, otherwise it generates a UUID. The ID is attached to `req.id` and
+    returned in the `X-Request-Id` response header on success and error responses. It is never used
+    for authentication, authorization, rate limiting, routing, or trust.
+  - One `request_completed` record per request carries the request ID, method, path without its query
+    string, status code, and duration. `/health` is skipped. `finish` and `close` are both observed so
+    an aborted connection is recorded exactly once.
+  - Central redaction (`apps/api/src/logging/redaction.ts`) hides the values of sensitive keys at any
+    depth and scrubs credential shapes from free text: PostgreSQL connection URLs, URL credentials,
+    bearer tokens, `sh_live_`/`sk_live_` style API keys, JSON Web Tokens, and `password=`/`token=`
+    assignments. Request and response bodies, headers, cookies, query strings, API keys, and IP
+    addresses are never logged.
+  - The final error handler keeps its classification. A database-unavailable error still returns `503`
+    and logs the SQLSTATE or socket code only; an unexpected error still returns the generic `500`, and
+    logs `request_failed` with the error name, redacted message, and a server-side stack trace. No
+    stack trace, error message, SQL, host, or credential is returned to a client.
+  - Existing injectable `log`/`logError` seams in readiness, shutdown, history tracking, and the
+    retention scheduler are kept; only their default implementations write structured records.
+  - `describeDatabaseError()` sanitization is unchanged and remains the only database error description
+    written to a log. The retention scheduler no longer logs a raw `Error`.
+- **Reasoning / trade-offs:** A ~100-line logger keeps the dependency surface and the runtime cost
+  small, and the writers, clock, and level are injectable so tests are deterministic. Key redaction is
+  substring-based, so a harmless key that contains `token` or `secret` is over-redacted; that is
+  preferable to a leak. Text redaction is best-effort and cannot recognize every possible secret
+  format, and it never replaces the rule that sensitive data must not be logged in the first place.
+  Reusing an incoming `X-Request-Id` keeps correlation across proxies, so it is restricted to a
+  conservative character set and length; it is never treated as trusted input.
+- **Consequences:** Records are JSON lines, so a log platform can index `event`, `requestId`, and
+  `level` directly. Health-check traffic stays out of the log. The startup message no longer claims the
+  API listens on localhost; it logs the configured port and mode. No pino/winston migration path is
+  proposed for now; adding one later would replace `logger.ts` behind the same interface. Render and
+  Vercel log-drain configuration and the real deployment remain unverified.
+
+---
+
 ## Decision status summary
 
 | ADR | Topic | Status |
@@ -1214,3 +1264,4 @@ deployment (Phase 6).
 | 023 | Signed client-IP forwarding and Express authentication rate limiting | Accepted — Tasks 1B-1 through 1B-3B implemented and locally verified (uncommitted; production deployment verification pending) |
 | 024 | Separate liveness and readiness probes | Accepted — implemented and locally verified (uncommitted; `/health` recommended for Render, dashboard configuration unverified) |
 | 025 | Production environment validation | Accepted — implemented and locally verified; deployment unverified |
+| 026 | Structured logging, request IDs, and redaction | Accepted — implemented and locally verified; deployment unverified |

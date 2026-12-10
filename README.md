@@ -99,7 +99,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | CI | GitHub Actions | Workflow committed (`.github/workflows/ci.yml`) with parallel API (PostgreSQL 17 service) and Web jobs; locally validated (remote GitHub execution unverified) |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`) | Implemented |
 
-See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-025).
+See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-026).
 
 ## Development prerequisites
 
@@ -183,6 +183,7 @@ npm run build
 |---|---|---|
 | `NODE_ENV` | API and web server | Allowed at API startup: exactly `development`, `test`, or `production`. The development entry supplies `development` when absent; production must set `production`. Missing, unknown, or whitespace-padded values fail startup. Next.js sets it for its own commands. |
 | `PORT` | API server | Optional HTTP port; defaults to `3001`. Render normally supplies its own value. |
+| `LOG_LEVEL` | API server | Optional minimum structured log level: `debug`, `info`, `warn`, or `error` (default `info`). Any other value fails startup. |
 | `DATABASE_URL` | API server | Connection string for primary database (`shadowapi_dev`). Non-local hosts require `sslmode=verify-full`. |
 | `TEST_DATABASE_URL` | Integration tests | Connection string for dedicated test database (`shadowapi_test`). Must be a loopback host unless `ALLOW_REMOTE_TEST_DATABASE=true`, and then requires `sslmode=verify-full`. |
 | `ALLOW_REMOTE_TEST_DATABASE` | Database tests | Safety flag (`true`/`false`). Must be `false` unless explicitly testing against remote DB. |
@@ -370,11 +371,59 @@ API startup. Graceful shutdown (`SIGINT`/`SIGTERM`) stops background jobs, close
 drains pending history work, and closes the single pool with `pool.end()`; only a shutdown stuck
 past the deadline forces `process.exit(1)`.
 
+### Structured logging and request correlation
+
+The API writes one JSON object per line, using no logging dependency. The implementation is in
+`apps/api/src/logging/`. Every record carries `time`, `level`, `service` (`shadowapi-api`), `event`,
+`requestId` when one is available, and the fields supplied for that event. `debug`, `info`, and
+`warn` go to stdout; `error` goes to stderr. `LOG_LEVEL` sets the minimum level (`debug`, `info`,
+`warn`, or `error`; default `info`). An invalid value fails startup validation, and the error message
+names the variable only.
+
+Request correlation:
+
+- Every request gets an ID. An incoming `X-Request-Id` is reused only when it matches
+  `^[A-Za-z0-9._-]{1,128}$`; otherwise a UUID is generated with `crypto.randomUUID()`. Duplicate,
+  blank, oversized, and control-character values are replaced.
+- The ID is attached to `req.id` and returned in the `X-Request-Id` response header on success and
+  error responses, including `404`, `413`, `429`, `500`, and `503`.
+- The ID is for correlation only. It never affects authentication, authorization, rate limiting,
+  routing, or trust.
+
+One `request_completed` record is written per request with the request ID, HTTP method, path without
+its query string, status code, and duration in milliseconds. The path is percent-decoded for the log
+and then redacted, so an encoded credential is hidden even when another part of the path is malformed.
+Malformed escapes stay literal. The request URL used for routing is never changed. `/health` is skipped
+to keep health-check traffic out of the logs. An aborted connection is recorded once with `aborted: true`.
+
+Redaction policy:
+
+- The value of a sensitive key (`authorization`, `cookie`, `set-cookie`, `password`, `token`,
+  `secret`, `apiKey`, `x-api-key`, `databaseUrl`, and similar) becomes `[REDACTED]` at any nesting
+  depth.
+- Free-text fields are scrubbed for PostgreSQL connection URLs, URL credentials, bearer tokens,
+  `sh_live_`/`sk_live_` style API keys, JSON Web Tokens, and `password=`/`token=` style assignments.
+- Request bodies, response bodies, headers, cookies, query strings, API keys, and IP addresses must
+  never be logged. Redaction is a safety net, not permission, and it cannot detect every possible
+  secret format.
+
+An unexpected request error writes `request_failed` with the request ID, error name, redacted message,
+and a server-side stack trace. A database-unavailable error keeps the `503` response and writes
+`database_unavailable` with the SQLSTATE or socket code only — never the driver message, host, URL, or
+SQL. Client responses stay generic: no stack trace, error message, SQL, host, or credential is
+returned.
+
 ## Testing status
 
 The repository maintains automated test suites across both workspaces:
 - **Backend (`apps/api`):** Latest verified Task 4B.2 baseline: **32 test files, 1,273 passing API tests**, including PostgreSQL integration tests, 43 evaluator unit tests, mock integration tests (including Suite 13 CORS runtime and Suite 14 API key runtime), 21 quota tests, history tests (including `history.tracker.test.ts` shutdown draining), 90 CORS tests, 53 API key tests, and 8 account deletion cascade tests.
   - `src/health/readiness.test.ts` (12 tests): `SELECT 1` success, acquisition and query failures, the 2,000 ms deadline before and during acquisition/query, late-client release without a query, no query after an expired deadline, connection destruction on query timeout, a fresh probe after a timeout, single-flight behavior, timer cleanup, and sanitized transition-only logging.
+  - `src/logging/logger.test.ts` (32 tests): level validation and filtering, record shape and key order, one JSON record per line, stdout/stderr selection, deterministic timestamps, reserved-key protection, and safe handling of supplied fields without input mutation.
+  - `src/logging/redaction.test.ts` (46 tests): sensitive-key detection, nested objects and arrays, PostgreSQL URLs, URL credentials, bearer tokens, provider-style API keys, JSON Web Tokens, free-text scrubbing, depth and length bounds, prototype-pollution keys, and no input mutation.
+  - `src/logging/request-id.middleware.test.ts` (23 tests): valid reuse, UUID generation, invalid/blank/oversized/control-character/repeated values, unique IDs, and the response header on success and error responses.
+  - `src/logging/request-log.middleware.test.ts` (12 tests): method/path/status/duration fields, query-string exclusion, no headers or bodies, duplicate finish/close suppression, aborted connections, and `/health` exclusion.
+  - `src/logging/request-logging.integration.test.ts` (9 tests): `X-Request-Id` on `200`/`404`/`413`/`429`/`503` responses, completion records, `/health` exclusion, `request_failed` fields, credential redaction, and the code-only `database_unavailable` record.
+  - `src/logging/call-sites.test.ts` (5 tests): structured readiness, history tracker, and retention scheduler logging with sanitized database descriptions.
   - `src/api-keys/api-keys.utils.test.ts` (13 tests): CSPRNG entropy, prefix formatting, base64url charset, SHA-256 digest determinism, display prefixes, and expiration boundaries.
   - `src/api-keys/api-keys.schema.test.ts` (19 tests): UUID parameter validation, name trimming and length limits, future expiration date validation with `Z` and offsets, past date rejection, and strict object enforcement.
   - `src/api-keys/api-keys.integration.test.ts` (21 tests): real PostgreSQL integration tests verifying authentication, parameter/body validation, tenant isolation, one-time raw key disclosure, hash-only DB storage, descending list ordering, idempotent revocation (`COALESCE`), hard deletion (204), and parent endpoint cascade deletion.
@@ -430,7 +479,7 @@ The repository maintains automated test suites across both workspaces:
   - `src/components/ui/` (`Button.test.tsx` [8], `Input.test.tsx` [4], `Select.test.tsx` [3], `Badge.test.tsx` [2], `Dialog.test.tsx` [8], `Drawer.test.tsx` [5]): reusable UI primitive unit and accessibility tests.
   - `src/components/shell/__tests__/` (`AppShell.test.tsx` [8], `Navigation.test.tsx` [4], `ProjectProvider.test.tsx` [17], `ShellProjectManagement.test.tsx` [6]): authenticated shell, navigation, `ProjectProvider` CRUD/persistence, and shell project management integration tests.
   - `src/components/projects/__tests__/ProjectDialogs.test.tsx` (13 tests): project create/rename/delete dialogs and empty-state tests.
-- **Verification baseline:** The latest verified Task 4B.2 API baseline passed **1,273 API tests across 32 test files** (0 failures), and API TypeScript typecheck and production build passed inside a clean **Node 22.23.5 Docker** container. On `bedacc0`, `apps/web` passed **262 tests across 24 test files** (0 failures) along with `tsc` typecheck and `next build`.
+- **Verification baseline:** With Task 1H structured logging, the API suite passed **1,755 tests across 48 test files** (0 failures), and the API TypeScript typecheck and production build passed locally. The earlier Task 4B.2 baseline passed **1,273 API tests across 32 test files** (0 failures) with typecheck and production build inside a clean **Node 22.23.5 Docker** container. On `bedacc0`, `apps/web` passed **262 tests across 24 test files** (0 failures) along with `tsc` typecheck and `next build`.
 
 ## Current status and limitations
 
@@ -449,7 +498,7 @@ The repository maintains automated test suites across both workspaces:
 - `PRODUCT_BRIEF.md` — Product requirements, workflow, and limits.
 - `ROADMAP.md` — Phased implementation plan and exit criteria.
 - `PROJECT_STATUS.md` — Evidence-based implementation status and verified accomplishments.
-- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-025).
+- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-026).
 
 ## License
 

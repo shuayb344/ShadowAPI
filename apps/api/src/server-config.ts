@@ -1,4 +1,10 @@
 import { validateClientIpSigningSecret } from "./auth/client-ip-signature.js";
+import {
+  DEFAULT_LOG_LEVEL,
+  INVALID_LOG_LEVEL_MESSAGE,
+  isLogLevel,
+  type LogLevel,
+} from "./logging/logger.js";
 
 const DEFAULT_PORT = 3001;
 const MIN_PORT = 1;
@@ -68,6 +74,27 @@ export function applyDevelopmentDefault(
   if (env.NODE_ENV === undefined) {
     env.NODE_ENV = "development";
   }
+}
+
+/**
+ * Reads and validates the `LOG_LEVEL` environment variable.
+ *
+ * Defaults to `info` when the variable is omitted. Any other value than
+ * `debug`, `info`, `warn`, or `error` fails startup validation. The error
+ * message names the variable only and never echoes the supplied value.
+ */
+export function getLogLevel(env: NodeJS.ProcessEnv = process.env): LogLevel {
+  const raw = env.LOG_LEVEL;
+
+  if (raw === undefined) {
+    return DEFAULT_LOG_LEVEL;
+  }
+
+  if (!isLogLevel(raw)) {
+    throw new Error(INVALID_LOG_LEVEL_MESSAGE);
+  }
+
+  return raw;
 }
 
 export interface MockRateLimitConfig {

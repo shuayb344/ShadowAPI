@@ -1,7 +1,9 @@
 import { asc, inArray, lt, sql } from "drizzle-orm";
 
 import type { Database } from "../db/client.js";
+import { describeDatabaseError } from "../db/errors.js";
 import { requestHistory } from "../db/schema.js";
+import { getDefaultLogger } from "../logging/logger.js";
 import type { PruneHistoryOptions, PruneHistoryResult } from "./history.types.js";
 
 /** Default retention period in calendar days (approved in ADR-013, ADR-016). */
@@ -202,8 +204,15 @@ export function createRetentionScheduler(
     initialDelayMs = DEFAULT_SCHEDULER_INITIAL_DELAY_MS,
     intervalMs = DEFAULT_SCHEDULER_INTERVAL_MS,
     enabled = true,
-    log = (msg) => console.log(msg),
-    logError = (msg, err) => console.error(msg, err),
+    log = (msg) =>
+      getDefaultLogger().info("history_retention_cleanup", { message: msg }),
+    logError = (msg, err) =>
+      // Never log the raw error: a database failure carries the host, URL, and
+      // sometimes the failing statement.
+      getDefaultLogger().error("history_retention_cleanup_failed", {
+        message: msg,
+        databaseError: describeDatabaseError(err),
+      }),
   } = options;
 
   let timer: NodeJS.Timeout | null = null;

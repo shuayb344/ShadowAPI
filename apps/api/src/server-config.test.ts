@@ -1,17 +1,53 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { INVALID_LOG_LEVEL_MESSAGE } from "./logging/logger.js";
 import {
   DEFAULT_MOCK_RATE_LIMIT_MAX,
   DEFAULT_MOCK_RATE_LIMIT_WINDOW_MS,
   DEFAULT_TRUST_PROXY_HOPS,
   applyDevelopmentDefault,
   getAuthProxyClientIpConfig,
+  getLogLevel,
   getMockRateLimitConfig,
   getNodeEnv,
   getPort,
   getTrustProxyHops,
   resolveTrustProxySetting,
 } from "./server-config.js";
+
+describe("getLogLevel", () => {
+  it("defaults to info when LOG_LEVEL is absent", () => {
+    expect(getLogLevel({})).toBe("info");
+  });
+
+  it.each(["debug", "info", "warn", "error"])(
+    "accepts the supported level %j",
+    (value) => {
+      expect(getLogLevel({ LOG_LEVEL: value })).toBe(value);
+    },
+  );
+
+  it.each(["", " ", "verbose", "INFO", " info", "info ", "trace", "silent"])(
+    "rejects the invalid level %j without echoing it",
+    (value) => {
+      expect(() => getLogLevel({ LOG_LEVEL: value })).toThrow(
+        INVALID_LOG_LEVEL_MESSAGE,
+      );
+
+      let message = "";
+      try {
+        getLogLevel({ LOG_LEVEL: value });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+
+      expect(message).toBe(INVALID_LOG_LEVEL_MESSAGE);
+      if (value.trim().length > 0 && value.trim() !== "info") {
+        expect(message).not.toContain(value.trim());
+      }
+    },
+  );
+});
 
 describe("getNodeEnv", () => {
   it("rejects a missing NODE_ENV", () => {
