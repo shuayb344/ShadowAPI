@@ -280,7 +280,7 @@ quotas are enforced; the built-in tester executes and displays mock requests.
 > and 8 PostgreSQL integration tests, executing out-of-band via background scheduler with initial startup delay (10s) and hourly recurring runs,
 > bounded batching (500 records per batch, max 10 batches per run), transaction-level PostgreSQL advisory locks (`pg_try_advisory_xact_lock`),
 > graceful shutdown integration in `apps/api/src/shutdown.ts` (including pending history-write tracking and draining via `apps/api/src/history/history.tracker.ts` between HTTP server closure and database pool closure), and exact boundary enforcement.
-> Stage 1 execution infrastructure of the built-in request tester (`POST /api/test-mock`, `apps/web/src/lib/test-runner.ts`, and `apps/web/src/lib/api/test-mock.ts`) and **Task 2A security hardening** (committed in `8fc92e6`) are complete. **Task 2B (the Request Tester UI)** (`Sidebar.tsx`, `DashboardOverviewStats.tsx`, `RequestBuilder.tsx`, `ResponseInspector.tsx`, and `(app)/tester/page.tsx`) is implemented and locally verified (uncommitted on top of `8fc92e6`: 445 passing frontend tests across 37 files, TypeScript typecheck, production build, and `git diff --check`; live multi-process integration remains unverified).
+> Stage 1 execution infrastructure of the built-in request tester (`POST /api/test-mock`, `apps/web/src/lib/test-runner.ts`, and `apps/web/src/lib/api/test-mock.ts`) and **Task 2A security hardening** (committed in `8fc92e6`) are complete. **Task 2B (the Request Tester UI)** (`Sidebar.tsx`, `DashboardOverviewStats.tsx`, `RequestBuilder.tsx`, `ResponseInspector.tsx`, and `(app)/tester/page.tsx`) is implemented, locally verified, and committed in `0611690` on top of `8fc92e6` (445 passing frontend tests across 37 files, TypeScript typecheck, production build, and `git diff --check`; live multi-process integration remains unverified).
 > The endpoint detail page's read-only, paginated request-history view is implemented and locally verified (`apps/web/src/components/endpoints/RequestHistorySection.tsx`, committed in `c1b5dc9`). Dashboard Task 1 (Overview Statistics: `DashboardOverviewStats.tsx`, committed in `cdb5fbf`) and Dashboard Task 2 (Recent Projects + Endpoints Summary: `RecentProjectsPanel.tsx`, `DashboardEndpointsPanel.tsx`, committed in `2f938df`) are complete. Recent Requests, API Keys UI, CORS UI, and frontend account deletion remain outstanding; nothing has been deployed. Phase 4 is not complete.
 
 Tasks:
@@ -296,7 +296,7 @@ Tasks:
 - Implement the built-in request tester:
   - **Stage 1 (Execution infrastructure):** Complete (`POST /api/test-mock`, `apps/web/src/lib/test-runner.ts`, and `apps/web/src/lib/api/test-mock.ts`).
   - **Task 2A (Security hardening):** Complete (committed in `8fc92e6`; `POST /api/test-mock` requires UUID `projectId` and `endpointId`, forwards session cookie to Express `GET /api/projects/:projectId/endpoints/:endpointId`, enforces Better Auth session + endpoint/project ownership, and executes `/mock` strictly with Express's authoritative `endpoint.publicId` without Express or schema changes; baseline: 426 passing frontend tests across 34 files).
-  - **Task 2B (Request Tester UI):** Complete locally / uncommitted on top of `8fc92e6` (`Sidebar.tsx` + `DashboardOverviewStats.tsx` `/tester` navigation, `RequestBuilder.tsx`, `ResponseInspector.tsx`, and `(app)/tester/page.tsx` integrating `validateAndBuildTestMockRequest`, `api.testMock.execute()`, `?endpointId=` preselection with active-project fallback, real `AbortController` cancellation, project-switch stale protection, and all 7 `TestMockOutcome` displays without backend changes or invented configured delay values; verified with 445 passing frontend tests across 37 files, TypeScript typecheck, production build, and `git diff --check`; live multi-process integration remains unverified).
+  - **Task 2B (Request Tester UI):** Complete (committed in `0611690` on top of `8fc92e6`; `Sidebar.tsx` + `DashboardOverviewStats.tsx` `/tester` navigation, `RequestBuilder.tsx`, `ResponseInspector.tsx`, and `(app)/tester/page.tsx` integrating `validateAndBuildTestMockRequest`, `api.testMock.execute()`, `?endpointId=` preselection with active-project fallback, real `AbortController` cancellation, project-switch stale protection, and all 7 `TestMockOutcome` displays without backend changes or invented configured delay values; verified with 445 passing frontend tests across 37 files, TypeScript typecheck, production build, and `git diff --check`; live multi-process integration remains unverified).
 - Add frontend history dashboard views (complete: read-only, paginated history section integrated into the endpoint detail page; endpoint detail history verified in `c1b5dc9`; historical Task 1 suite baseline: 34 files / 412 tests).
 - Test history failures, failure simulations, and quota correctness (complete: verified across unit, integration, and router suites; 66 tests in `src/history/`, 21 in `src/quota/`, and 101 in `src/mock/`).
 
@@ -317,7 +317,7 @@ Tasks:
 
 ## Phase 5 — Hardening and documentation
 
-> **Progress note (Task 1I, local and uncommitted):** management API hardening is implemented — explicit
+> **Progress note (Task 1I, committed in `6d7bc6f`):** management API hardening is implemented — explicit
 > ingress timeouts, authenticated per-user management rate limiting, pagination on five collection
 > endpoints, creation caps enforced transactionally, authentication before the 8 MiB scenario parser, and
 > 503/504 classification for pool-acquisition and statement timeouts (ADR-027). Load testing, multi-instance
@@ -337,7 +337,7 @@ Tasks:
   - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: committed in `e614e2c`).
   - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (complete: origin matching, preflight 204 short-circuit before quota/history, malformed header 400s, Vary merging, and scenario header protection verified with 23 integration and 43 unit tests; committed in `5e0b14b`).
 - Review security limits (stream-enforced body caps, rate limits, headers):
-  - Task 1B (Authentication proxy security & authentication rate limiting): Complete locally and independently reviewed (uncommitted; ADR-023): HMAC-SHA256 client-IP signing in Next.js (`auth-proxy.ts`), fail-closed Express verification (`client-ip-middleware.ts`), secret rotation support, and category-based Express auth rate limiting (`auth-rate-limit.middleware.ts`) replacing Better Auth's built-in limiter. Production deployment and hosted header verification remain pending in Phase 6.
+  - Task 1B (Authentication proxy security & authentication rate limiting): Complete, independently reviewed, and committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d` (ADR-023): HMAC-SHA256 client-IP signing in Next.js (`auth-proxy.ts`), fail-closed Express verification (`client-ip-middleware.ts`), secret rotation support, and category-based Express auth rate limiting (`auth-rate-limit.middleware.ts`) replacing Better Auth's built-in limiter. Production deployment and hosted header verification remain pending in Phase 6.
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
 - Document the API and configuration behavior.
@@ -350,7 +350,7 @@ Tasks:
 - [x] CORS preflight requests are intercepted by middleware without consuming quota or creating
       execution history (test observed: verified in Suite 13 of `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed in `apps/api/src/mock/mock.integration.test.ts`).
-- [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, ADR-023; uncommitted; hosted header and deployment smoke tests remain pending in Phase 6).
+- [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d`; ADR-023; hosted header and deployment smoke tests remain pending in Phase 6).
 - [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
 - [ ] Critical end-to-end workflows are covered by automated tests.
 - [ ] API and configuration behavior is documented.

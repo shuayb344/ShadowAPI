@@ -224,7 +224,7 @@ deployment (Phase 6).
 
 ## ADR-007 — Best-effort asynchronous request history without a queue
 
-- **Status:** Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, seven-day request-history retention cleanup service and scheduler, endpoint-level frontend history view, and Request Tester UI implemented and locally verified (Request Tester UI uncommitted; live multi-process verification pending)
+- **Status:** Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, seven-day request-history retention cleanup service and scheduler, endpoint-level frontend history view, and Request Tester UI implemented, locally verified, and committed (live multi-process verification pending)
 - **Context:** History is required in the first release, but blocking responses on persistence is
   undesirable and a broker/worker is out of scope.
 - **Decision:** After preparing/sending the mock response, record history asynchronously in the
@@ -260,8 +260,8 @@ deployment (Phase 6).
   - **In-Process Scheduler:** Runs cleanup once 10 seconds after HTTP server starts (`initialDelayMs = 10,000`), then hourly (`intervalMs = 3,600,000`). Enforces local `isRunning` overlap guard. All timers use `.unref()` so background intervals do not keep the Node process alive artificially.
   - **Graceful Shutdown:** Extended `ShutdownDependencies` with `stopBackgroundJobs?: () => Promise<void> | void` and `drainPendingWork?: () => Promise<void>` (`34fcaae`, backed by `apps/api/src/history/history.tracker.ts`). Graceful shutdown invokes `retentionScheduler.stop()`, closes the HTTP server, drains all pending mock history writes, and then closes the database connection pool.
   - **Non-blocking & Safe:** Deletion runs completely decoupled from public mock serving. Failures are caught with `.catch(...)` and logged via `console.error` without throwing unhandled rejections or terminating the API server.
-  - **Frontend dashboard view (2026-12-06):** Implemented `apps/web/src/components/endpoints/RequestHistorySection.tsx` and mounted it on the endpoint detail page. The read-only view requests 20 metadata-only records per page and supports loading, empty, error/retry, and previous/next pagination states. It handles endpoint/project changes and stale request cancellation. Verified with 7 dedicated component tests, the full frontend suite (33 files, 377 tests), frontend typecheck, and production build. This is local verification; the change has not been committed or deployed.
-  - **Related frontend Request Tester UI:** Implemented locally on `/tester` under ADR-022 (uncommitted on top of `8fc92e6`); live multi-process integration remains unverified.
+  - **Frontend dashboard view (2026-12-06):** Implemented `apps/web/src/components/endpoints/RequestHistorySection.tsx` and mounted it on the endpoint detail page. The read-only view requests 20 metadata-only records per page and supports loading, empty, error/retry, and previous/next pagination states. It handles endpoint/project changes and stale request cancellation. Verified with 7 dedicated component tests, the full frontend suite (33 files, 377 tests), frontend typecheck, and production build. This is local verification; the change is committed in `c1b5dc9` and is not deployed.
+  - **Related frontend Request Tester UI:** Implemented on `/tester` under ADR-022 (committed in `0611690` on top of `8fc92e6`); live multi-process integration remains unverified.
   - **Verified:** 18 tests (10 unit tests in `history.retention.test.ts` and 8 PostgreSQL integration tests in `history.retention.integration.test.ts`).
 
 ## ADR-008 — Proposed deployment targets and free-tier validation
@@ -1039,7 +1039,7 @@ deployment (Phase 6).
 
 ## ADR-022 — Built-in request tester execution runner and server route
 
-- **Status:** Accepted (Stage 1 execution infrastructure and Task 2A security hardening committed in `8fc92e6`; Task 2B Request Tester UI implemented locally)
+- **Status:** Accepted (Stage 1 execution infrastructure and Task 2A security hardening committed in `8fc92e6`; Task 2B Request Tester UI committed in `0611690`)
 - **Context:** The built-in request tester needs to safely execute HTTP requests from the Next.js frontend against the Express mock engine on behalf of developers inspecting mock behaviors. Running requests directly from the user's browser would subject tester requests to browser CORS restrictions, prevent inspection of forbidden headers, and risk SSRF or path traversal if not strictly mediated.
 - **Decision:**
   - **Architecture:** Browser client communicates with a secure Next.js server route (`POST /api/test-mock`), which executes upstream requests against the Express mock engine (`/mock/:publicId/:path`) via a dedicated server-side execution runner (`apps/web/src/lib/test-runner.ts`).
@@ -1085,13 +1085,13 @@ deployment (Phase 6).
     - **Navigation & Entry Points:** Added `Request Tester` (`/tester`) to shared `NAV_ITEMS` in `apps/web/src/components/shell/Sidebar.tsx` (updating desktop sidebar, mobile navigation, and Topbar breadcrumbs) and replaced the disabled Dashboard `"Coming soon"` action in `apps/web/src/components/dashboard/DashboardOverviewStats.tsx` with a `Link` to `/tester`.
     - **Authenticated `/tester` Workbench:** Created `apps/web/src/app/(app)/tester/page.tsx` wrapping `RequestTesterWorkbench` in `<Suspense>` for `useSearchParams()` App Router prerendering, pairing `RequestBuilder` (`apps/web/src/components/tester/RequestBuilder.tsx`) and `ResponseInspector` (`apps/web/src/components/tester/ResponseInspector.tsx`) in a responsive two-column grid (`xl:grid-cols-12`).
     - **Validation Reuse, Preselection & Lifecycle Safety:** `RequestBuilder` reuses `validateAndBuildTestMockRequest`, loads enabled and disabled endpoints for `activeProjectId`, supports optional `?endpointId=` preselection with fallback when absent from the active project, disables bodies for `GET`/`HEAD`, preserves repeatable query/header rows, and surfaces omitted restricted headers. Execution passes an `AbortController` signal to `api.testMock.execute()`, supports explicit client cancellation, aborts and discards out-of-order responses across project switches or unmounts, renders all 7 `TestMockOutcome` variants plus repeated response headers and JSON/raw/empty bodies, and does not invent unavailable configured delay values.
-  - **Implementation Status:** Stage 1 (server execution runner) and Task 2A (authenticated ownership hardening, committed in `8fc92e6`) are complete, and Task 2B (Request Tester UI, uncommitted on top of `8fc92e6`) is implemented and locally verified with 7 `RequestBuilder` tests, 4 `ResponseInspector` tests, and 7 `/tester` page integration tests (alongside updated navigation and dashboard tests) within a full frontend suite pass of **445 tests across 37 files**, `tsc`, `next build`, and `git diff --check`. Live multi-process integration across browser, `/api/test-mock`, Express, and PostgreSQL remains unverified. **Nothing is deployed.**
+  - **Implementation Status:** Stage 1 (server execution runner) and Task 2A (authenticated ownership hardening, committed in `8fc92e6`) are complete, and Task 2B (Request Tester UI, committed in `0611690` on top of `8fc92e6`) is implemented and locally verified with 7 `RequestBuilder` tests, 4 `ResponseInspector` tests, and 7 `/tester` page integration tests (alongside updated navigation and dashboard tests) within a full frontend suite pass of **445 tests across 37 files**, `tsc`, `next build`, and `git diff --check`. Live multi-process integration across browser, `/api/test-mock`, Express, and PostgreSQL remains unverified. **Nothing is deployed.**
 
 ---
 
 ## ADR-023 — Signed client-IP forwarding and Express authentication rate limiting
 
-- **Status:** Accepted — implemented across Tasks 1B-1, 1B-2, 1B-3A, and 1B-3B and locally verified (uncommitted; production deployment verification pending)
+- **Status:** Accepted — implemented across Tasks 1B-1, 1B-2, 1B-3A, and 1B-3B, locally verified, and committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d` (production deployment verification pending)
 - **Context:** Express receives `/api/auth/*` requests through the Next.js same-origin proxy (ADR-004), so raw `req.ip` on Express reflects the proxy rather than the browser client. Relying on unauthenticated forwarding headers (`X-Forwarded-For`, `X-Real-IP`) would allow clients to spoof IPs, while leaving Better Auth's built-in rate limiter enabled behind a proxy would either under-protect or lock out shared proxy traffic. Resolves the open client-IP and authentication rate-limiting item from ADR-004 and ADR-016.
 - **Decision:**
   - **Signed client-IP metadata (Next.js proxy -> Express):**
@@ -1115,7 +1115,7 @@ deployment (Phase 6).
 
 ## ADR-024 — Separate liveness and readiness probes
 
-- **Status:** Accepted — implemented and locally verified (uncommitted)
+- **Status:** Accepted — implemented, locally verified, and committed in `f82263a`
 - **Context:** Render uses an HTTP health-check path both to gate deploys and to restart running
   instances. A database outage does not make the API process unresponsive, and restarting the API
   cannot fix an external database such as Neon. Render times out a probe after about five seconds,
@@ -1149,7 +1149,8 @@ deployment (Phase 6).
 
 ## ADR-025 — Production environment validation contract
 
-- **Status:** Accepted — implemented and locally verified; deployment is not verified
+- **Status:** Accepted — implemented, locally verified, and committed in `b81f5ee`; deployment is not
+  verified
 - **Context:** An absent or unknown `NODE_ENV` previously behaved like non-production and could disable
   signed client-IP enforcement. The web application read `API_BASE_URL` only at request time, so a
   missing production value passed the build and failed every authentication request. The Better Auth
@@ -1187,7 +1188,7 @@ deployment (Phase 6).
 
 ## ADR-026 — Structured logging, request correlation, and redaction
 
-- **Status:** Accepted — implemented and locally verified; not committed, not pushed, and deployment is
+- **Status:** Accepted — implemented, locally verified, committed in `964994a`, and pushed; deployment is
   not verified
 - **Context:** Logging was ad-hoc `console.*` output with no log level, no correlation between a
   client report and a server record, no completion record per request, and no central redaction.
@@ -1237,7 +1238,7 @@ deployment (Phase 6).
 
 ## ADR-027 — HTTP timeouts, management rate limiting, pagination, creation caps, and database timeout classification
 
-- **Status:** Accepted — implemented and locally verified; not committed, not pushed, and deployment is
+- **Status:** Accepted — implemented, locally verified, committed in `6d7bc6f`, and pushed; deployment is
   not verified
 - **Context:** Management endpoints had no rate limit, five collection endpoints returned complete
   collections, creation had no upper bound, the 8 MiB scenario parser ran before authentication, and the
@@ -1329,9 +1330,9 @@ deployment (Phase 6).
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD, route path normalization, route CRUD, and public mock routing with HEAD/GET fallback implemented and verified |
 | 020 | Request admission, quota accounting, and failure simulation | Accepted — atomic monthly quota admission service, failure simulation, and mock serving integration implemented and verified (429 Too Many Requests, HEAD suppression, fail closed) |
 | 021 | Public mock CORS policy and API key authentication | Accepted |
-| 022 | Built-in request tester execution runner and server route | Accepted — Stage 1 + Task 2A committed (`8fc92e6`); Task 2B Request Tester UI implemented locally (live multi-process integration unverified) |
-| 023 | Signed client-IP forwarding and Express authentication rate limiting | Accepted — Tasks 1B-1 through 1B-3B implemented and locally verified (uncommitted; production deployment verification pending) |
-| 024 | Separate liveness and readiness probes | Accepted — implemented and locally verified (uncommitted; `/health` recommended for Render, dashboard configuration unverified) |
+| 022 | Built-in request tester execution runner and server route | Accepted — Stage 1 + Task 2A committed (`8fc92e6`); Task 2B Request Tester UI committed (`0611690`); live multi-process integration unverified |
+| 023 | Signed client-IP forwarding and Express authentication rate limiting | Accepted — Tasks 1B-1 through 1B-3B implemented, locally verified, and committed (`7cb468f`, `40c96fb`, `b277e1d`, `a78a54d`); production deployment verification pending |
+| 024 | Separate liveness and readiness probes | Accepted — implemented, locally verified, and committed (`f82263a`); `/health` recommended for Render, dashboard configuration unverified |
 | 025 | Production environment validation | Accepted — implemented and locally verified; deployment unverified |
 | 026 | Structured logging, request IDs, and redaction | Accepted — implemented and locally verified; deployment unverified |
 | 027 | HTTP timeouts, management rate limiting, pagination, creation caps, and database timeout classification | Accepted — implemented and locally verified; deployment unverified |

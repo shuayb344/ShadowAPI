@@ -470,7 +470,7 @@ The repository maintains automated test suites across both workspaces:
   - `src/history/history.router.integration.test.ts` (37 tests): authenticated request history retrieval, multi-tenant isolation, query parameter validation, and metadata-only projections.
   - `src/history/history.retention.test.ts` (10 tests): retention boundary math, batch limit bounds, and cutoff calculations.
   - `src/history/history.retention.integration.test.ts` (8 tests): PostgreSQL seven-day retention batch deletions, advisory locking, and background scheduler integration.
-- **Frontend (`apps/web`):** Latest verified Task 31 baseline (`bedacc0`): **24 test files, 262 passing tests** (0 failures; `happy-dom`), plus passing TypeScript typecheck and `next build`:
+- **Frontend (`apps/web`):** Latest verified Task 1I baseline: **40 test files, 508 passing tests** (0 failures; `happy-dom`), plus passing TypeScript typecheck and `next build` (the earlier Task 31 baseline at `bedacc0` was 24 test files, 262 passing tests):
   - `src/app/api/auth/[...path]/route.test.ts` (4 tests): Next.js auth proxy route tests.
   - `src/app/api/account/route.test.ts` (5 tests): Next.js account deletion proxy route tests.
   - `src/lib/auth-client.test.ts` (3 tests): shared Better Auth client exports.
@@ -488,7 +488,7 @@ The repository maintains automated test suites across both workspaces:
   - `src/components/ui/` (`Button.test.tsx` [8], `Input.test.tsx` [4], `Select.test.tsx` [3], `Badge.test.tsx` [2], `Dialog.test.tsx` [8], `Drawer.test.tsx` [5]): reusable UI primitive unit and accessibility tests.
   - `src/components/shell/__tests__/` (`AppShell.test.tsx` [8], `Navigation.test.tsx` [4], `ProjectProvider.test.tsx` [17], `ShellProjectManagement.test.tsx` [6]): authenticated shell, navigation, `ProjectProvider` CRUD/persistence, and shell project management integration tests.
   - `src/components/projects/__tests__/ProjectDialogs.test.tsx` (13 tests): project create/rename/delete dialogs and empty-state tests.
-- **Verification baseline:** With Task 1I resource protection, the API suite passed **1,823 tests across 55 test files** (0 failures), the web suite passed **508 tests across 40 test files** (0 failures), and both TypeScript typechecks plus both production builds passed locally. These runs are local only; nothing is deployed. The earlier Task 1H baseline was 1,755 API tests across 48 test files. The earlier Task 4B.2 baseline passed **1,273 API tests across 32 test files** (0 failures) with typecheck and production build inside a clean **Node 22.23.5 Docker** container.
+- **Verification baseline:** With Task 1I resource protection, the API suite passed **1,823 tests across 55 test files** (0 failures), the web suite passed **508 tests across 40 test files** (0 failures), and both TypeScript typechecks plus both production builds passed locally before commit. These runs were made locally; nothing is deployed. The earlier Task 1H baseline was 1,755 API tests across 48 test files. The earlier Task 4B.2 baseline passed **1,273 API tests across 32 test files** (0 failures) with typecheck and production build inside a clean **Node 22.23.5 Docker** container.
 
 ## Current status and limitations
 
