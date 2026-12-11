@@ -4,6 +4,7 @@ import {
   buildPagination,
   DEFAULT_PAGE_LIMIT,
   MAX_PAGE_LIMIT,
+  MAX_PAGE_OFFSET,
   paginationQuerySchema,
 } from "./pagination.js";
 
@@ -36,6 +37,40 @@ describe("paginationQuerySchema", () => {
   );
 
   it.each(["-1", "0.5", "abc", ""])("rejects invalid offset %j", (offset) => {
+    expect(paginationQuerySchema.safeParse({ offset }).success).toBe(false);
+  });
+
+  it("defaults the offset to 0 and accepts offset 0", () => {
+    expect(paginationQuerySchema.parse({})).toEqual({ limit: 50, offset: 0 });
+    expect(paginationQuerySchema.parse({ offset: "0" })).toEqual({
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it("accepts the maximum offset of 1,000,000", () => {
+    expect(MAX_PAGE_OFFSET).toBe(1_000_000);
+    expect(paginationQuerySchema.parse({ offset: "1000000" })).toEqual({
+      limit: 50,
+      offset: 1_000_000,
+    });
+  });
+
+  it("rejects the first offset beyond the maximum", () => {
+    const result = paginationQuerySchema.safeParse({ offset: "1000001" });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe(
+      "Offset must be at most 1000000",
+    );
+  });
+
+  it.each([
+    "1000000000000000000000",
+    "9223372036854775808",
+    "9007199254740992",
+    "1000000000000000000000000000000",
+  ])("rejects an excessively large offset %j", (offset) => {
     expect(paginationQuerySchema.safeParse({ offset }).success).toBe(false);
   });
 

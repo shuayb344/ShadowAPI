@@ -184,7 +184,7 @@
   3. **Query scoping & projection:** queries `endpoints` scoped strictly to `projectId = projectId`, projecting exactly the seven
      required fields: `id`, `projectId`, `name`, `publicId`, `isEnabled`, `createdAt`, `updatedAt`.
   4. **Deterministic ordering:** orders results by `createdAt DESC`, then `id DESC` (`orderBy(desc(endpoints.createdAt), desc(endpoints.id))`).
-  5. **Empty collections & pagination:** returns HTTP 200 with `{ endpoints: [], pagination: { limit: 50, offset: 0, total: 0, hasMore: false } }` when the project has zero endpoints. Accepts `limit` (1–100, default 50) and `offset` (>= 0, default 0) and adds a `pagination` block.
+  5. **Empty collections & pagination:** returns HTTP 200 with `{ endpoints: [], pagination: { limit: 50, offset: 0, total: 0, hasMore: false } }` when the project has zero endpoints. Accepts `limit` (1–100, default 50) and `offset` (0–1,000,000, default 0) and adds a `pagination` block.
 - **Endpoint retrieval operation:**
   1. `GET /api/projects/:projectId/endpoints/:endpointId`: validates both `:projectId` and `:endpointId` as UUIDs (`endpointParamsSchema`).
   2. **Ownership verification & query scoping:** joins `endpoints` and `projects` (`endpoints.projectId = projects.id`) scoped by
@@ -681,7 +681,7 @@
 - **Strict query parameter validation:**
   - `historyQuerySchema` uses `z.strictObject(...)` to strictly reject any unrecognized query parameters with HTTP 400 Bad Request, and rejects blank or whitespace-only numeric query parameters (`limit`, `offset`, `statusCode`) via `rejectBlankString` (`3b7af8c`).
   - `limit`: optional integer, 1 to 100, default 50. Values < 1, > 100, or non-integers return HTTP 400.
-  - `offset`: optional integer, >= 0, default 0. Negative values or non-integers return HTTP 400.
+  - `offset`: optional integer, 0–1,000,000, default 0. Negative values, non-integers, and values above 1,000,000 return HTTP 400.
   - Filters: optional `routeId` (UUID), `scenarioId` (UUID), `statusCode` (integer 100–599), `httpMethod` (one of the 7 supported route methods), and `failureType` (one of the 3 supported scenario failure types). Malformed filter values return HTTP 400.
 - **Domain retrieval service (`getEndpointHistory` in `apps/api/src/history/history.service.ts`):**
   - Scopes queries strictly to `endpointId` with identical `whereConditions` applied to both the `count(*)::int` total query and the paginated records query.
@@ -1357,9 +1357,10 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
   deferred because proxy trust has not yet been verified; and in-process limiter state is per instance and
   resets on restart.
 - **Pagination:** projects, endpoints, routes, API keys, and CORS rules accept `limit` (1–100, default 50) and
-  `offset` (>= 0, default 0), reject unknown or invalid values with 400, keep their array key, and add
+  `offset` (0–1,000,000, default 0), reject unknown or invalid values with 400, keep their array key, and add
   `pagination: { limit, offset, total, hasMore }`. `total` comes from a parent-scoped `count(*)::int`; ordering
-  stays `createdAt DESC, id DESC`. History pagination is unchanged. The web client loads all pages at page
+  stays `createdAt DESC, id DESC`. History pagination uses the same shared limit and offset validation rules,
+  including the 1,000,000 maximum offset. The web client loads all pages at page
   size 100, so existing views still receive complete arrays.
 - **Creation caps:** 50 projects per user, 100 endpoints per project, 100 routes per endpoint, 50 API keys per
   endpoint, 50 CORS rules per endpoint. Each create locks its parent row with `FOR UPDATE` in the existing

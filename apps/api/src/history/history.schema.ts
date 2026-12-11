@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+import {
+  paginationLimitSchema,
+  paginationOffsetSchema,
+} from "../pagination/pagination.js";
 import { ROUTE_METHODS } from "../routes/routes.schema.js";
 import { SCENARIO_FAILURE_TYPES } from "../scenarios/scenarios.schema.js";
 
@@ -30,8 +34,10 @@ function rejectBlankString(value: unknown): unknown {
  * Query parameter validation schema for GET /api/projects/:projectId/endpoints/:endpointId/history.
  *
  * Rules:
- * - `limit`: optional integer, 1 to 100, default 50.
- * - `offset`: optional integer, >= 0, default 0.
+ * - `limit`: optional integer, 1 to 100, default 50 (shared pagination rule).
+ * - `offset`: optional integer, 0 to 1,000,000, default 0 (shared pagination
+ *   rule). The cap limits how many rows the page query skips; the separate
+ *   `count(*)` query is unaffected and still scans every matching row.
  * - `routeId`: optional UUID.
  * - `scenarioId`: optional UUID.
  * - `statusCode`: optional integer, 100 to 599.
@@ -40,23 +46,8 @@ function rejectBlankString(value: unknown): unknown {
  * - Strict object rejects any unrecognized query parameters.
  */
 export const historyQuerySchema = z.strictObject({
-  limit: z.preprocess(
-    rejectBlankString,
-    z.coerce
-      .number({ error: "Limit must be a number" })
-      .int("Limit must be an integer")
-      .min(1, "Limit must be at least 1")
-      .max(100, "Limit must be at most 100")
-      .default(50),
-  ),
-  offset: z.preprocess(
-    rejectBlankString,
-    z.coerce
-      .number({ error: "Offset must be a number" })
-      .int("Offset must be an integer")
-      .min(0, "Offset must be non-negative")
-      .default(0),
-  ),
+  limit: paginationLimitSchema,
+  offset: paginationOffsetSchema,
   routeId: z.string().uuid({ message: "Invalid route ID format" }).optional(),
   scenarioId: z.string().uuid({ message: "Invalid scenario ID format" }).optional(),
   statusCode: z.preprocess(

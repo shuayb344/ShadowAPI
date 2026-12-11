@@ -443,7 +443,7 @@ The repository maintains automated test suites across both workspaces:
   - `src/cors/cors.schema.test.ts` (12 tests): UUID parameters, strict objects, default credentials, and wildcard invariant.
   - `src/cors/cors.integration.test.ts` (35 tests): real PostgreSQL integration tests verifying CORS rule CRUD, origin uniqueness conflict mapping (409), credentials rules, and cascade deletes.
   - `src/db/config.test.ts` (31 tests): DB URL validation, test DB safety guards, local allowlists.
-  - `src/pagination/pagination.test.ts` (17 tests): default and maximum limits, invalid limits and offsets, unknown query parameters, and `hasMore` metadata.
+  - `src/pagination/pagination.test.ts` (24 tests): default and maximum limits, invalid limits and offsets, the 1,000,000 offset cap, unknown query parameters, and `hasMore` metadata.
   - `src/limits/resource-limits.test.ts` (3 tests): approved cap values, boundary predicate, and conflict messages.
   - `src/http/server-timeouts.test.ts` (9 tests): default and overridden timeout application, validation, real-server settings, and a stalled upload that does not block other clients.
   - `src/rate-limit/management-rate-limit.test.ts` (8 tests): per-user admission isolation, 429 shape and headers, `Retry-After`, window reset, bounded storage, and disabled mode.

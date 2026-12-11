@@ -359,6 +359,54 @@ describeWithDatabase("Endpoint History Retrieval (GET /api/projects/:projectId/e
       expect(res.body.error).toBe("Bad Request");
     });
 
+    it("rejects fractional offset with HTTP 400", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?offset=0.5`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+    });
+
+    it("rejects an offset above the maximum with HTTP 400", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?offset=1000001`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Bad Request");
+      expect(res.body.message).toBe("Offset must be at most 1000000");
+    });
+
+    it.each(["1000000000000000000000", "9223372036854775808"])(
+      "rejects an extremely large offset %s with HTTP 400 rather than a database error",
+      async (offset) => {
+        const res = await request(app)
+          .get(
+            `/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?offset=${offset}`,
+          )
+          .set("Cookie", userACookie);
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+      },
+    );
+
+    it("accepts the maximum offset of 1,000,000 and returns an empty page", async () => {
+      const res = await request(app)
+        .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?offset=1000000`)
+        .set("Cookie", userACookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body.history).toEqual([]);
+      expect(res.body.pagination).toEqual({
+        limit: 50,
+        offset: 1_000_000,
+        total: expect.any(Number),
+        hasMore: false,
+      });
+    });
+
     it("rejects malformed routeId UUID with HTTP 400", async () => {
       const res = await request(app)
         .get(`/api/projects/${projectA1Id}/endpoints/${endpointA1Id}/history?routeId=bad-uuid`)

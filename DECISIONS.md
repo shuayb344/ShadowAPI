@@ -1296,7 +1296,11 @@ deployment (Phase 6).
     body. Storage is bounded (10,000 keys, lazy expiry, FIFO eviction). `/api/auth/*`, `/health`, `/ready`,
     and `/mock` are not affected; `/mock` keeps its own per-IP limiter.
   - **Pagination:** `apps/api/src/pagination/pagination.ts` holds one strict schema: `limit` integer 1–100
-    (default 50) and `offset` integer >= 0 (default 0); unknown parameters are rejected with 400. The five
+    (default 50) and `offset` integer 0–1,000,000 (default 0; larger values return 400). The cap limits how
+    many rows the page query skips. The separate `count(*)` query is unaffected and still scans every
+    matching row, so deep offsets remain potentially expensive. Cursor pagination is a possible future
+    improvement. The same limit and offset schemas are reused by history. Unknown parameters are rejected
+    with 400. The five
     collection endpoints keep their array key and add
     `pagination: { limit, offset, total, hasMore }`, with `total` from a parent-scoped `count(*)::int` and
     `hasMore = offset + returned < total`. Existing ordering stays `createdAt DESC, id DESC`. History keeps

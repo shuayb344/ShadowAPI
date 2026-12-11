@@ -181,7 +181,36 @@ describeWithDatabase("Resource protection", () => {
       expect(projectId).toBeDefined();
     });
 
-    it.each(["/api/projects?limit=101", "/api/projects?limit=0", "/api/projects?offset=-1", "/api/projects?limit=1.5"])(
+    it("accepts the maximum offset of 1,000,000 and returns an empty page", async () => {
+      const app = buildApp();
+      const identity = await signUp(app, "pagination-max-offset");
+      await createProject(app, identity, "Paged");
+
+      const res = await request(app)
+        .get("/api/projects?offset=1000000")
+        .set("Cookie", identity.cookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body.projects).toEqual([]);
+      expect(res.body.pagination).toEqual({
+        limit: 50,
+        offset: 1_000_000,
+        total: 1,
+        hasMore: false,
+      });
+    });
+
+    it.each([
+      "/api/projects?limit=101",
+      "/api/projects?limit=0",
+      "/api/projects?limit=1.5",
+      "/api/projects?offset=-1",
+      "/api/projects?offset=0.5",
+      "/api/projects?offset=abc",
+      "/api/projects?offset=1000001",
+      "/api/projects?offset=1000000000000000000000",
+      "/api/projects?offset=9223372036854775808",
+    ])(
       "rejects invalid pagination query %s",
       async (path) => {
         const app = buildApp();

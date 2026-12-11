@@ -129,7 +129,7 @@ is deferred and not yet implemented in the backend.)
     `{ "endpoints": [], "pagination": { "limit": 50, "offset": 0, "total": 0, "hasMore": false } }` for projects with
     no endpoints, projects exactly the seven required fields (`id`, `projectId`, `name`, `publicId`, `isEnabled`,
     `createdAt`, `updatedAt`), orders results deterministically by `createdAt DESC, id DESC`, and paginates with
-    `limit` (default 50, maximum 100) and `offset` (default 0); see §4.14.
+    `limit` (default 50, maximum 100) and `offset` (default 0, maximum 1,000,000); see §4.14.
   - Individual endpoint retrieval (`GET /api/projects/:projectId/endpoints/:endpointId`) is implemented and verified
     with 10 PostgreSQL integration tests. It enforces session authentication and parent-project ownership, validates both
     `:projectId` and `:endpointId` as UUIDs, executes an explicit database projection joining `endpoints` and `projects`
@@ -513,7 +513,7 @@ Security-related events may be monitored separately without exposing sensitive d
 - **Route:** `GET /api/projects/:projectId/endpoints/:endpointId/history`
 - **Authentication & authorization:** Enforces Better Auth session authentication (`requireAuth`). Verifies endpoint ownership and parent project membership in a single join query (`endpoints` INNER JOIN `projects` where `endpoints.id = endpointId AND endpoints.projectId = projectId AND projects.ownerId = userId`).
 - **Generic 404 masking:** Nonexistent projects, nonexistent endpoints, foreign-owned projects, and mismatched endpoints return the identical generic HTTP 404 response (`{ error: "Not Found", message: "Resource not found" }`), leaking no existence information.
-- **Strict query validation:** Validates `limit` (integer 1–100, default 50) and `offset` (integer >= 0, default 0), rejecting blank or whitespace-only numeric query parameters (`limit`, `offset`, `statusCode`). Supports optional filters: `routeId` (UUID), `scenarioId` (UUID), `statusCode` (integer 100–599), `httpMethod` (supported route methods), and `failureType` (supported scenario failure types). Unrecognized query parameters, invalid types, and out-of-range values return HTTP 400 Bad Request.
+- **Strict query validation:** Validates `limit` (integer 1–100, default 50) and `offset` (integer 0–1,000,000, default 0), rejecting blank or whitespace-only numeric query parameters (`limit`, `offset`, `statusCode`). Supports optional filters: `routeId` (UUID), `scenarioId` (UUID), `statusCode` (integer 100–599), `httpMethod` (supported route methods), and `failureType` (supported scenario failure types). Unrecognized query parameters, invalid types, and out-of-range values return HTTP 400 Bad Request.
 - **Privacy & metadata projection:** Explicitly projects all 14 metadata fields (`id`, `projectId`, `endpointId`, `routeId`, `scenarioId`, `scenarioName`, `httpMethod`, `path`, `statusCode`, `durationMs`, `delayMs`, `matched`, `failureType`, `createdAt`). Never stores or exposes request bodies, response bodies, query strings, headers, cookies, credentials, or API keys.
 - **Pagination & ordering:** Orders records deterministically by `createdAt DESC, id DESC`. Applies identical filter conditions to both the count query and paginated records query. Returns `{ history: [...], pagination: { limit, offset, total, hasMore } }`.
 - **Zero migrations:** Operates on the existing `request_history` table and compound index `(endpoint_id, created_at DESC)`. Verified with 37 PostgreSQL integration tests in `apps/api/src/history/history.router.integration.test.ts`. Frontend dashboard views remain future work.
@@ -609,7 +609,8 @@ checks before normal mock execution.
 ### 4.14 Management API protection — [APPROVED and implemented]
 
 - **Pagination:** the five collection endpoints (projects, endpoints, routes, API keys, CORS rules) accept
-  `limit` (integer 1–100, default 50) and `offset` (integer >= 0, default 0), reject unknown query parameters
+  `limit` (integer 1–100, default 50) and `offset` (integer 0–1,000,000, default 0; a larger offset
+  returns HTTP 400), reject unknown query parameters
   with HTTP 400, keep their existing array key, and add
   `pagination: { limit, offset, total, hasMore }`. Each `total` is a count scoped to the same parent and filter,
   so metadata never requires loading the collection. Existing ordering (`createdAt DESC, id DESC`) is unchanged.
