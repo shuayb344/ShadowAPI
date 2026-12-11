@@ -341,6 +341,7 @@ Tasks:
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
 - Document the API and configuration behavior.
+- Migration safety and recovery (Task 1J): a dedicated runner (`apps/api/src/db/migrate.ts`) uses one direct `pg` connection and a session advisory lock, fails fast when another process holds the lock, releases the lock on success and failure, and returns distinct exit codes. `db:generate` and `db:migrate` load the local root `.env`. The runbook is `MIGRATIONS.md`. (complete locally / uncommitted: verified with 17 unit tests, 4 PostgreSQL integration tests, and 3 PostgreSQL recovery tests covering same-session execution and `SIGINT`/`SIGTERM` lock release, a no-change `db:generate` run, a no-op local `db:migrate` run, API typecheck, API production build, and `git diff --check`; no production migration or deployment).
 - Add/verify CI: Task 7 CI configuration authored (`.github/workflows/ci.yml`) with parallel `api` and `web` jobs, PostgreSQL 17 service container, Drizzle migrations, typecheck, production builds, and full test suites; locally validated (remote execution on GitHub Actions unverified).
 
 **Exit criteria**

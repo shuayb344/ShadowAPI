@@ -83,7 +83,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
   the Express backend directly.
 - **PostgreSQL & Drizzle ORM:** PostgreSQL is the authoritative data store. Drizzle ORM provides typed
   queries, and Drizzle Kit manages reviewed SQL migrations. `auth migrate` and `drizzle-kit push` are
-  prohibited.
+  prohibited. Migrations run manually through a locked runner; see `MIGRATIONS.md`.
 - **Declarative responses:** No user-supplied arbitrary JavaScript execution.
 
 ## Technology stack
@@ -257,6 +257,10 @@ Run migrations separately before or during deployment:
 npm run db:migrate --workspace=@shadowapi/api
 ```
 
+This runs the locked migration runner (`apps/api/src/db/migrate.ts`) over one direct database
+connection. Do not use a transaction-mode connection pooler. The full checklist, lock behavior, and
+recovery rules are in `MIGRATIONS.md`.
+
 Use `/health` as the recommended Render health-check path. It does not query PostgreSQL, so a
 database outage cannot restart the API. After deployment, check `/ready` once to confirm database
 connectivity. A bad `DATABASE_URL` can still start the process and pass `/health`; `/ready` is the
@@ -369,9 +373,11 @@ a deploy; use `/ready` for an external monitor or load balancer. No deployment c
 stored in this repository.
 
 Migrations run separately with `npm run db:migrate --workspace=@shadowapi/api` and are never part of
-API startup. Graceful shutdown (`SIGINT`/`SIGTERM`) stops background jobs, closes the HTTP server,
-drains pending history work, and closes the single pool with `pool.end()`; only a shutdown stuck
-past the deadline forces `process.exit(1)`.
+API startup. The runner holds a session advisory lock, so only one migration process can run at a
+time; see `MIGRATIONS.md` for the workflow and recovery guidance. Graceful shutdown
+(`SIGINT`/`SIGTERM`) stops background jobs, closes the HTTP server, drains pending history work, and
+closes the single pool with `pool.end()`; only a shutdown stuck past the deadline forces
+`process.exit(1)`.
 
 ### Structured logging and request correlation
 
@@ -508,6 +514,8 @@ The repository maintains automated test suites across both workspaces:
 - `ROADMAP.md` — Phased implementation plan and exit criteria.
 - `PROJECT_STATUS.md` — Evidence-based implementation status and verified accomplishments.
 - `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-027).
+- `MIGRATIONS.md` — Migration runbook: local, CI, and production workflow, lock behavior, schema
+  change guidelines, and recovery.
 
 ## License
 

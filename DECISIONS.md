@@ -58,8 +58,9 @@ deployment (Phase 6).
 
 - **Status:** Accepted. One PostgreSQL database and Drizzle Kit as the sole migration
   workflow are accepted in ADR-016. Drizzle ORM is accepted as the query layer for authentication
-  and application data. The runtime driver, pooling strategy, and migration connection strategy
-  are accepted in the 2026-12-08 update below.
+  and application data. The runtime driver and pooling strategy are accepted in the 2026-12-08
+  updates below, and the manual migration connection and locking strategy is accepted in the
+  2026-12-11 update below.
 - **Context:** Data is relational (users → projects → endpoints → routes → scenarios → scenario_conditions → history) and needs
   transactional integrity and foreign keys.
 - **Decision:** Use PostgreSQL, with Drizzle ORM as the typed query layer for both authentication
@@ -111,6 +112,25 @@ deployment (Phase 6).
   `Connection terminated due to connection timeout` wrapper (the shape a pooled query actually
   sees), and Node 22's dual-stack `AggregateError` is classified only when every nested failure is
   itself a socket/DNS error.
+- **Update (2026-12-11) — migration execution safety accepted (Task 1J):** The migration connection
+  strategy is accepted and implemented. `npm run db:migrate` runs only the CLI entry
+  `apps/api/src/db/migrate-cli.ts`, which always calls the runner in `apps/api/src/db/migrate.ts`.
+  An unexpected runner failure becomes exit code `1` with a fixed message and no error detail. The
+  runner opens one direct `pg` `Client` (never a pool), takes the
+  session-level advisory lock `pg_try_advisory_lock(760120260101)` before Drizzle's migrator runs,
+  and keeps that session open until the process exits. A second process fails fast with exit code
+  `2` instead of waiting. Exit codes are `0` success, `1` failure, `2` lock busy,
+  `130` `SIGINT`, and `143` `SIGTERM`. The lock is released explicitly after success and
+  after failure.
+  On a termination signal the runner terminates its own backend session with `pg_terminate_backend`,
+  because a client disconnect does not stop a running statement; the interrupted migration rolls
+  back and the lock is released at once. The runner sets no `statement_timeout` or
+  `idle_in_transaction_session_timeout`, so a long migration is not aborted; only
+  `DATABASE_CONNECTION_TIMEOUT_MS` bounds the connect. Logs contain the host, port, database name,
+  and a SQLSTATE or socket code only, never a credential or URL. Migrations stay manual or
+  pre-deployment operations and never run during API startup. `db:generate` and `db:migrate` load
+  the root `.env` locally with `--env-file-if-exists`, while explicit environment values still win
+  in CI and deployment. The workflow, lock behavior, and recovery rules are in `MIGRATIONS.md`.
 
 ## ADR-004 — Same-origin proxy authentication boundary with Better Auth
 
