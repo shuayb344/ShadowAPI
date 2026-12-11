@@ -1003,6 +1003,16 @@ deployment (Phase 6).
   - **Fail Closed:** Database admission errors are caught and forwarded to Express error handling (HTTP 500), preventing unauthorized mock executions during database outages.
   - **Simulated Failures:** Admitted failure simulations (`http_error`, `timeout`, `connection_reset`) consume exactly one quota unit.
   - **Verified:** 21 quota tests (10 unit tests in `quota.test.ts` and 11 PostgreSQL integration tests in `quota.integration.test.ts`) and 6 mock integration tests in Suite 11 of `mock.integration.test.ts`.
+- **Update (2026-12-11) — mock request content-type admission (Task 1K):** Implemented in
+  `apps/api/src/mock/mock-content-type.middleware.ts` and mounted on `/mock` after the rate limiter
+  and before the 1 MiB JSON parser. `application/json` and `application/*+json` are accepted and
+  parsed; a non-empty body with any other media type, including a missing `Content-Type`, returns
+  HTTP 415 `{ error: "Unsupported Media Type", ... }` before endpoint lookup, quota admission, and
+  history registration, so it consumes no quota and creates no history. Body presence uses
+  `Content-Length` when present. A chunked body is inspected only for unsupported media types and
+  only until the first byte, so an empty chunked body is accepted and no unsupported body is
+  buffered. The 1 MiB JSON limit is unchanged. Verified with integration tests covering JSON,
+  `+json`, zero-length, chunked empty, chunked non-empty, missing content type, quota, and history.
 
 ---
 

@@ -490,9 +490,13 @@ Request metadata only:
   - Rate-limit rejections.
   - Exhausted monthly quotas.
   - Invalid JSON.
-  - Unsupported content types.
+  - Unsupported content types (HTTP 415).
   - Oversized request bodies (413).
   - Malformed paths (400).
+
+A non-empty request body must use `application/json` or an `application/*+json` media type.
+Other non-empty bodies are rejected with HTTP 415 before quota admission and history recording.
+Requests with no body or a zero-length body are accepted.
 
 Security-related events may be monitored separately without exposing sensitive data.
 
@@ -573,8 +577,8 @@ checks before normal mock execution.
 - Expired or revoked API keys do not consume quota.
 - Rate-limit rejections do not consume monthly quota.
 - Exhausted monthly quotas reject requests before execution.
-- Invalid JSON, unsupported content types, oversized request bodies, and malformed paths do not
-  consume quota.
+- Invalid JSON, unsupported content types (HTTP 415), oversized request bodies, and malformed paths
+  do not consume quota.
 - **Only admitted mock executions consume monthly quota.**
 - Simulated HTTP failures, timeouts, and connection resets count as executions and consume quota.
 - Quota enforcement must be atomic and concurrency-safe in PostgreSQL.

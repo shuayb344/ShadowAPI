@@ -60,6 +60,10 @@ to operate their own mock server infrastructure.
 - **Atomic quotas:** Concurrency-safe monthly quota accounting in PostgreSQL. Handles first-request
   monthly record initialization and subsequent increments. Only admitted mock executions consume quota;
   rejected requests do not. Quota reductions below current usage are permitted.
+- **JSON-only request bodies:** Public mock requests accept `application/json` and
+  `application/*+json` bodies up to 1 MiB. A non-empty body with another media type is rejected with
+  HTTP 415 before quota admission and history recording. Requests with no body or a zero-length body
+  are accepted.
 - **Request execution history:** Best-effort asynchronous logging of request metadata (excluding full
   bodies, credentials, and sensitive headers) with 7-day retention.
 - **Built-in tester:** Dashboard interface to execute mock requests and inspect response status, body,

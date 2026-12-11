@@ -34,6 +34,7 @@ import {
 import { waitForHistoryRecord } from "../history/history.service.js";
 import { calculateMonthlyQuotaPeriod } from "../quota/quota.service.js";
 import type { MockResolvedRequest } from "./mock.types.js";
+import { UNSUPPORTED_MEDIA_TYPE_MESSAGE } from "./mock-content-type.middleware.js";
 import { createMockRouter, defaultMockDispatchHandler } from "./mock.router.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -1268,26 +1269,281 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       });
     });
 
-    describe("Non-JSON content types", () => {
-      it("does not interpret text/plain as JSON", async () => {
+    describe("Content-type admission (Task 1K)", () => {
+      async function createIsolatedEndpoint(prefix: string) {
+        const [project] = await connection.db
+          .insert(projects)
+          .values({
+            ownerId: testUserId,
+            name: `${prefix}-project-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          })
+          .returning();
+
+        const publicId = `ep_ct_${crypto.randomBytes(12).toString("base64url")}`;
+        const [endpoint] = await connection.db
+          .insert(endpoints)
+          .values({
+            projectId: project.id,
+            name: `${prefix}-endpoint`,
+            publicId,
+            isEnabled: true,
+          })
+          .returning();
+
+        return { project, endpoint, publicId };
+      }
+
+      async function sendRawRequest(options: {
+        publicId: string;
+        path: string;
+        contentType?: string;
+        chunked: boolean;
+        body?: string;
+      }): Promise<{ status: number; body: string }> {
+        const server = await new Promise<http.Server>((resolve) => {
+          const s = spyApp.listen(0, () => resolve(s));
+        });
+        const address = server.address();
+        const port = typeof address === "object" && address !== null ? address.port : 0;
+
+        try {
+          return await new Promise((resolve, reject) => {
+            const headers: Record<string, string> = {};
+            if (options.contentType) {
+              headers["Content-Type"] = options.contentType;
+            }
+            if (options.chunked) {
+              headers["Transfer-Encoding"] = "chunked";
+            } else if (options.body !== undefined) {
+              headers["Content-Length"] = String(
+                Buffer.byteLength(options.body, "utf8"),
+              );
+            }
+
+            let timer: NodeJS.Timeout | undefined;
+            const req = http.request(
+              {
+                port,
+                path: `/mock/${options.publicId}${options.path}`,
+                method: "POST",
+                headers,
+              },
+              (res) => {
+                let data = "";
+                res.on("data", (chunk) => {
+                  data += chunk;
+                });
+                res.on("end", () => {
+                  if (timer !== undefined) {
+                    clearTimeout(timer);
+                  }
+                  resolve({ status: res.statusCode ?? 0, body: data });
+                });
+              },
+            );
+
+            timer = setTimeout(() => {
+              req.destroy(new Error("Raw HTTP request timed out"));
+            }, 5_000);
+
+            req.on("error", (error) => {
+              if (timer !== undefined) {
+                clearTimeout(timer);
+              }
+              reject(error);
+            });
+
+            if (options.body !== undefined) {
+              req.write(options.body);
+            }
+            req.end();
+          });
+        } finally {
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      }
+
+      it("accepts application/json with a charset parameter", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/json; charset=utf-8")
+          .send(JSON.stringify({ ok: true }));
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toEqual({ ok: true });
+      });
+
+      it("accepts and parses application/*+json media types", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "application/vnd.api+json")
+          .send(JSON.stringify({ data: { type: "items" } }));
+        expect(res.status).toBe(200);
+        expect(getCapturedRequest().body).toEqual({ data: { type: "items" } });
+      });
+
+      it("rejects a non-empty text/plain body with HTTP 415", async () => {
         lastCapturedRequest = undefined;
         const res = await request(spyApp)
           .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
           .set("Content-Type", "text/plain")
           .send("plain text content");
-        expect(res.status).toBe(200);
-        expect(getCapturedRequest().body).toBeUndefined();
+        expect(res.status).toBe(415);
+        expect(res.body).toEqual({
+          error: "Unsupported Media Type",
+          message: UNSUPPORTED_MEDIA_TYPE_MESSAGE,
+        });
+        expect(lastCapturedRequest).toBeUndefined();
       });
 
-      it("does not interpret application/octet-stream as JSON", async () => {
+      it("rejects a non-empty application/octet-stream body with HTTP 415", async () => {
         lastCapturedRequest = undefined;
         const buffer = Buffer.from([0x01, 0x02, 0x03, 0x04]);
         const res = await request(spyApp)
           .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
           .set("Content-Type", "application/octet-stream")
           .send(buffer);
+        expect(res.status).toBe(415);
+        expect(lastCapturedRequest).toBeUndefined();
+      });
+
+      it("rejects unsupported media types with parameters and malformed types", async () => {
+        const unsupportedHeaders = [
+          "text/plain; charset=utf-8",
+          "application",
+          "application/+json",
+        ];
+
+        for (const contentType of unsupportedHeaders) {
+          const res = await request(spyApp)
+            .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+            .set("Content-Type", contentType)
+            .send("body");
+          expect(res.status).toBe(415);
+        }
+      });
+
+      it("accepts a zero-length text/plain body", async () => {
+        lastCapturedRequest = undefined;
+        const res = await request(spyApp)
+          .post(`/mock/${activeEndpointPublicId}${postRoutePath}`)
+          .set("Content-Type", "text/plain")
+          .send("");
         expect(res.status).toBe(200);
         expect(getCapturedRequest().body).toBeUndefined();
+      });
+
+      it("rejects a non-empty body with no Content-Type header", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpoint("no-type");
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "POST",
+          path: "/no-type",
+          scenario: { statusCode: 200, responseBody: "ok" },
+        });
+
+        const res = await sendRawRequest({
+          publicId,
+          path: "/no-type",
+          chunked: false,
+          body: "body without a media type",
+        });
+
+        expect(res.status).toBe(415);
+      });
+
+      it("rejects a non-empty chunked text/plain body with HTTP 415", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpoint("chunked-text");
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "POST",
+          path: "/chunked-text",
+          scenario: { statusCode: 200, responseBody: "ok" },
+        });
+
+        const res = await sendRawRequest({
+          publicId,
+          path: "/chunked-text",
+          contentType: "text/plain",
+          chunked: true,
+          body: "plain text sent with chunked framing",
+        });
+
+        expect(res.status).toBe(415);
+      });
+
+      it("accepts an empty chunked text/plain body without hanging", async () => {
+        const { endpoint, publicId } = await createIsolatedEndpoint("chunked-empty");
+        await insertRoute({
+          endpointId: endpoint.id,
+          method: "POST",
+          path: "/chunked-empty",
+          scenario: { statusCode: 200, responseBody: "empty-chunked-ok" },
+        });
+
+        const res = await sendRawRequest({
+          publicId,
+          path: "/chunked-empty",
+          contentType: "text/plain",
+          chunked: true,
+        });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toBe("empty-chunked-ok");
+      });
+
+      it("does not consume quota or create history for a rejected body", async () => {
+        const { project, endpoint, publicId } = await createIsolatedEndpoint("rejected-accounting");
+        const { route } = await insertRoute({
+          endpointId: endpoint.id,
+          method: "POST",
+          path: "/accounting",
+          scenario: { statusCode: 200, responseBody: "ok" },
+        });
+
+        const rejected = await request(spyApp)
+          .post(`/mock/${publicId}/accounting`)
+          .set("Content-Type", "text/plain")
+          .send("rejected body");
+        expect(rejected.status).toBe(415);
+
+        const usageAfterRejection = await connection.db
+          .select()
+          .from(usageRecords)
+          .where(eq(usageRecords.projectId, project.id));
+        expect(usageAfterRejection).toHaveLength(0);
+
+        const historyAfterRejection = await connection.db
+          .select()
+          .from(requestHistory)
+          .where(eq(requestHistory.endpointId, endpoint.id));
+        expect(historyAfterRejection).toHaveLength(0);
+
+        const accepted = await request(spyApp)
+          .post(`/mock/${publicId}/accounting`)
+          .set("Content-Type", "application/json")
+          .send(JSON.stringify({ ok: true }));
+        expect(accepted.status).toBe(200);
+
+        await waitForHistoryRecord(connection.db, {
+          projectId: project.id,
+          endpointId: endpoint.id,
+          routeId: route.id,
+        });
+
+        const usageAfterAcceptance = await connection.db
+          .select()
+          .from(usageRecords)
+          .where(eq(usageRecords.projectId, project.id));
+        expect(usageAfterAcceptance).toHaveLength(1);
+        expect(usageAfterAcceptance[0].requestCount).toBe(1);
+
+        const historyAfterAcceptance = await connection.db
+          .select()
+          .from(requestHistory)
+          .where(eq(requestHistory.endpointId, endpoint.id));
+        expect(historyAfterAcceptance).toHaveLength(1);
       });
     });
 

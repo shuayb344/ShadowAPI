@@ -39,6 +39,7 @@ import {
   type RequestLogOptions,
 } from "./logging/request-log.middleware.js";
 import { DEFAULT_RESOURCE_LIMITS, type ResourceLimits } from "./limits/resource-limits.js";
+import { createMockContentTypeMiddleware } from "./mock/mock-content-type.middleware.js";
 import { createMockRouter } from "./mock/mock.router.js";
 import type { MockDispatchHandler } from "./mock/mock.types.js";
 import { createManagementRateLimiter } from "./rate-limit/management-rate-limit.middleware.js";
@@ -226,13 +227,21 @@ export function createApp(options: AppOptions): Express {
     });
   });
 
-  // 7–9. Public mock serving: /mock rate limiter -> /mock JSON parser -> mock router
+  // 7–10. Public mock serving: /mock rate limiter -> content-type guard ->
+  // /mock JSON parser -> mock router. The guard rejects a non-empty body with
+  // an unsupported media type before the router can consume quota or register
+  // history listeners. Supported JSON bodies are left untouched for the parser.
   if (options.db) {
     const mockRateLimiter = createMockRateLimiter(options.mockRateLimit);
     app.use(
       "/mock",
       mockRateLimiter,
-      express.json({ limit: "1mb", strict: false }),
+      createMockContentTypeMiddleware(),
+      express.json({
+        limit: "1mb",
+        strict: false,
+        type: ["application/json", "application/*+json"],
+      }),
       createMockRouter({
         db: options.db,
         dispatchHandler: options.mockDispatchHandler,
