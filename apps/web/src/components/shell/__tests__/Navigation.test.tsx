@@ -1,12 +1,21 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { api } from "../../../lib/api";
 import { useSession } from "../../../lib/auth-client";
 import { AppShell } from "../AppShell";
+import { SIDEBAR_STORAGE_KEY } from "../Sidebar";
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
@@ -85,6 +94,7 @@ describe("Shell navigation & MobileNav", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   it("marks Overview active on /dashboard", () => {
@@ -273,5 +283,295 @@ describe("Shell navigation & MobileNav", () => {
       } as MediaQueryListEvent);
     });
     expect(dialog.open).toBe(false);
+  });
+
+  it("renders an icon for every navigation item in the desktop and mobile navigation", () => {
+    vi.mocked(usePathname).mockReturnValue("/dashboard");
+
+    const { container } = render(
+      <AppShell>
+        <div>Dashboard</div>
+      </AppShell>,
+    );
+
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
+    for (const label of ["Overview", "Endpoints", "Request Tester"]) {
+      const link = within(nav).getByRole("link", { name: label });
+      const icon = link.querySelector("svg");
+      expect(icon).not.toBeNull();
+      expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    }
+
+    const dialog = container.querySelector("dialog") as HTMLDialogElement;
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    const mobileNav = dialog.querySelector(
+      'nav[aria-label="Mobile navigation"]',
+    ) as HTMLElement;
+    expect(mobileNav).not.toBeNull();
+    for (const label of ["Overview", "Endpoints", "Request Tester"]) {
+      const link = within(mobileNav).getByRole("link", { name: label });
+      expect(link.querySelector("svg")).not.toBeNull();
+    }
+  });
+
+  it("collapses and expands the sidebar with an accessible toggle and keeps labels for screen readers", () => {
+    vi.mocked(usePathname).mockReturnValue("/dashboard");
+
+    render(
+      <AppShell>
+        <div>Dashboard</div>
+      </AppShell>,
+    );
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Primary sidebar",
+    });
+    expect(sidebar.className).toContain("w-[260px]");
+
+    const collapseButton = screen.getByRole("button", {
+      name: "Collapse sidebar",
+    });
+    expect(collapseButton.getAttribute("aria-expanded")).toBe("true");
+    expect(collapseButton.getAttribute("aria-controls")).toBe(sidebar.id);
+
+    fireEvent.click(collapseButton);
+
+    expect(sidebar.className).toContain("w-[72px]");
+    const expandButton = screen.getByRole("button", {
+      name: "Expand sidebar",
+    });
+    expect(expandButton.getAttribute("aria-expanded")).toBe("false");
+    expect(expandButton.getAttribute("aria-controls")).toBe(sidebar.id);
+
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
+    const endpointsLink = within(nav).getByRole("link", {
+      name: "Endpoints",
+    });
+    expect(endpointsLink.querySelector("span")?.className).toContain(
+      "sr-only",
+    );
+
+    fireEvent.click(expandButton);
+
+    expect(sidebar.className).toContain("w-[260px]");
+    expect(
+      screen
+        .getByRole("button", { name: "Collapse sidebar" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      within(nav).getByRole("link", { name: "Endpoints" }).querySelector("span")
+        ?.className,
+    ).not.toContain("sr-only");
+  });
+
+  it("shows a tooltip on hover and keyboard focus only while collapsed", () => {
+    vi.mocked(usePathname).mockReturnValue("/dashboard");
+
+    render(
+      <AppShell>
+        <div>Dashboard</div>
+      </AppShell>,
+    );
+
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
+    const endpointsLink = within(nav).getByRole("link", {
+      name: "Endpoints",
+    });
+
+    fireEvent.mouseOver(endpointsLink);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    fireEvent.mouseOver(endpointsLink);
+    expect(screen.getByRole("tooltip").textContent).toBe("Endpoints");
+    fireEvent.mouseOut(endpointsLink, { relatedTarget: document.body });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.focus(endpointsLink);
+    expect(screen.getByRole("tooltip").textContent).toBe("Endpoints");
+    fireEvent.blur(endpointsLink);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.mouseOver(endpointsLink);
+    expect(screen.getByRole("tooltip").textContent).toBe("Endpoints");
+    fireEvent.click(endpointsLink);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.focus(endpointsLink);
+    expect(screen.getByRole("tooltip").textContent).toBe("Endpoints");
+    fireEvent.click(endpointsLink);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    fireEvent.mouseOver(endpointsLink);
+    fireEvent.focus(endpointsLink);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("keeps active navigation highlighting after collapsing", () => {
+    vi.mocked(usePathname).mockReturnValue("/endpoints/ep_123/routes");
+
+    render(
+      <AppShell>
+        <div>Endpoint Details</div>
+      </AppShell>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(
+      within(nav)
+        .getByRole("link", { name: "Endpoints" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    expect(
+      within(nav)
+        .getByRole("link", { name: "Overview" })
+        .getAttribute("aria-current"),
+    ).toBeNull();
+  });
+
+  it("keeps the sidebar header fixed and gives navigation its own scroll area", () => {
+    vi.mocked(usePathname).mockReturnValue("/dashboard");
+
+    const { container } = render(
+      <AppShell>
+        <div>Dashboard</div>
+      </AppShell>,
+    );
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Primary sidebar",
+    });
+    expect(sidebar.className).toContain("fixed");
+    expect(sidebar.className).toContain("inset-y-0");
+    expect(sidebar.className).not.toContain("overflow-hidden");
+
+    const header = sidebar.firstElementChild as HTMLElement;
+    expect(header.className).toContain("shrink-0");
+
+    const projectArea = header.nextElementSibling as HTMLElement;
+    expect(projectArea.className).toContain("shrink-0");
+    expect(
+      within(projectArea).getByRole("button", { name: /Active project/ }),
+    ).toBeDefined();
+
+    const nav = screen.getByTestId("sidebar-navigation");
+    expect(nav.className).toContain("min-h-0");
+    expect(nav.className).toContain("flex-1");
+    expect(nav.className).toContain("overflow-y-auto");
+    expect(nav.className).toContain("overflow-x-hidden");
+    expect(nav.className).not.toContain("overflow-hidden");
+    expect(container.querySelector("main")).not.toBeNull();
+  });
+
+  it("restores the collapsed preference after mount and saves changes", async () => {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, "true");
+    vi.mocked(usePathname).mockReturnValue("/dashboard");
+
+    render(
+      <AppShell>
+        <div>Dashboard</div>
+      </AppShell>,
+    );
+
+    const expandButton = await waitFor(() =>
+      screen.getByRole("button", { name: "Expand sidebar" }),
+    );
+    expect(expandButton.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(expandButton);
+
+    expect(
+      screen
+        .getByRole("button", { name: "Collapse sidebar" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe("false");
+  });
+
+  it("handles localStorage failures without breaking the toggle", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("Access denied", "SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Access denied", "SecurityError");
+    });
+    vi.mocked(usePathname).mockReturnValue("/dashboard");
+
+    render(
+      <AppShell>
+        <div>Dashboard</div>
+      </AppShell>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    expect(
+      screen
+        .getByRole("button", { name: "Expand sidebar" })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+
+    expect(
+      screen
+        .getByRole("button", { name: "Collapse sidebar" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
+
+  it("opens the existing project switcher from the compact trigger when collapsed", async () => {
+    const project = {
+      id: "proj-compact",
+      name: "Payments Sandbox",
+      ownerId: "user_1",
+      createdAt: "2026-12-02T00:00:00.000Z",
+      updatedAt: "2026-12-02T00:00:00.000Z",
+    };
+    vi.mocked(api.projects.list).mockResolvedValueOnce([project]);
+    vi.mocked(usePathname).mockReturnValue("/dashboard");
+
+    render(
+      <AppShell>
+        <div>Dashboard</div>
+      </AppShell>,
+    );
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Primary sidebar",
+    });
+    await waitFor(() => {
+      expect(
+        within(sidebar).getByRole("button", {
+          name: `Active project: ${project.name}`,
+        }),
+      ).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    const compactTrigger = within(sidebar).getByRole("button", {
+      name: `Active project: ${project.name}`,
+    });
+    expect(compactTrigger.className).toContain("justify-center");
+    expect(compactTrigger.textContent).toBe("");
+
+    fireEvent.click(compactTrigger);
+
+    const menu = within(sidebar).getByRole("menu", {
+      name: "Project selector menu",
+    });
+    const activeItem = within(menu).getByRole("menuitemradio", {
+      name: project.name,
+    });
+    expect(activeItem.getAttribute("aria-checked")).toBe("true");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Rename Project" }),
+    ).toBeDefined();
   });
 });

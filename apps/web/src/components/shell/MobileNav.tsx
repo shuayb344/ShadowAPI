@@ -149,11 +149,12 @@ export function MobileNav({
                 onClick={() => onOpenChange(false)}
                 className={
                   active
-                    ? "flex items-center border-l-2 border-primary bg-surface-elevated px-3 py-2 text-sm font-semibold text-primary transition-colors"
-                    : "flex items-center border-l-2 border-transparent px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
+                    ? "flex items-center gap-2 border-l-2 border-primary bg-surface-elevated px-3 py-2 text-sm font-semibold text-primary transition-colors"
+                    : "flex items-center gap-2 border-l-2 border-transparent px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
                 }
               >
-                {item.label}
+                {item.icon}
+                <span className="truncate">{item.label}</span>
               </Link>
             );
           })}

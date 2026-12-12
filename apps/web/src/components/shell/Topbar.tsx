@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 
 import { Button } from "../ui/Button";
 import { useProjectContext } from "./ProjectProvider";
-import { getSectionTitle } from "./Sidebar";
+import { getSectionTitle, SIDEBAR_TOPBAR_OFFSET_CLASSES } from "./Sidebar";
 import { UserMenu } from "./UserMenu";
 
 export interface TopbarProps {
@@ -12,6 +12,7 @@ export interface TopbarProps {
     name?: string | null;
     email: string;
   };
+  sidebarCollapsed: boolean;
   mobileNavOpen: boolean;
   mobileNavId: string;
   onOpenMobileNav: () => void;
@@ -19,6 +20,7 @@ export interface TopbarProps {
 
 export function Topbar({
   user,
+  sidebarCollapsed,
   mobileNavOpen,
   mobileNavId,
   onOpenMobileNav,
@@ -28,7 +30,13 @@ export function Topbar({
   const sectionTitle = getSectionTitle(pathname);
 
   return (
-    <header className="fixed top-0 right-0 left-0 z-20 h-16 border-b border-border bg-surface lg:left-[260px]">
+    <header
+      className={`fixed top-0 right-0 left-0 z-20 h-16 border-b border-border bg-surface transition-[left] duration-200 ease-out motion-reduce:transition-none ${
+        sidebarCollapsed
+          ? SIDEBAR_TOPBAR_OFFSET_CLASSES.collapsed
+          : SIDEBAR_TOPBAR_OFFSET_CLASSES.expanded
+      }`}
+    >
       <div className="mx-auto flex h-full w-full max-w-[1680px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 2xl:px-10">
         <div className="flex min-w-0 items-center gap-3">
           <Button

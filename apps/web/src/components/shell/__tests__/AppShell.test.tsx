@@ -172,6 +172,35 @@ describe("AppShell & UserMenu", () => {
     });
   });
 
+  it("matches the content and topbar offsets to the sidebar width", () => {
+    mockAuthenticatedSession();
+
+    render(
+      <AppShell>
+        <div>Body</div>
+      </AppShell>,
+    );
+
+    const main = screen.getByRole("main");
+    const contentWrapper = main.parentElement as HTMLElement;
+    const header = screen.getByRole("banner");
+
+    expect(contentWrapper.className).toContain("lg:pl-[260px]");
+    expect(header.className).toContain("lg:left-[260px]");
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    expect(contentWrapper.className).toContain("lg:pl-[72px]");
+    expect(contentWrapper.className).not.toContain("lg:pl-[260px]");
+    expect(header.className).toContain("lg:left-[72px]");
+    expect(header.className).not.toContain("lg:left-[260px]");
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+
+    expect(contentWrapper.className).toContain("lg:pl-[260px]");
+    expect(header.className).toContain("lg:left-[260px]");
+  });
+
   it("signs out, redirects to /sign-in, and prevents duplicate requests while pending", async () => {
     mockAuthenticatedSession();
 

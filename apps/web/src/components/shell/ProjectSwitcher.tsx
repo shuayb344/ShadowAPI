@@ -13,16 +13,54 @@ import { Button } from "../ui/Button";
 import { useProjectContext } from "./ProjectProvider";
 
 export interface ProjectSwitcherProps {
+  /** Renders an icon-only trigger for the collapsed sidebar. */
+  compact?: boolean;
   onCreateProject?: () => void;
   onRenameProject?: (project: Project) => void;
   onDeleteProject?: (project: Project) => void;
+}
+
+function FolderIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      className="h-4 w-4 shrink-0"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    >
+      <path d="M2.5 5.5a1 1 0 0 1 1-1h3.4l1.6 2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-9Z" />
+    </svg>
+  );
+}
+
+function RetryIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      className="h-4 w-4 shrink-0"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="square"
+    >
+      <path d="M15.5 6.5V3.5h-3" />
+      <path d="M15.2 6.2A6 6 0 1 0 16 10" />
+    </svg>
+  );
 }
 
 function ChevronDownIcon({ open }: { open: boolean }) {
   return (
     <svg
       aria-hidden="true"
-      className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 ${
+      focusable="false"
+      className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none ${
         open ? "rotate-180" : ""
       }`}
       viewBox="0 0 20 20"
@@ -42,6 +80,7 @@ function CheckIcon() {
   return (
     <svg
       aria-hidden="true"
+      focusable="false"
       className="h-3.5 w-3.5 shrink-0 text-primary"
       viewBox="0 0 16 16"
       fill="none"
@@ -58,6 +97,7 @@ function PlusIcon() {
   return (
     <svg
       aria-hidden="true"
+      focusable="false"
       className="h-3.5 w-3.5 shrink-0"
       viewBox="0 0 16 16"
       fill="none"
@@ -74,6 +114,7 @@ function PencilIcon() {
   return (
     <svg
       aria-hidden="true"
+      focusable="false"
       className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
       viewBox="0 0 16 16"
       fill="none"
@@ -91,6 +132,7 @@ function TrashIcon() {
   return (
     <svg
       aria-hidden="true"
+      focusable="false"
       className="h-3.5 w-3.5 shrink-0"
       viewBox="0 0 16 16"
       fill="none"
@@ -106,11 +148,30 @@ function TrashIcon() {
   );
 }
 
+function ProjectGlyph({ name }: { name: string }) {
+  const initial = name.trim().charAt(0).toUpperCase() || "?";
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface font-mono text-[11px] font-semibold uppercase text-muted-foreground"
+    >
+      {initial}
+    </span>
+  );
+}
+
+const EXPANDED_TRIGGER_CLASSES =
+  "group flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-lg border border-border-strong bg-surface-elevated px-2 py-1.5 text-left transition-colors duration-150 hover:border-primary/60 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+
+const COMPACT_TRIGGER_CLASSES =
+  "flex h-10 min-h-[40px] w-full cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent transition-colors duration-150 hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+
 /**
- * Renders the sidebar/mobile project selector trigger and accessible dropdown
- * menu for switching projects and launching New, Rename, and Delete modals.
+ * Renders the sidebar/mobile project selector trigger and the accessible
+ * popover for switching projects and launching New, Rename, and Delete modals.
  */
 export function ProjectSwitcher({
+  compact = false,
   onCreateProject,
   onRenameProject,
   onDeleteProject,
@@ -192,16 +253,51 @@ export function ProjectSwitcher({
           type="button"
           disabled
           aria-label="Active project"
-          className="flex h-9 w-full items-center justify-between gap-2 border border-border-strong bg-surface px-3 text-left text-sm text-muted-foreground opacity-50 cursor-not-allowed"
+          className={
+            compact
+              ? `${COMPACT_TRIGGER_CLASSES} cursor-not-allowed opacity-50`
+              : `${EXPANDED_TRIGGER_CLASSES} cursor-not-allowed opacity-50`
+          }
         >
-          <span className="min-w-0 flex-1 truncate">Loading projects...</span>
-          <ChevronDownIcon open={false} />
+          <span
+            aria-hidden="true"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary"
+          >
+            <FolderIcon />
+          </span>
+          {compact ? null : (
+            <>
+              <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+                Loading projects...
+              </span>
+              <ChevronDownIcon open={false} />
+            </>
+          )}
         </button>
       </div>
     );
   }
 
   if (error && projects.length === 0) {
+    if (compact) {
+      return (
+        <div className="space-y-2">
+          <p role="alert" className="sr-only">
+            {error}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label="Retry loading projects"
+            onClick={() => void refreshProjects()}
+            className="h-10 w-full min-h-[40px] px-0"
+          >
+            <RetryIcon />
+          </Button>
+        </div>
+      );
+    }
+
     return (
       <div className="space-y-2">
         <p role="alert" className="text-xs text-error">
@@ -315,18 +411,30 @@ export function ProjectSwitcher({
           setIsOpen((prev) => !prev);
         }}
         onKeyDown={handleTriggerKeyDown}
-        className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 border border-border-strong bg-surface-elevated px-3 text-left text-sm transition-colors duration-150 hover:border-primary/70 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className={
+          compact ? COMPACT_TRIGGER_CLASSES : EXPANDED_TRIGGER_CLASSES
+        }
       >
         <span
-          className={`min-w-0 flex-1 truncate ${
-            activeProject
-              ? "font-medium text-foreground"
-              : "text-muted-foreground"
-          }`}
+          aria-hidden="true"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-primary/25 bg-primary/15 text-primary"
         >
-          {activeProject ? activeProject.name : "No projects available"}
+          <FolderIcon />
         </span>
-        <ChevronDownIcon open={isOpen} />
+        {compact ? null : (
+          <>
+            <span
+              className={`min-w-0 flex-1 truncate text-sm ${
+                activeProject
+                  ? "font-medium text-foreground"
+                  : "text-muted-foreground"
+              }`}
+            >
+              {activeProject ? activeProject.name : "No projects available"}
+            </span>
+            <ChevronDownIcon open={isOpen} />
+          </>
+        )}
       </button>
 
       {isOpen && (
@@ -336,15 +444,24 @@ export function ProjectSwitcher({
           role="menu"
           aria-label="Project selector menu"
           onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 left-0 z-40 mt-1.5 border border-border-strong bg-surface-elevated shadow-2xl"
+          className={`absolute z-50 overflow-hidden rounded-xl border border-border-strong bg-surface-elevated shadow-2xl ${
+            compact
+              ? "top-0 left-full ml-2 w-72"
+              : "top-full right-0 left-0 mt-2"
+          }`}
         >
-          <div className="border-b border-border px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            PROJECTS
+          <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-1.5">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              PROJECTS
+            </span>
+            <span className="font-mono text-[10px] text-muted-foreground">
+              {projects.length}
+            </span>
           </div>
 
-          <div className="shadowapi-scrollbar max-h-56 overflow-y-auto p-1">
+          <div className="shadowapi-scrollbar max-h-64 overflow-y-auto px-1.5 pb-1.5">
             {projects.length === 0 ? (
-              <p className="px-2.5 py-2 text-xs text-muted-foreground">
+              <p className="rounded-lg px-2.5 py-3 text-xs text-muted-foreground">
                 No projects available
               </p>
             ) : (
@@ -358,12 +475,13 @@ export function ProjectSwitcher({
                     aria-checked={isActive}
                     tabIndex={-1}
                     onClick={() => handleSelectProject(project.id)}
-                    className={`flex min-h-[36px] w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:min-h-0 ${
+                    className={`flex min-h-[36px] w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:min-h-0 ${
                       isActive
                         ? "bg-primary/15 font-semibold text-foreground"
                         : "font-medium text-muted-foreground hover:bg-surface hover:text-foreground focus-visible:bg-surface focus-visible:text-foreground"
                     }`}
                   >
+                    <ProjectGlyph name={project.name} />
                     <span className="min-w-0 flex-1 truncate">
                       {project.name}
                     </span>
@@ -377,14 +495,14 @@ export function ProjectSwitcher({
           {hasActions && (
             <>
               <div role="separator" className="border-t border-border" />
-              <div className="space-y-0.5 p-1">
+              <div className="space-y-0.5 p-1.5">
                 {onCreateProject && (
                   <button
                     type="button"
                     role="menuitem"
                     tabIndex={-1}
                     onClick={handleCreateClick}
-                    className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:min-h-0"
+                    className="flex min-h-[36px] w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:min-h-0"
                   >
                     <PlusIcon />
                     <span className="truncate">New Project</span>
@@ -397,7 +515,7 @@ export function ProjectSwitcher({
                     role="menuitem"
                     tabIndex={-1}
                     onClick={() => handleRenameClick(activeProject)}
-                    className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:min-h-0"
+                    className="flex min-h-[36px] w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:min-h-0"
                   >
                     <PencilIcon />
                     <span className="truncate">Rename Project</span>
@@ -410,7 +528,7 @@ export function ProjectSwitcher({
                     role="menuitem"
                     tabIndex={-1}
                     onClick={() => handleDeleteClick(activeProject)}
-                    className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 border border-transparent px-2.5 py-2 text-left text-xs font-medium text-error transition-colors hover:border-red-500/40 hover:bg-red-600/20 hover:text-red-200 active:bg-red-600/35 focus-visible:border-red-500/50 focus-visible:bg-red-600/20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-red-500 lg:min-h-0"
+                    className="flex min-h-[36px] w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left text-xs font-medium text-error transition-colors hover:bg-red-600/20 hover:text-red-200 active:bg-red-600/35 focus-visible:bg-red-600/20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-red-500 lg:min-h-0"
                   >
                     <TrashIcon />
                     <span className="truncate">Delete Project</span>

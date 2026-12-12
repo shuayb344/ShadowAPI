@@ -19,7 +19,11 @@ import { DeleteProjectDialog } from "../projects/DeleteProjectDialog";
 import { RenameProjectDialog } from "../projects/RenameProjectDialog";
 import { MobileNav } from "./MobileNav";
 import { ProjectProvider } from "./ProjectProvider";
-import { Sidebar } from "./Sidebar";
+import {
+  SIDEBAR_CONTENT_OFFSET_CLASSES,
+  SIDEBAR_STORAGE_KEY,
+  Sidebar,
+} from "./Sidebar";
 import { Topbar } from "./Topbar";
 
 export interface ProjectDialogActions {
@@ -54,8 +58,46 @@ interface AuthenticatedShellProps {
 
 function AuthenticatedShell({ user, children }: AuthenticatedShellProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isSidebarPreferenceLoaded, setIsSidebarPreferenceLoaded] =
+    useState(false);
   const [activeDialog, setActiveDialog] = useState<ActiveProjectDialog>(null);
   const mobileNavId = useId();
+
+  // Restore the saved preference after mount so the first paint is expanded and
+  // the server and client markup match.
+  useEffect(() => {
+    try {
+      if (
+        window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true"
+      ) {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // Ignore storage access failures (e.g. private browsing or quota limits).
+    } finally {
+      setIsSidebarPreferenceLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isSidebarPreferenceLoaded) {
+      return;
+    }
+
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_STORAGE_KEY,
+        String(sidebarCollapsed),
+      );
+    } catch {
+      // Ignore storage access failures (e.g. private browsing or quota limits).
+    }
+  }, [isSidebarPreferenceLoaded, sidebarCollapsed]);
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((previous) => !previous);
+  }, []);
 
   const openCreateProject = useCallback(() => {
     setActiveDialog({ type: "create" });
@@ -89,6 +131,8 @@ function AuthenticatedShell({ user, children }: AuthenticatedShellProps) {
         </a>
 
         <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={toggleSidebarCollapsed}
           onCreateProject={openCreateProject}
           onRenameProject={openRenameProject}
           onDeleteProject={openDeleteProject}
@@ -103,12 +147,19 @@ function AuthenticatedShell({ user, children }: AuthenticatedShellProps) {
         />
         <Topbar
           user={user}
+          sidebarCollapsed={sidebarCollapsed}
           mobileNavOpen={mobileNavOpen}
           mobileNavId={mobileNavId}
           onOpenMobileNav={() => setMobileNavOpen(true)}
         />
 
-        <div className="lg:pl-[260px]">
+        <div
+          className={`transition-[padding] duration-200 ease-out motion-reduce:transition-none ${
+            sidebarCollapsed
+              ? SIDEBAR_CONTENT_OFFSET_CLASSES.collapsed
+              : SIDEBAR_CONTENT_OFFSET_CLASSES.expanded
+          }`}
+        >
           <main id="main-content" className="min-h-screen pt-16">
             <div className="mx-auto w-full max-w-[1680px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 2xl:px-10">
               {children}
