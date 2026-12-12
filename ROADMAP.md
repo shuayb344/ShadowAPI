@@ -337,7 +337,7 @@ Tasks:
   - Task 4A: Per-endpoint CORS management API (`POST`, `GET`, `DELETE` under `/api/projects/:projectId/endpoints/:endpointId/cors`) with strict origin canonicalization, wildcard/credentials validation, and multi-tenant isolation (complete: committed in `e614e2c`).
   - Task 4B: Public mock runtime CORS middleware and preflight `OPTIONS` handling (complete: origin matching, preflight 204 short-circuit before quota/history, malformed header 400s, Vary merging, and scenario header protection verified with 23 integration and 43 unit tests; committed in `5e0b14b`).
 - Review security limits (stream-enforced body caps, rate limits, headers):
-  - Task 1B (Authentication proxy security & authentication rate limiting): Complete, independently reviewed, and committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d` (ADR-023): HMAC-SHA256 client-IP signing in Next.js (`auth-proxy.ts`), fail-closed Express verification (`client-ip-middleware.ts`), secret rotation support, and category-based Express auth rate limiting (`auth-rate-limit.middleware.ts`) replacing Better Auth's built-in limiter. Production deployment and hosted header verification remain pending in Phase 6.
+  - Task 1B (Authentication proxy security & authentication rate limiting): Complete, independently reviewed, and committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d` (ADR-023): HMAC-SHA256 client-IP signing in Next.js (`auth-proxy.ts`), fail-closed Express verification (`client-ip-middleware.ts`), secret rotation support, and category-based Express auth rate limiting (`auth-rate-limit.middleware.ts`) replacing Better Auth's built-in limiter. Production deployment and hosted header verification remain pending in Phase 7.
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
 - Document the API and configuration behavior.
@@ -351,13 +351,46 @@ Tasks:
 - [x] CORS preflight requests are intercepted by middleware without consuming quota or creating
       execution history (test observed: verified in Suite 13 of `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed in `apps/api/src/mock/mock.integration.test.ts`).
-- [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d`; ADR-023; hosted header and deployment smoke tests remain pending in Phase 6).
+- [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d`; ADR-023; hosted header and deployment smoke tests remain pending in Phase 7).
 - [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
 - [ ] Critical end-to-end workflows are covered by automated tests.
 - [ ] API and configuration behavior is documented.
 - [ ] CI runs formatting/linting, type checking, tests, and builds successfully (workflow authored in `.github/workflows/ci.yml`; type checking, builds, migrations, and tests pass locally; formatting/linting tooling outstanding; remote GitHub execution unverified).
 
-## Phase 6 — Deployment and portfolio presentation
+## Phase 6 — MCP integration
+
+**Outcome:** ShadowAPI can be used through an MCP-compatible client using a documented,
+authenticated MCP integration.
+
+> **Progress: not started.** The MCP adapter is not designed, approved, or implemented, and the
+> final MCP authentication mechanism is not selected. All tasks and exit criteria below are open.
+
+Tasks:
+
+- Review MCP integration requirements and architecture, and record the approved decisions in
+  `DECISIONS.md` before implementation.
+- Review authentication and authorization requirements for MCP clients, and record the approved
+  mechanism and scopes before implementation.
+- Integrate with the existing authenticated ShadowAPI REST API. The MCP adapter must call that
+  API only; it must not access PostgreSQL or Drizzle directly.
+- Implement MCP tools for the agreed ShadowAPI functionality.
+- Implement input validation and error handling for MCP tool calls.
+- Add automated tests for MCP behavior, authorization, and REST API integration.
+- Document setup, authentication, available tools, and usage.
+
+**Exit criteria**
+
+- [ ] MCP requirements, architecture, and the MCP authentication mechanism are approved and
+      recorded in `DECISIONS.md`.
+- [ ] An MCP-compatible client connects to the integration and authenticates (verified end to end).
+- [ ] Authorized MCP tool calls reach the existing authenticated REST API and return results, and
+      unauthorized calls are rejected (test observed).
+- [ ] The MCP adapter uses the REST API only and has no direct PostgreSQL or Drizzle access
+      (verified by review and test).
+- [ ] MCP input validation and error handling are covered by automated tests.
+- [ ] Setup, authentication, available tools, and usage are documented.
+
+## Phase 7 — Deployment and portfolio presentation
 
 **Outcome:** A publicly accessible deployment with documented constraints and presentation
 material.
