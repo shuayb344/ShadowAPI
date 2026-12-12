@@ -1,9 +1,21 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
-import { api, type ApiKey } from "../../../lib/api";
+import {
+  api,
+  ApiError,
+  type ApiKey,
+  type CreatedApiKey,
+} from "../../../lib/api";
 import { EndpointApiKeysSection } from "../EndpointApiKeysSection";
 
 vi.mock("../../../lib/api", async () => {
@@ -17,6 +29,9 @@ vi.mock("../../../lib/api", async () => {
       apiKeys: {
         ...actual.api.apiKeys,
         list: vi.fn(),
+        create: vi.fn(),
+        revoke: vi.fn(),
+        delete: vi.fn(),
       },
     },
   };
@@ -27,6 +42,11 @@ const PROJECT_TWO_ID = "22222222-2222-4222-8222-222222222222";
 const ENDPOINT_ONE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ENDPOINT_TWO_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
+const FUTURE_DATE = "2099-01-01T00:00:00.000Z";
+const PAST_DATE = "2020-01-01T00:00:00.000Z";
+const CREATED_DATE = "2026-12-01T10:00:00.000Z";
+const FAKE_SECRET = "sh_live_TEST_ONLY_0123456789abcdef";
+
 function makeKey(overrides: Partial<ApiKey> & { id: string }): ApiKey {
   return {
     endpointId: ENDPOINT_ONE_ID,
@@ -34,282 +54,99 @@ function makeKey(overrides: Partial<ApiKey> & { id: string }): ApiKey {
     keyPrefix: "sh_live_8F1aBc9d...",
     expiresAt: null,
     revokedAt: null,
-    createdAt: "2026-12-01T10:00:00.000Z",
+    createdAt: CREATED_DATE,
     ...overrides,
   };
 }
 
-async function renderSection(keys: ApiKey[]) {
-  vi.mocked(api.apiKeys.list).mockResolvedValueOnce(keys);
+function makeCreatedKey(overrides: Partial<CreatedApiKey> = {}): CreatedApiKey {
+  return {
+    ...makeKey({ id: "key-new", name: "New Key" }),
+    key: FAKE_SECRET,
+    ...overrides,
+  };
+}
+
+function mockClipboard(writeText: (value: string) => Promise<void>) {
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+}
+
+async function renderLoaded(keys: ApiKey[]) {
+  vi.mocked(api.apiKeys.list).mockResolvedValue(keys);
   const view = render(
     <EndpointApiKeysSection
       projectId={PROJECT_ONE_ID}
       endpointId={ENDPOINT_ONE_ID}
     />,
   );
-  await screen.findByRole("list", { name: "API keys" });
+
+  await waitFor(() => {
+    expect(api.apiKeys.list).toHaveBeenCalled();
+    expect(screen.queryByText("Loading API keys...")).toBeNull();
+  });
+
   return view;
+}
+
+function openCreateDialog() {
+  fireEvent.click(screen.getByRole("button", { name: "Create Key" }));
+  return screen.getByRole("dialog", { name: "Create API Key" });
 }
 
 describe("EndpointApiKeysSection", () => {
   beforeEach(() => {
     vi.mocked(api.apiKeys.list).mockReset();
+    vi.mocked(api.apiKeys.create).mockReset();
+    vi.mocked(api.apiKeys.revoke).mockReset();
+    vi.mocked(api.apiKeys.delete).mockReset();
   });
 
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-  });
-
-  it("renders the section shell with a disabled Create Key button", () => {
-    vi.mocked(api.apiKeys.list).mockReturnValueOnce(new Promise<ApiKey[]>(() => {}));
-
-    render(
-      <EndpointApiKeysSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    expect(screen.getByRole("heading", { name: "API Keys" })).toBeDefined();
-    expect(screen.getByText(/Keys protect this endpoint/)).toBeDefined();
-
-    const createButton = screen.getByRole("button", { name: "Create Key" });
-    expect(createButton.hasAttribute("disabled")).toBe(true);
-  });
-
-  it("shows the loading state while the request is pending", async () => {
-    let resolveKeys!: (keys: ApiKey[]) => void;
-    vi.mocked(api.apiKeys.list).mockImplementationOnce(
-      () =>
-        new Promise<ApiKey[]>((resolve) => {
-          resolveKeys = resolve;
-        }),
-    );
-
-    render(
-      <EndpointApiKeysSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    expect(screen.getByRole("status").textContent).toBe("Loading API keys...");
-
-    resolveKeys([]);
-    await waitFor(() => {
-      expect(screen.queryByRole("status")).toBeNull();
+    Object.defineProperty(navigator, "clipboard", {
+      value: undefined,
+      configurable: true,
     });
-    expect(screen.getByText("No API keys yet")).toBeDefined();
   });
 
-  it("lists API keys from api.apiKeys.list for the endpoint", async () => {
-    await renderSection([
-      makeKey({ id: "key-1", name: "CI Key" }),
-      makeKey({ id: "key-2", name: "Legacy Key", keyPrefix: "sh_live_1A2b3C4d..." }),
-    ]);
+  describe("listing", () => {
+    it("renders the section shell with an enabled Create Key button", async () => {
+      await renderLoaded([]);
 
-    const list = screen.getByRole("list", { name: "API keys" });
-    expect(list.textContent).toContain("CI Key");
-    expect(list.textContent).toContain("sh_live_8F1aBc9d...");
-    expect(list.textContent).toContain("Legacy Key");
-
-    expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
-    expect(api.apiKeys.list).toHaveBeenCalledWith(
-      PROJECT_ONE_ID,
-      ENDPOINT_ONE_ID,
-      { signal: expect.any(AbortSignal) },
-    );
-  });
-
-  it("shows the empty state when the endpoint has no keys", async () => {
-    vi.mocked(api.apiKeys.list).mockResolvedValueOnce([]);
-
-    render(
-      <EndpointApiKeysSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    expect(await screen.findByText("No API keys yet")).toBeDefined();
-    expect(screen.getByText(/This endpoint is public/)).toBeDefined();
-    expect(screen.queryByRole("list", { name: "API keys" })).toBeNull();
-  });
-
-  it("shows the error state and retries the load", async () => {
-    vi.mocked(api.apiKeys.list)
-      .mockRejectedValueOnce(new Error("network down"))
-      .mockResolvedValueOnce([makeKey({ id: "key-1", name: "Retried Key" })]);
-
-    render(
-      <EndpointApiKeysSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "Failed to load API keys.",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-
-    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "API Keys" })).toBeDefined();
+      expect(screen.getByText(/Keys protect this endpoint/)).toBeDefined();
       expect(
-        screen.getByRole("list", { name: "API keys" }).textContent,
-      ).toContain("Retried Key");
+        screen.getByRole("button", { name: "Create Key" }).hasAttribute("disabled"),
+      ).toBe(false);
     });
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
-  });
 
-  it("does not fetch or show loading when an ID is missing", () => {
-    const { rerender } = render(
-      <EndpointApiKeysSection projectId={null} endpointId={ENDPOINT_ONE_ID} />,
-    );
-
-    expect(screen.queryByRole("status")).toBeNull();
-
-    rerender(
-      <EndpointApiKeysSection projectId={PROJECT_ONE_ID} endpointId={null} />,
-    );
-
-    expect(screen.queryByRole("status")).toBeNull();
-
-    rerender(<EndpointApiKeysSection projectId={null} endpointId={null} />);
-
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(api.apiKeys.list).not.toHaveBeenCalled();
-  });
-
-  it("stops showing loading when the endpoint changes to a missing ID", async () => {
-    let resolveFirst!: (keys: ApiKey[]) => void;
-    vi.mocked(api.apiKeys.list).mockImplementationOnce(
-      () =>
-        new Promise<ApiKey[]>((resolve) => {
-          resolveFirst = resolve;
-        }),
-    );
-
-    const { rerender } = render(
-      <EndpointApiKeysSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    expect(screen.getByRole("status")).toBeDefined();
-
-    rerender(
-      <EndpointApiKeysSection projectId={PROJECT_ONE_ID} endpointId={null} />,
-    );
-
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
-
-    resolveFirst([makeKey({ id: "key-1", name: "Late Key" })]);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(screen.queryByText("Late Key")).toBeNull();
-  });
-
-  it("loads the new endpoint's keys when the target changes", async () => {
-    vi.mocked(api.apiKeys.list)
-      .mockResolvedValueOnce([makeKey({ id: "key-1", name: "Checkout Key" })])
-      .mockResolvedValueOnce([
-        makeKey({
-          id: "key-2",
-          endpointId: ENDPOINT_TWO_ID,
-          name: "Orders Key",
-        }),
-      ]);
-
-    const { rerender } = render(
-      <EndpointApiKeysSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole("list", { name: "API keys" }).textContent).toContain(
-        "Checkout Key",
+    it("does not fetch or show loading when an ID is missing", () => {
+      const { rerender } = render(
+        <EndpointApiKeysSection projectId={null} endpointId={ENDPOINT_ONE_ID} />,
       );
-    });
 
-    rerender(
-      <EndpointApiKeysSection
-        projectId={PROJECT_TWO_ID}
-        endpointId={ENDPOINT_TWO_ID}
-      />,
-    );
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Create Key" }).hasAttribute("disabled"),
+      ).toBe(true);
 
-    await waitFor(() => {
-      expect(screen.getByRole("list", { name: "API keys" }).textContent).toContain(
-        "Orders Key",
+      rerender(
+        <EndpointApiKeysSection projectId={PROJECT_ONE_ID} endpointId={null} />,
       );
-    });
-    expect(screen.queryByText("Checkout Key")).toBeNull();
-    expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
-  });
 
-  it("ignores a stale response from the previous target", async () => {
-    let resolveFirst!: (keys: ApiKey[]) => void;
-    vi.mocked(api.apiKeys.list)
-      .mockImplementationOnce(
-        () =>
-          new Promise<ApiKey[]>((resolve) => {
-            resolveFirst = resolve;
-          }),
-      )
-      .mockResolvedValueOnce([
-        makeKey({
-          id: "key-2",
-          endpointId: ENDPOINT_TWO_ID,
-          name: "Orders Key",
-        }),
-      ]);
+      expect(screen.queryByRole("status")).toBeNull();
 
-    const { rerender } = render(
-      <EndpointApiKeysSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
+      rerender(<EndpointApiKeysSection projectId={null} endpointId={null} />);
 
-    await waitFor(() => {
-      expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(api.apiKeys.list).not.toHaveBeenCalled();
     });
 
-    rerender(
-      <EndpointApiKeysSection
-        projectId={PROJECT_TWO_ID}
-        endpointId={ENDPOINT_TWO_ID}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole("list", { name: "API keys" }).textContent).toContain(
-        "Orders Key",
-      );
-    });
-
-    resolveFirst([makeKey({ id: "key-1", name: "Stale Checkout Key" })]);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(screen.queryByText("Stale Checkout Key")).toBeNull();
-    expect(screen.getByRole("list", { name: "API keys" }).textContent).toContain(
-      "Orders Key",
-    );
-  });
-
-  it("aborts a pending request on unmount without a later state update", async () => {
-    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    try {
+    it("shows the loading state while the request is pending", async () => {
       let resolveKeys!: (keys: ApiKey[]) => void;
       vi.mocked(api.apiKeys.list).mockImplementationOnce(
         () =>
@@ -318,7 +155,631 @@ describe("EndpointApiKeysSection", () => {
           }),
       );
 
-      const { unmount } = render(
+      render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      expect(screen.getByRole("status").textContent).toBe("Loading API keys...");
+
+      resolveKeys([]);
+      await waitFor(() => {
+        expect(screen.queryByRole("status")).toBeNull();
+      });
+      expect(screen.getByText("No API keys yet")).toBeDefined();
+    });
+
+    it("lists names, prefixes, statuses, dates and actions for every status", async () => {
+      await renderLoaded([
+        makeKey({
+          id: "key-active",
+          name: "Active Key",
+          expiresAt: FUTURE_DATE,
+          createdAt: "2026-12-01T10:00:00.000Z",
+        }),
+        makeKey({
+          id: "key-expired",
+          name: "Expired Key",
+          keyPrefix: "sh_live_Expired...",
+          expiresAt: PAST_DATE,
+          createdAt: "2025-01-02T10:00:00.000Z",
+        }),
+        makeKey({
+          id: "key-revoked",
+          name: "Revoked Key",
+          keyPrefix: "sh_live_Revoked...",
+          revokedAt: "2026-11-01T10:00:00.000Z",
+          createdAt: "2026-10-03T10:00:00.000Z",
+        }),
+      ]);
+
+      const list = screen.getByRole("list", { name: "API keys" });
+      expect(list.textContent).toContain("Active Key");
+      expect(list.textContent).toContain("sh_live_8F1aBc9d...");
+      expect(list.textContent).toContain("Active");
+      expect(list.textContent).toContain("Expired");
+      expect(list.textContent).toContain("Revoked");
+
+      expect(screen.getByText("2099-01-01")).toBeDefined();
+      expect(screen.getByText("2020-01-01")).toBeDefined();
+      expect(screen.getByText("2026-12-01")).toBeDefined();
+
+      expect(
+        screen.getByRole("button", { name: "Revoke Active Key" }).hasAttribute(
+          "disabled",
+        ),
+      ).toBe(false);
+      expect(
+        screen.getByRole("button", { name: "Revoke Revoked Key" }).hasAttribute(
+          "disabled",
+        ),
+      ).toBe(true);
+      expect(screen.getByRole("button", { name: "Delete Revoked Key" })).toBeDefined();
+    });
+
+    it("renders a desktop header and mobile labels from the same row content", async () => {
+      await renderLoaded([makeKey({ id: "key-1", name: "CI Key" })]);
+
+      const list = screen.getByRole("list", { name: "API keys" });
+      const container = list.parentElement as HTMLElement;
+      const header = within(container).getByText("Key Name").parentElement;
+
+      expect(header?.className).toContain("hidden");
+      expect(header?.className).toContain("sm:grid");
+      expect(header?.textContent).toContain("Prefix");
+      expect(header?.textContent).toContain("Status");
+      expect(header?.textContent).toContain("Expires");
+      expect(header?.textContent).toContain("Created");
+
+      expect(within(list).getByText("Key")).toBeDefined();
+      expect(within(list).getByText("Prefix")).toBeDefined();
+
+      const row = list.querySelector("li");
+      expect(row?.className).toContain("sm:grid-cols-");
+    });
+
+    it("shows the empty state when the endpoint has no keys", async () => {
+      vi.mocked(api.apiKeys.list).mockResolvedValueOnce([]);
+
+      render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      expect(await screen.findByText("No API keys yet")).toBeDefined();
+      expect(screen.getByText(/This endpoint is public/)).toBeDefined();
+      expect(screen.queryByRole("list", { name: "API keys" })).toBeNull();
+    });
+
+    it("shows the error state and retries the load", async () => {
+      vi.mocked(api.apiKeys.list)
+        .mockRejectedValueOnce(new Error("network down"))
+        .mockResolvedValueOnce([makeKey({ id: "key-1", name: "Retried Key" })]);
+
+      render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Failed to load API keys.",
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("list", { name: "API keys" }).textContent,
+        ).toContain("Retried Key");
+      });
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
+    });
+
+    it("loads keys through the API client with an abort signal", async () => {
+      await renderLoaded([makeKey({ id: "key-1" })]);
+
+      expect(api.apiKeys.list).toHaveBeenCalledWith(
+        PROJECT_ONE_ID,
+        ENDPOINT_ONE_ID,
+        { signal: expect.any(AbortSignal) },
+      );
+    });
+  });
+
+  describe("creation", () => {
+    it("validates that the key name is required", async () => {
+      await renderLoaded([]);
+      const dialog = openCreateDialog();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      expect(within(dialog).getByText("API key name is required")).toBeDefined();
+      expect(api.apiKeys.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects a name longer than 100 characters", async () => {
+      await renderLoaded([]);
+      const dialog = openCreateDialog();
+
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "a".repeat(101) },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      expect(
+        within(dialog).getByText("API key name cannot exceed 100 characters"),
+      ).toBeDefined();
+      expect(api.apiKeys.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects an expiration date in the past", async () => {
+      await renderLoaded([]);
+      const dialog = openCreateDialog();
+
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "CI Key" },
+      });
+      fireEvent.change(within(dialog).getByLabelText(/Expiration Date/), {
+        target: { value: "2020-01-01T10:00" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      expect(
+        within(dialog).getByText("Expiration date must be in the future"),
+      ).toBeDefined();
+      expect(api.apiKeys.create).not.toHaveBeenCalled();
+    });
+
+    it("creates a key without an expiration date and shows the secret once", async () => {
+      const created = makeCreatedKey({ name: "New Key" });
+      vi.mocked(api.apiKeys.list)
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([created]);
+      vi.mocked(api.apiKeys.create).mockResolvedValueOnce(created);
+
+      render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      await screen.findByText("No API keys yet");
+      const dialog = openCreateDialog();
+
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "  New Key  " },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      const secretDialog = await screen.findByRole("dialog", {
+        name: "API Key Created",
+      });
+
+      expect(api.apiKeys.create).toHaveBeenCalledWith(
+        PROJECT_ONE_ID,
+        ENDPOINT_ONE_ID,
+        { name: "New Key", expiresAt: null },
+      );
+      expect(within(secretDialog).getByTestId("api-key-secret").textContent).toBe(
+        FAKE_SECRET,
+      );
+      expect(
+        within(secretDialog).getByText(/shown only once/i),
+      ).toBeDefined();
+      expect(
+        within(secretDialog).getByText(/You cannot see it again/i),
+      ).toBeDefined();
+
+      await waitFor(() => {
+        expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
+      });
+      expect(screen.queryByRole("dialog", { name: "Create API Key" })).toBeNull();
+      expect(screen.getAllByText("New Key").length).toBeGreaterThan(0);
+    });
+
+    it("sends an ISO expiration timestamp when an expiry is set", async () => {
+      const created = makeCreatedKey({
+        name: "Expiring Key",
+        expiresAt: new Date("2027-01-01T12:00").toISOString(),
+      });
+      vi.mocked(api.apiKeys.create).mockResolvedValueOnce(created);
+
+      await renderLoaded([]);
+      const dialog = openCreateDialog();
+
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "Expiring Key" },
+      });
+      fireEvent.change(within(dialog).getByLabelText(/Expiration Date/), {
+        target: { value: "2027-01-01T12:00" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      await screen.findByRole("dialog", { name: "API Key Created" });
+
+      expect(api.apiKeys.create).toHaveBeenCalledWith(
+        PROJECT_ONE_ID,
+        ENDPOINT_ONE_ID,
+        {
+          name: "Expiring Key",
+          expiresAt: new Date("2027-01-01T12:00").toISOString(),
+        },
+      );
+    });
+
+    it("shows the 409 key-limit error and stays open", async () => {
+      vi.mocked(api.apiKeys.create).mockRejectedValueOnce(
+        new ApiError({
+          status: 409,
+          message: "Limit reached: at most 50 API keys are allowed per endpoint",
+          isNetworkError: false,
+        }),
+      );
+
+      await renderLoaded([]);
+      const dialog = openCreateDialog();
+
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "One More Key" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      await waitFor(() => {
+        expect(within(dialog).getByRole("alert").textContent).toContain(
+          "Limit reached: at most 50 API keys are allowed per endpoint",
+        );
+      });
+      expect(
+        within(dialog).getByRole("alert").textContent,
+      ).toContain("Delete unused API keys");
+      expect(
+        screen.getByRole("dialog", { name: "Create API Key" }),
+      ).toBeDefined();
+    });
+
+    it("shows a generic creation error for an unknown failure", async () => {
+      vi.mocked(api.apiKeys.create).mockRejectedValueOnce(new Error("boom"));
+
+      await renderLoaded([]);
+      const dialog = openCreateDialog();
+
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "CI Key" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      await waitFor(() => {
+        expect(within(dialog).getByRole("alert").textContent).toBe(
+          "Failed to create API key. Please try again.",
+        );
+      });
+    });
+  });
+
+  describe("one-time secret disclosure", () => {
+    async function createAndReveal() {
+      const created = makeCreatedKey();
+      vi.mocked(api.apiKeys.create).mockResolvedValueOnce(created);
+      await renderLoaded([]);
+
+      const dialog = openCreateDialog();
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "New Key" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      return screen.findByRole("dialog", { name: "API Key Created" });
+    }
+
+    it("clears the raw secret when the dialog closes", async () => {
+      const secretDialog = await createAndReveal();
+
+      expect(screen.getAllByText(FAKE_SECRET).length).toBeGreaterThan(0);
+
+      fireEvent.click(within(secretDialog).getByText("Close"));
+
+      expect(screen.queryByTestId("api-key-secret")).toBeNull();
+      expect(screen.queryByText(FAKE_SECRET)).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("copies the raw secret to the clipboard", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      mockClipboard(writeText);
+
+      const secretDialog = await createAndReveal();
+      fireEvent.click(
+        within(secretDialog).getByRole("button", { name: "Copy API Key" }),
+      );
+
+      await waitFor(() => {
+        expect(within(secretDialog).getByRole("status").textContent).toBe(
+          "Copied",
+        );
+      });
+      expect(writeText).toHaveBeenCalledWith(FAKE_SECRET);
+    });
+
+    it("shows a copy error when the clipboard write fails", async () => {
+      mockClipboard(vi.fn().mockRejectedValue(new Error("denied")));
+
+      const secretDialog = await createAndReveal();
+      fireEvent.click(
+        within(secretDialog).getByRole("button", { name: "Copy API Key" }),
+      );
+
+      await waitFor(() => {
+        expect(within(secretDialog).getByRole("alert").textContent).toContain(
+          "Copy failed",
+        );
+      });
+    });
+  });
+
+  describe("revocation", () => {
+    it("requires confirmation, revokes the key and refreshes the list", async () => {
+      const activeKey = makeKey({ id: "key-active", name: "CI Key" });
+      const revokedKey: ApiKey = {
+        ...activeKey,
+        revokedAt: "2026-12-12T10:00:00.000Z",
+      };
+      vi.mocked(api.apiKeys.list)
+        .mockResolvedValueOnce([activeKey])
+        .mockResolvedValue([revokedKey]);
+      vi.mocked(api.apiKeys.revoke).mockResolvedValueOnce(revokedKey);
+
+      render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      await screen.findByRole("list", { name: "API keys" });
+      fireEvent.click(screen.getByRole("button", { name: "Revoke CI Key" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Revoke API Key?" });
+      expect(within(dialog).getByText(/Revocation is permanent/i)).toBeDefined();
+      expect(api.apiKeys.revoke).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Revoke Key" }));
+
+      await waitFor(() => {
+        expect(api.apiKeys.revoke).toHaveBeenCalledWith(
+          PROJECT_ONE_ID,
+          ENDPOINT_ONE_ID,
+          "key-active",
+        );
+      });
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Revoke CI Key" }).hasAttribute(
+            "disabled",
+          ),
+        ).toBe(true);
+      });
+      expect(screen.getByText("Revoked")).toBeDefined();
+      expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
+    });
+
+    it("shows a revoke error and keeps the dialog open", async () => {
+      vi.mocked(api.apiKeys.list).mockResolvedValue([
+        makeKey({ id: "key-active", name: "CI Key" }),
+      ]);
+      vi.mocked(api.apiKeys.revoke).mockRejectedValueOnce(
+        new ApiError({
+          status: 404,
+          message: "Resource not found",
+          isNetworkError: false,
+        }),
+      );
+
+      await renderLoaded([makeKey({ id: "key-active", name: "CI Key" })]);
+      fireEvent.click(screen.getByRole("button", { name: "Revoke CI Key" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Revoke API Key?" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Revoke Key" }));
+
+      await waitFor(() => {
+        expect(within(dialog).getByRole("alert").textContent).toBe(
+          "Resource not found",
+        );
+      });
+      expect(
+        screen.getByRole("dialog", { name: "Revoke API Key?" }),
+      ).toBeDefined();
+      expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("deletion", () => {
+    it("explains the public consequence for the last record and deletes it", async () => {
+      const activeKey = makeKey({ id: "key-active", name: "CI Key" });
+      vi.mocked(api.apiKeys.list)
+        .mockResolvedValueOnce([activeKey])
+        .mockResolvedValue([]);
+      vi.mocked(api.apiKeys.delete).mockResolvedValueOnce(undefined);
+
+      render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      await screen.findByRole("list", { name: "API keys" });
+      fireEvent.click(screen.getByRole("button", { name: "Delete CI Key" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Delete API Key?" });
+      expect(
+        within(dialog).getAllByText(/permanent/i).length,
+      ).toBeGreaterThanOrEqual(1);
+      expect(
+        within(dialog).getAllByText(/endpoint becomes public/i).length,
+      ).toBeGreaterThanOrEqual(1);
+      expect(
+        within(dialog).getByText(
+          /If this remains the last API key record when deletion completes/i,
+        ),
+      ).toBeDefined();
+      expect(api.apiKeys.delete).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete Key" }));
+
+      await waitFor(() => {
+        expect(api.apiKeys.delete).toHaveBeenCalledWith(
+          PROJECT_ONE_ID,
+          ENDPOINT_ONE_ID,
+          "key-active",
+        );
+      });
+      await waitFor(() => {
+        expect(screen.getByText("No API keys yet")).toBeDefined();
+      });
+      expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not claim the endpoint becomes public when other records remain", async () => {
+      await renderLoaded([
+        makeKey({ id: "key-1", name: "CI Key" }),
+        makeKey({ id: "key-2", name: "Legacy Key" }),
+      ]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete CI Key" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Delete API Key?" });
+      expect(within(dialog).queryByText(/endpoint becomes public/i)).toBeNull();
+      expect(
+        within(dialog).getByText(/Other API key records still protect/i),
+      ).toBeDefined();
+    });
+
+    it("shows a delete error and keeps the dialog open", async () => {
+      vi.mocked(api.apiKeys.delete).mockRejectedValueOnce(
+        new ApiError({
+          status: 500,
+          message: "Internal server error",
+          isNetworkError: false,
+        }),
+      );
+
+      await renderLoaded([makeKey({ id: "key-1", name: "CI Key" })]);
+      fireEvent.click(screen.getByRole("button", { name: "Delete CI Key" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Delete API Key?" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete Key" }));
+
+      await waitFor(() => {
+        expect(within(dialog).getByRole("alert").textContent).toBe(
+          "Internal server error",
+        );
+      });
+      expect(
+        screen.getByRole("dialog", { name: "Delete API Key?" }),
+      ).toBeDefined();
+      expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("target changes and stale operations", () => {
+    it("loads the new endpoint's keys when the target changes", async () => {
+      vi.mocked(api.apiKeys.list)
+        .mockResolvedValueOnce([makeKey({ id: "key-1", name: "Checkout Key" })])
+        .mockResolvedValueOnce([
+          makeKey({
+            id: "key-2",
+            endpointId: ENDPOINT_TWO_ID,
+            name: "Orders Key",
+          }),
+        ]);
+
+      const { rerender } = render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("list", { name: "API keys" }).textContent,
+        ).toContain("Checkout Key");
+      });
+
+      rerender(
+        <EndpointApiKeysSection
+          projectId={PROJECT_TWO_ID}
+          endpointId={ENDPOINT_TWO_ID}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("list", { name: "API keys" }).textContent,
+        ).toContain("Orders Key");
+      });
+      expect(screen.queryByText("Checkout Key")).toBeNull();
+      expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops showing loading when the endpoint changes to a missing ID", async () => {
+      let resolveFirst!: (keys: ApiKey[]) => void;
+      vi.mocked(api.apiKeys.list).mockImplementationOnce(
+        () =>
+          new Promise<ApiKey[]>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      );
+
+      const { rerender } = render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      expect(screen.getByRole("status")).toBeDefined();
+
+      rerender(
+        <EndpointApiKeysSection projectId={PROJECT_ONE_ID} endpointId={null} />,
+      );
+
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
+
+      resolveFirst([makeKey({ id: "key-1", name: "Late Key" })]);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(screen.queryByText("Late Key")).toBeNull();
+    });
+
+    it("ignores a stale list response from the previous target", async () => {
+      let resolveFirst!: (keys: ApiKey[]) => void;
+      vi.mocked(api.apiKeys.list)
+        .mockImplementationOnce(
+          () =>
+            new Promise<ApiKey[]>((resolve) => {
+              resolveFirst = resolve;
+            }),
+        )
+        .mockResolvedValueOnce([
+          makeKey({
+            id: "key-2",
+            endpointId: ENDPOINT_TWO_ID,
+            name: "Orders Key",
+          }),
+        ]);
+
+      const { rerender } = render(
         <EndpointApiKeysSection
           projectId={PROJECT_ONE_ID}
           endpointId={ENDPOINT_ONE_ID}
@@ -329,19 +790,195 @@ describe("EndpointApiKeysSection", () => {
         expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
       });
 
-      const signal = vi.mocked(api.apiKeys.list).mock.calls[0]?.[2]?.signal;
-      expect(signal?.aborted).toBe(false);
+      rerender(
+        <EndpointApiKeysSection
+          projectId={PROJECT_TWO_ID}
+          endpointId={ENDPOINT_TWO_ID}
+        />,
+      );
 
-      unmount();
-      expect(signal?.aborted).toBe(true);
+      await waitFor(() => {
+        expect(
+          screen.getByRole("list", { name: "API keys" }).textContent,
+        ).toContain("Orders Key");
+      });
 
-      resolveKeys([makeKey({ id: "key-1", name: "Late Key" })]);
+      resolveFirst([makeKey({ id: "key-1", name: "Stale Checkout Key" })]);
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(consoleErrorSpy).not.toHaveBeenCalled();
-    } finally {
-      consoleErrorSpy.mockRestore();
-    }
+      expect(screen.queryByText("Stale Checkout Key")).toBeNull();
+      expect(
+        screen.getByRole("list", { name: "API keys" }).textContent,
+      ).toContain("Orders Key");
+    });
+
+    it("closes the secret dialog and clears the raw key when the target changes", async () => {
+      vi.mocked(api.apiKeys.create).mockResolvedValueOnce(makeCreatedKey());
+      vi.mocked(api.apiKeys.list).mockResolvedValue([]);
+
+      const { rerender } = render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      await screen.findByText("No API keys yet");
+      const dialog = openCreateDialog();
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "New Key" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      await screen.findByRole("dialog", { name: "API Key Created" });
+      expect(screen.getByText(FAKE_SECRET)).toBeDefined();
+
+      rerender(
+        <EndpointApiKeysSection
+          projectId={PROJECT_TWO_ID}
+          endpointId={ENDPOINT_TWO_ID}
+        />,
+      );
+
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByText(FAKE_SECRET)).toBeNull();
+    });
+
+    it("suppresses a stale create result after the endpoint changes", async () => {
+      let resolveCreate!: (key: CreatedApiKey) => void;
+      vi.mocked(api.apiKeys.create).mockImplementationOnce(
+        () =>
+          new Promise<CreatedApiKey>((resolve) => {
+            resolveCreate = resolve;
+          }),
+      );
+      vi.mocked(api.apiKeys.list).mockResolvedValue([]);
+
+      const { rerender } = render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      await screen.findByText("No API keys yet");
+      const dialog = openCreateDialog();
+      fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+        target: { value: "New Key" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Key" }));
+
+      await waitFor(() => {
+        expect(api.apiKeys.create).toHaveBeenCalledTimes(1);
+      });
+
+      rerender(
+        <EndpointApiKeysSection
+          projectId={PROJECT_TWO_ID}
+          endpointId={ENDPOINT_TWO_ID}
+        />,
+      );
+
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      resolveCreate(makeCreatedKey());
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(screen.queryByRole("dialog", { name: "API Key Created" })).toBeNull();
+      expect(screen.queryByText(FAKE_SECRET)).toBeNull();
+      expect(api.apiKeys.list).toHaveBeenLastCalledWith(
+        PROJECT_TWO_ID,
+        ENDPOINT_TWO_ID,
+        { signal: expect.any(AbortSignal) },
+      );
+    });
+  });
+
+  describe("unmount", () => {
+    it("aborts a pending list request without a later state update", async () => {
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      try {
+        let resolveKeys!: (keys: ApiKey[]) => void;
+        vi.mocked(api.apiKeys.list).mockImplementationOnce(
+          () =>
+            new Promise<ApiKey[]>((resolve) => {
+              resolveKeys = resolve;
+            }),
+        );
+
+        const { unmount } = render(
+          <EndpointApiKeysSection
+            projectId={PROJECT_ONE_ID}
+            endpointId={ENDPOINT_ONE_ID}
+          />,
+        );
+
+        await waitFor(() => {
+          expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
+        });
+
+        const signal = vi.mocked(api.apiKeys.list).mock.calls[0]?.[2]?.signal;
+        expect(signal?.aborted).toBe(false);
+
+        unmount();
+        expect(signal?.aborted).toBe(true);
+
+        resolveKeys([makeKey({ id: "key-1", name: "Late Key" })]);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it("ignores a pending create result after unmount", async () => {
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      try {
+        let resolveCreate!: (key: CreatedApiKey) => void;
+        vi.mocked(api.apiKeys.create).mockImplementationOnce(
+          () =>
+            new Promise<CreatedApiKey>((resolve) => {
+              resolveCreate = resolve;
+            }),
+        );
+        vi.mocked(api.apiKeys.list).mockResolvedValue([]);
+
+        const { unmount } = render(
+          <EndpointApiKeysSection
+            projectId={PROJECT_ONE_ID}
+            endpointId={ENDPOINT_ONE_ID}
+          />,
+        );
+
+        await screen.findByText("No API keys yet");
+        const dialog = openCreateDialog();
+        fireEvent.change(within(dialog).getByLabelText(/Key Name/), {
+          target: { value: "New Key" },
+        });
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Create Key" }),
+        );
+
+        await waitFor(() => {
+          expect(api.apiKeys.create).toHaveBeenCalledTimes(1);
+        });
+
+        unmount();
+
+        resolveCreate(makeCreatedKey());
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 });
