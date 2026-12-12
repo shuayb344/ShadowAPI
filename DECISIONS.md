@@ -23,7 +23,7 @@ Checks performed during Phase 0 (documentation only). Dates reflect when the sou
 | Vercel Hobby plan | `vercel.com/docs/limits/fair-use-policy` | Hobby is restricted to **non-commercial personal use**; commercial use requires Pro/Enterprise. Guidelines: first 1,000,000 function invocations, 100 GB fast data transfer, 10 GB fast origin transfer, 4 hours active CPU, 360 GB-hrs provisioned memory. Edge middleware limited to ~50 ms average CPU. | 2026-10-23 |
 
 These findings are point-in-time. Free tiers and vendor behavior change; re-check before
-deployment (Phase 6).
+deployment (Phase 7).
 
 ---
 

@@ -183,7 +183,7 @@ The product demonstration should be a major visual focus.
 ### Sequencing
 - The landing page may be designed and explored now as part of the design system.
 - **Implementation priority:** Core application functionality—specifically the authenticated dashboard, endpoint/route/scenario management UI, **Request Tester UI (Stage 2)**, and **request history dashboard views** (Phase 4)—takes priority first.
-- Full landing page implementation belongs to the **Phase 6 portfolio presentation stage**, after essential application functionality is complete.
+- Full landing page implementation belongs to the **Phase 7 portfolio presentation stage**, after essential application functionality is complete.
 
 ## 10. Dashboard
 

@@ -1530,7 +1530,7 @@ Architecture / technical:
 |---|---|---|
 | Render Free spins down after 15 min idle (~1 min cold start) | Public mock URLs feel unreliable; poor demo experience | Document as a known limitation; reassess backend hosting before the portfolio launch (no keep-alive infrastructure added) |
 | Neon Free scales to zero after 5 min | First request after idle is slow | Accept/document; consider warm-up in demo |
-| Free-tier limits may change | Deployment plan may need revision | Re-check vendor docs before Phase 6 |
+| Free-tier limits may change | Deployment plan may need revision | Re-check vendor docs before Phase 7 |
 | Better Auth cookie/ITP issues | Sign-in could fail in Safari | Self-hosted Better Auth accepted (ADR-016); same-origin proxy keeps session cookie first-party (ADR-004); live browser verification pending |
 | Best-effort history loses entries | Incomplete history under failure | Log failures, enforce retention, document limitation |
 | Scope creep into deferred features | Time lost on non-essential work | Keep deferred list in `PRODUCT_BRIEF.md`; require explicit approval |
