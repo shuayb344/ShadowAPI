@@ -51,6 +51,12 @@ vi.mock("../../../../lib/api", async () => {
         ...actual.api.apiKeys,
         list: vi.fn(),
       },
+      cors: {
+        ...actual.api.cors,
+        list: vi.fn(),
+        create: vi.fn(),
+        delete: vi.fn(),
+      },
     },
   };
 });
@@ -113,6 +119,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       history: [],
       pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
     });
+    vi.mocked(api.cors.list).mockResolvedValue([]);
     vi.mocked(useParams).mockReturnValue({ endpointId: ENDPOINT_ONE_ID });
     vi.mocked(useRouter).mockReturnValue({
       push: pushMock,

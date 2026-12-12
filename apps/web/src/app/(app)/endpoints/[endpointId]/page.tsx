@@ -16,6 +16,7 @@ import { EndpointMetadataCard } from "../../../../components/endpoints/EndpointM
 import { EndpointRoutesSection } from "../../../../components/endpoints/EndpointRoutesSection";
 import { RenameEndpointDialog } from "../../../../components/endpoints/RenameEndpointDialog";
 import { RequestHistorySection } from "../../../../components/endpoints/RequestHistorySection";
+import { CorsRuleList } from "../../../../components/endpoints/CorsRuleList";
 import { EmptyProjectsState } from "../../../../components/projects/EmptyProjectsState";
 import { useProjectDialogs } from "../../../../components/shell/AppShell";
 import { useProjectContext } from "../../../../components/shell/ProjectProvider";
@@ -273,8 +274,7 @@ export default function EndpointDetailsPage() {
       }
 
       setEndpointState((prev) =>
-        prev.projectId === targetProjectId &&
-        prev.endpointId === targetEndpointId
+        prev.projectId === targetProjectId && prev.endpointId === targetEndpointId
           ? { ...prev, endpoint: updated }
           : prev,
       );
@@ -351,10 +351,7 @@ export default function EndpointDetailsPage() {
               {visibleEndpoint ? visibleEndpoint.name : "Endpoint Details"}
             </h1>
             {visibleEndpoint && (
-              <Badge
-                variant={visibleEndpoint.isEnabled ? "success" : "outline"}
-                className="shrink-0"
-              >
+              <Badge variant={visibleEndpoint.isEnabled ? "success" : "outline"} className="shrink-0">
                 {visibleEndpoint.isEnabled ? "Enabled" : "Disabled"}
               </Badge>
             )}
@@ -362,36 +359,11 @@ export default function EndpointDetailsPage() {
 
           {visibleEndpoint && (
             <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-9 whitespace-nowrap sm:h-8"
-                loading={isToggling}
-                loadingText={
-                  visibleEndpoint.isEnabled ? "Disabling..." : "Enabling..."
-                }
-                onClick={() => void handleToggleEnabled()}
-              >
+              <Button variant="secondary" size="sm" className="h-9 whitespace-nowrap sm:h-8" loading={isToggling} loadingText={visibleEndpoint.isEnabled ? "Disabling..." : "Enabling..."} onClick={() => void handleToggleEnabled()}>
                 {visibleEndpoint.isEnabled ? "Disable" : "Enable"}
               </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-9 whitespace-nowrap sm:h-8"
-                disabled={isToggling}
-                onClick={() => setRenameDialogOpen(true)}
-              >
-                Rename
-              </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                className="h-9 whitespace-nowrap sm:h-8"
-                disabled={isToggling}
-                onClick={() => setDeleteDialogOpen(true)}
-              >
-                Delete
-              </Button>
+              <Button variant="secondary" size="sm" className="h-9 whitespace-nowrap sm:h-8" disabled={isToggling} onClick={() => setRenameDialogOpen(true)}>Rename</Button>
+              <Button variant="destructive" size="sm" className="h-9 whitespace-nowrap sm:h-8" disabled={isToggling} onClick={() => setDeleteDialogOpen(true)}>Delete</Button>
             </div>
           )}
         </div>
@@ -408,10 +380,7 @@ export default function EndpointDetailsPage() {
 
       {isProjectsLoading && projects.length === 0 ? (
         <section className="border border-border bg-surface p-6 clip-angular">
-          <div
-            role="status"
-            className="text-sm font-medium text-muted-foreground"
-          >
+          <div role="status" className="text-sm font-medium text-muted-foreground">
             Loading projects...
           </div>
         </section>
@@ -420,11 +389,7 @@ export default function EndpointDetailsPage() {
           <p role="alert" className="text-sm text-error">
             {projectsError}
           </p>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void refreshProjects()}
-          >
+          <Button variant="secondary" size="sm" onClick={() => void refreshProjects()}>
             Retry
           </Button>
         </section>
@@ -468,10 +433,7 @@ export default function EndpointDetailsPage() {
         </section>
       ) : showLoading ? (
         <section className="border border-border bg-surface p-6 clip-angular">
-          <div
-            role="status"
-            className="text-sm font-medium text-muted-foreground"
-          >
+          <div role="status" className="text-sm font-medium text-muted-foreground">
             Loading endpoint...
           </div>
         </section>
@@ -484,7 +446,7 @@ export default function EndpointDetailsPage() {
             This endpoint does not exist in{" "}
             <span className="font-medium break-words text-foreground">
               {activeProject?.name ?? "the active project"}
-            </span>{" "}
+            </span>
             or may have been deleted.
           </p>
           <div>
@@ -517,6 +479,10 @@ export default function EndpointDetailsPage() {
         <>
           <EndpointMetadataCard endpoint={visibleEndpoint} />
           <EndpointRoutesSection
+            projectId={activeProjectId}
+            endpointId={visibleEndpoint.id}
+          />
+          <CorsRuleList
             projectId={activeProjectId}
             endpointId={visibleEndpoint.id}
           />
