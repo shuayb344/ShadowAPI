@@ -47,6 +47,10 @@ vi.mock("../../../../lib/api", async () => {
         ...actual.api.history,
         list: vi.fn(),
       },
+      apiKeys: {
+        ...actual.api.apiKeys,
+        list: vi.fn(),
+      },
     },
   };
 });
@@ -104,6 +108,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(api.routes.list).mockResolvedValue([]);
+    vi.mocked(api.apiKeys.list).mockResolvedValue([]);
     vi.mocked(api.history.list).mockResolvedValue({
       history: [],
       pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
@@ -754,6 +759,45 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
         PROJECT_ONE.id,
         ENDPOINT_ONE.id,
         { limit: 20, offset: 0 },
+        { signal: expect.any(AbortSignal) },
+      );
+    });
+
+    it("renders the API Keys section between Routes and Request History and loads keys for the endpoint", async () => {
+      mockProjectState();
+      vi.mocked(api.endpoints.get).mockResolvedValueOnce(ENDPOINT_ONE);
+      vi.mocked(api.apiKeys.list).mockResolvedValueOnce([
+        {
+          id: "key-page-1",
+          endpointId: ENDPOINT_ONE.id,
+          name: "CI Key",
+          keyPrefix: "sh_live_8F1aBc9d...",
+          expiresAt: null,
+          revokedAt: null,
+          createdAt: "2026-12-01T10:00:00.000Z",
+        },
+      ]);
+
+      render(<EndpointDetailsPage />);
+
+      await waitFor(() => {
+        expect(screen.getByRole("heading", { name: "API Keys" })).toBeDefined();
+        expect(screen.getByText("CI Key")).toBeDefined();
+      });
+
+      const apiKeysHeading = screen.getByRole("heading", { name: "API Keys" });
+      const routesHeading = screen.getByRole("heading", { name: "Routes" });
+      const historyHeading = screen.getByRole("heading", {
+        name: "Request History",
+      });
+
+      // Node.DOCUMENT_POSITION_FOLLOWING === 4
+      expect(routesHeading.compareDocumentPosition(apiKeysHeading)).toBe(4);
+      expect(apiKeysHeading.compareDocumentPosition(historyHeading)).toBe(4);
+
+      expect(api.apiKeys.list).toHaveBeenCalledWith(
+        PROJECT_ONE.id,
+        ENDPOINT_ONE.id,
         { signal: expect.any(AbortSignal) },
       );
     });

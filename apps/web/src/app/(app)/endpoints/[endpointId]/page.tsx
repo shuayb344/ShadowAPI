@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { DeleteEndpointDialog } from "../../../../components/endpoints/DeleteEndpointDialog";
+import { EndpointApiKeysSection } from "../../../../components/endpoints/EndpointApiKeysSection";
 import { EndpointMetadataCard } from "../../../../components/endpoints/EndpointMetadataCard";
 import { EndpointRoutesSection } from "../../../../components/endpoints/EndpointRoutesSection";
 import { RenameEndpointDialog } from "../../../../components/endpoints/RenameEndpointDialog";
@@ -516,6 +517,10 @@ export default function EndpointDetailsPage() {
         <>
           <EndpointMetadataCard endpoint={visibleEndpoint} />
           <EndpointRoutesSection
+            projectId={activeProjectId}
+            endpointId={visibleEndpoint.id}
+          />
+          <EndpointApiKeysSection
             projectId={activeProjectId}
             endpointId={visibleEndpoint.id}
           />
