@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -21,8 +23,10 @@ import {
   api,
   ApiError,
   type Endpoint,
+  type HistoryListResponse,
   type Project,
   type ProjectUsage,
+  type RequestHistoryRecord,
 } from "../../../lib/api";
 import { useSession } from "../../../lib/auth-client";
 import DashboardPage from "./page";
@@ -56,6 +60,10 @@ vi.mock("../../../lib/api", async () => {
         ...actual.api.endpoints,
         list: vi.fn(),
         create: vi.fn(),
+      },
+      history: {
+        ...actual.api.history,
+        list: vi.fn(),
       },
     },
   };
@@ -137,6 +145,52 @@ const PROJECT_TWO_ENDPOINT: Endpoint = {
   updatedAt: "2026-12-04T08:00:00.000Z",
 };
 
+function makeHistoryRecord(
+  overrides: Partial<RequestHistoryRecord> & { id: string },
+): RequestHistoryRecord {
+  return {
+    projectId: PROJECT_ONE.id,
+    endpointId: ENDPOINT_ONE.id,
+    routeId: null,
+    scenarioId: null,
+    scenarioName: null,
+    httpMethod: "GET",
+    path: "/orders",
+    statusCode: 200,
+    durationMs: 12,
+    delayMs: 0,
+    matched: true,
+    failureType: null,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeHistoryResponse(
+  history: RequestHistoryRecord[],
+  limit = 5,
+): HistoryListResponse {
+  return {
+    history,
+    pagination: {
+      limit,
+      offset: 0,
+      total: history.length,
+      hasMore: false,
+    },
+  };
+}
+
 function mockProjectState(
   overrides: Partial<ReturnType<typeof useProjectContext>> = {},
 ) {
@@ -160,6 +214,7 @@ describe("DashboardPage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.history.list).mockResolvedValue(makeHistoryResponse([]));
     vi.mocked(useSession).mockReturnValue({
       data: {
         user: {
@@ -1179,5 +1234,573 @@ describe("DashboardPage", () => {
     expect(within(recentSection).getByText("Updated Date unavailable")).toBeDefined();
     expect(within(recentSection).queryByText(/raw-invalid-created/)).toBeNull();
     expect(within(recentSection).queryByText(/raw-invalid-updated/)).toBeNull();
+  });
+
+  it("loads recent requests from at most six endpoints with limit 5, then merges, sorts, deduplicates, and caps them", async () => {
+    const historyEndpoints: Endpoint[] = Array.from(
+      { length: 8 },
+      (_, index) => ({
+        id: `ep-hist-${index + 1}`,
+        projectId: PROJECT_ONE.id,
+        name: `History Endpoint ${index + 1}`,
+        publicId: `ep_pub_${index + 1}`,
+        isEnabled: true,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    );
+
+    const recordsByEndpoint: Record<string, RequestHistoryRecord[]> = {
+      "ep-hist-1": [
+        makeHistoryRecord({
+          id: "hist-1",
+          endpointId: "ep-hist-1",
+          path: "/hist-1",
+          createdAt: "2026-12-01T10:00:00.000Z",
+        }),
+        makeHistoryRecord({
+          id: "hist-3",
+          endpointId: "ep-hist-1",
+          path: "/hist-3",
+          createdAt: "2026-12-01T10:05:00.000Z",
+        }),
+      ],
+      "ep-hist-2": [
+        makeHistoryRecord({
+          id: "hist-2",
+          endpointId: "ep-hist-2",
+          path: "/hist-2",
+          createdAt: "2026-12-01T10:05:00.000Z",
+        }),
+      ],
+      "ep-hist-3": [
+        makeHistoryRecord({
+          id: "hist-3",
+          endpointId: "ep-hist-3",
+          path: "/hist-3",
+          createdAt: "2026-12-01T10:05:00.000Z",
+        }),
+        makeHistoryRecord({
+          id: "hist-4",
+          endpointId: "ep-hist-3",
+          path: "/hist-4",
+          createdAt: "2026-12-01T09:00:00.000Z",
+        }),
+      ],
+      "ep-hist-4": [
+        makeHistoryRecord({
+          id: "hist-5",
+          endpointId: "ep-hist-4",
+          path: "/hist-5",
+          createdAt: "2026-12-01T08:00:00.000Z",
+        }),
+      ],
+      "ep-hist-5": [
+        makeHistoryRecord({
+          id: "hist-6",
+          endpointId: "ep-hist-5",
+          path: "/hist-6",
+          createdAt: "2026-12-01T07:00:00.000Z",
+        }),
+      ],
+      "ep-hist-6": [
+        makeHistoryRecord({
+          id: "hist-7",
+          endpointId: "ep-hist-6",
+          path: "/hist-7",
+          createdAt: "2026-12-01T06:00:00.000Z",
+        }),
+      ],
+    };
+
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce(historyEndpoints);
+    vi.mocked(api.history.list).mockImplementation(
+      async (_projectId, endpointId) =>
+        makeHistoryResponse(recordsByEndpoint[endpointId] ?? []),
+    );
+
+    render(<DashboardPage />);
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+
+    await waitFor(() => {
+      expect(panel.querySelectorAll("tbody tr")).toHaveLength(6);
+    });
+
+    expect(api.history.list).toHaveBeenCalledTimes(6);
+    const calls = vi.mocked(api.history.list).mock.calls;
+    expect(calls.map(([, endpointId]) => endpointId)).toEqual([
+      "ep-hist-1",
+      "ep-hist-2",
+      "ep-hist-3",
+      "ep-hist-4",
+      "ep-hist-5",
+      "ep-hist-6",
+    ]);
+    for (const call of calls) {
+      expect(call[0]).toBe(PROJECT_ONE.id);
+      expect(call[2]).toEqual({ limit: 5 });
+      expect(call[3]?.signal).toBeDefined();
+    }
+
+    const rowTexts = Array.from(panel.querySelectorAll("tbody tr")).map(
+      (row) => row.textContent ?? "",
+    );
+    expect(rowTexts[0]).toContain("/hist-3");
+    expect(rowTexts[1]).toContain("/hist-2");
+    expect(rowTexts[2]).toContain("/hist-1");
+    expect(rowTexts[3]).toContain("/hist-4");
+    expect(rowTexts[4]).toContain("/hist-5");
+    expect(rowTexts[5]).toContain("/hist-6");
+    expect(rowTexts.filter((text) => text.includes("/hist-3"))).toHaveLength(1);
+    expect(panel.textContent).not.toContain("/hist-7");
+  });
+
+  it("aborts in-flight recent requests on project switch and ignores the previous project's response", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE, PROJECT_TWO],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValue(USAGE_ONE);
+    vi.mocked(api.endpoints.list)
+      .mockResolvedValueOnce([ENDPOINT_ONE])
+      .mockResolvedValueOnce([PROJECT_TWO_ENDPOINT]);
+
+    let resolveFirstRequest!: (value: HistoryListResponse) => void;
+    const firstSignalRef: { current: AbortSignal | null } = { current: null };
+
+    vi.mocked(api.history.list)
+      .mockImplementationOnce((_projectId, _endpointId, _params, options) => {
+        firstSignalRef.current = options?.signal ?? null;
+        return new Promise<HistoryListResponse>((resolve) => {
+          resolveFirstRequest = resolve;
+        });
+      })
+      .mockResolvedValueOnce(
+        makeHistoryResponse([
+          makeHistoryRecord({
+            id: "hist-new",
+            projectId: PROJECT_TWO.id,
+            endpointId: PROJECT_TWO_ENDPOINT.id,
+            path: "/new-project",
+          }),
+        ]),
+      );
+
+    const { rerender } = render(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(api.history.list).toHaveBeenCalledTimes(1);
+    });
+
+    mockProjectState({
+      projects: [PROJECT_ONE, PROJECT_TWO],
+      activeProject: PROJECT_TWO,
+      activeProjectId: PROJECT_TWO.id,
+    });
+    rerender(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("region", { name: "Recent Requests" }).textContent,
+      ).toContain("/new-project");
+    });
+    expect(firstSignalRef.current?.aborted).toBe(true);
+
+    resolveFirstRequest(
+      makeHistoryResponse([
+        makeHistoryRecord({
+          id: "hist-old",
+          endpointId: ENDPOINT_ONE.id,
+          path: "/old-project",
+        }),
+      ]),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    expect(panel.textContent).toContain("/new-project");
+    expect(panel.textContent).not.toContain("/old-project");
+  });
+
+  it("shows a history error without breaking sections 01-03 and retries the loader", async () => {
+    mockProjectState();
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENDPOINT_ONE]);
+    vi.mocked(api.history.list)
+      .mockRejectedValueOnce(new Error("history unavailable"))
+      .mockResolvedValueOnce(
+        makeHistoryResponse([
+          makeHistoryRecord({
+            id: "hist-retried",
+            endpointId: ENDPOINT_ONE.id,
+            path: "/retried",
+          }),
+        ]),
+      );
+
+    render(<DashboardPage />);
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+
+    await waitFor(() => {
+      expect(within(panel).getByRole("alert")).toBeDefined();
+    });
+    expect(within(panel).getByRole("alert").textContent).toBe(
+      "Failed to load recent requests.",
+    );
+
+    const overview = screen.getByRole("region", {
+      name: "Overview Statistics",
+    });
+    expect(within(overview).getByText("3,420")).toBeDefined();
+    expect(screen.getByRole("region", { name: "Endpoints" })).toBeDefined();
+    expect(screen.getByRole("region", { name: "Recent Projects" })).toBeDefined();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(within(panel).getByText("/retried")).toBeDefined();
+    });
+    expect(api.history.list).toHaveBeenCalledTimes(2);
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  it("makes no history request when the active project has no endpoints", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([]);
+
+    render(<DashboardPage />);
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    await waitFor(() => {
+      expect(within(panel).getByText("No endpoints yet")).toBeDefined();
+    });
+    expect(api.history.list).not.toHaveBeenCalled();
+  });
+
+  it("shows the empty state when every sampled endpoint returns no history", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([
+      ENDPOINT_ONE,
+      ENDPOINT_TWO,
+    ]);
+
+    render(<DashboardPage />);
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    await waitFor(() => {
+      expect(within(panel).getByText("No recent requests yet")).toBeDefined();
+    });
+    expect(api.history.list).toHaveBeenCalledTimes(2);
+    expect(
+      within(panel).getByRole("link", { name: "Test Request" }).getAttribute("href"),
+    ).toBe("/tester");
+  });
+
+  it("ignores a previous project's history error after a project switch", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE, PROJECT_TWO],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValue(USAGE_ONE);
+    vi.mocked(api.endpoints.list)
+      .mockResolvedValueOnce([ENDPOINT_ONE])
+      .mockResolvedValueOnce([PROJECT_TWO_ENDPOINT]);
+
+    const firstRequest = createDeferred<HistoryListResponse>();
+    vi.mocked(api.history.list)
+      .mockImplementationOnce(() => firstRequest.promise)
+      .mockResolvedValueOnce(
+        makeHistoryResponse([
+          makeHistoryRecord({
+            id: "hist-new",
+            projectId: PROJECT_TWO.id,
+            endpointId: PROJECT_TWO_ENDPOINT.id,
+            path: "/new-project",
+          }),
+        ]),
+      );
+
+    const { rerender } = render(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(api.history.list).toHaveBeenCalledTimes(1);
+    });
+
+    mockProjectState({
+      projects: [PROJECT_ONE, PROJECT_TWO],
+      activeProject: PROJECT_TWO,
+      activeProjectId: PROJECT_TWO.id,
+    });
+    rerender(<DashboardPage />);
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    await waitFor(() => {
+      expect(panel.textContent).toContain("/new-project");
+    });
+
+    firstRequest.reject(new Error("stale history failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const currentPanel = screen.getByRole("region", {
+      name: "Recent Requests",
+    });
+    expect(within(currentPanel).queryByRole("alert")).toBeNull();
+    expect(currentPanel.textContent).toContain("/new-project");
+  });
+
+  it("shows the error state and no rows when one endpoint history request fails", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([
+      ENDPOINT_ONE,
+      ENDPOINT_TWO,
+      ENDPOINT_THREE,
+    ]);
+    vi.mocked(api.history.list).mockImplementation(
+      async (_projectId, endpointId) => {
+        if (endpointId === ENDPOINT_TWO.id) {
+          throw new Error("history failure");
+        }
+        return makeHistoryResponse([
+          makeHistoryRecord({
+            id: `hist-${endpointId}`,
+            endpointId,
+            path: `/ok-${endpointId}`,
+          }),
+        ]);
+      },
+    );
+
+    render(<DashboardPage />);
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    await waitFor(() => {
+      expect(within(panel).getByRole("alert")).toBeDefined();
+    });
+
+    expect(within(panel).queryByRole("table")).toBeNull();
+    expect(panel.textContent).not.toContain(`/ok-${ENDPOINT_ONE.id}`);
+    expect(panel.textContent).not.toContain(`/ok-${ENDPOINT_THREE.id}`);
+    expect(within(panel).queryByText("No recent requests yet")).toBeNull();
+  });
+
+  it("aborts pending history requests on unmount without later state updates", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    try {
+      mockProjectState({
+        projects: [PROJECT_ONE],
+        activeProject: PROJECT_ONE,
+        activeProjectId: PROJECT_ONE.id,
+      });
+      vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+      vi.mocked(api.endpoints.list).mockResolvedValueOnce([
+        ENDPOINT_ONE,
+        ENDPOINT_TWO,
+      ]);
+
+      const pending = createDeferred<HistoryListResponse>();
+      vi.mocked(api.history.list).mockImplementation(() => pending.promise);
+
+      const { unmount } = render(<DashboardPage />);
+
+      await waitFor(() => {
+        expect(api.history.list).toHaveBeenCalledTimes(2);
+      });
+
+      const signals = vi
+        .mocked(api.history.list)
+        .mock.calls.map((call) => call[3]?.signal);
+      expect(signals[0]).toBeDefined();
+      expect(signals[0]?.aborted).toBe(false);
+
+      unmount();
+
+      expect(signals[0]?.aborted).toBe(true);
+      expect(signals[1]?.aborted).toBe(true);
+
+      pending.resolve(
+        makeHistoryResponse([
+          makeHistoryRecord({ id: "hist-late", path: "/late" }),
+        ]),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("passes the same AbortSignal instance to every endpoint history request", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([
+      ENDPOINT_ONE,
+      ENDPOINT_TWO,
+      ENDPOINT_THREE,
+    ]);
+
+    render(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(api.history.list).toHaveBeenCalledTimes(3);
+    });
+
+    const signals = vi
+      .mocked(api.history.list)
+      .mock.calls.map((call) => call[3]?.signal);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(new Set(signals).size).toBe(1);
+    expect(signals[1]).toBe(signals[0]);
+    expect(signals[2]).toBe(signals[0]);
+  });
+
+  it("stays usable under StrictMode effect cleanup and re-execution", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValue(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValue([ENDPOINT_ONE]);
+    vi.mocked(api.history.list).mockResolvedValue(
+      makeHistoryResponse([
+        makeHistoryRecord({
+          id: "hist-strict",
+          endpointId: ENDPOINT_ONE.id,
+          path: "/strict",
+        }),
+      ]),
+    );
+
+    render(
+      <StrictMode>
+        <DashboardPage />
+      </StrictMode>,
+    );
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    await waitFor(() => {
+      expect(within(panel).getByText("/strict")).toBeDefined();
+    });
+
+    expect(within(panel).queryByRole("status")).toBeNull();
+    expect(panel.querySelectorAll("tbody tr")).toHaveLength(1);
+  });
+
+  it("aborts the in-flight history request when Retry runs again and keeps only the latest result", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENDPOINT_ONE]);
+
+    const firstRetry = createDeferred<HistoryListResponse>();
+    vi.mocked(api.history.list)
+      .mockRejectedValueOnce(new Error("initial failure"))
+      .mockImplementationOnce(() => firstRetry.promise)
+      .mockResolvedValueOnce(
+        makeHistoryResponse([
+          makeHistoryRecord({ id: "hist-latest", path: "/latest" }),
+        ]),
+      );
+
+    render(<DashboardPage />);
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    await waitFor(() => {
+      expect(within(panel).getByRole("alert")).toBeDefined();
+    });
+
+    const retryButton = within(panel).getByRole("button", { name: "Retry" });
+    act(() => {
+      retryButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      retryButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    await waitFor(() => {
+      expect(api.history.list).toHaveBeenCalledTimes(3);
+    });
+
+    const calls = vi.mocked(api.history.list).mock.calls;
+    expect(calls[1][3]?.signal?.aborted).toBe(true);
+
+    firstRetry.resolve(
+      makeHistoryResponse([
+        makeHistoryRecord({ id: "hist-aborted", path: "/aborted" }),
+      ]),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(within(panel).getByText("/latest")).toBeDefined();
+    expect(panel.textContent).not.toContain("/aborted");
+  });
+
+  it("shows endpoint-unavailable guidance instead of an empty history state when endpoints fail", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockRejectedValueOnce(
+      new Error("endpoints failed"),
+    );
+
+    render(<DashboardPage />);
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    await waitFor(() => {
+      expect(within(panel).getByText("Endpoint data unavailable")).toBeDefined();
+    });
+
+    expect(within(panel).queryByText("No endpoints yet")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Retry" }),
+    ).toBeNull();
+    expect(api.history.list).not.toHaveBeenCalled();
+
+    const endpointsPanel = screen.getByRole("region", { name: "Endpoints" });
+    expect(within(endpointsPanel).getByRole("alert")).toBeDefined();
+    expect(
+      within(endpointsPanel).getByRole("button", { name: "Retry" }),
+    ).toBeDefined();
   });
 });

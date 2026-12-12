@@ -14,6 +14,12 @@ import Link from "next/link";
 
 import { DashboardEndpointsPanel } from "../../../components/dashboard/DashboardEndpointsPanel";
 import { DashboardOverviewStats } from "../../../components/dashboard/DashboardOverviewStats";
+import {
+  MAX_RECENT_REQUESTS,
+  MAX_RECENT_REQUESTS_ENDPOINTS,
+  RECENT_REQUESTS_PER_ENDPOINT,
+  RecentRequestsPanel,
+} from "../../../components/dashboard/RecentRequestsPanel";
 import { RecentProjectsPanel } from "../../../components/dashboard/RecentProjectsPanel";
 import { CreateEndpointDialog } from "../../../components/endpoints/CreateEndpointDialog";
 import { EmptyProjectsState } from "../../../components/projects/EmptyProjectsState";
@@ -25,6 +31,7 @@ import {
   isApiError,
   type Endpoint,
   type ProjectUsage,
+  type RequestHistoryRecord,
 } from "../../../lib/api";
 import { useSession } from "../../../lib/auth-client";
 
@@ -48,6 +55,67 @@ const INITIAL_ENDPOINTS_STATE: ProjectScopedState<Endpoint[]> = {
   error: null,
   isLoading: false,
 };
+
+const INITIAL_RECENT_REQUESTS_STATE: ProjectScopedState<RequestHistoryRecord[]> =
+  {
+    projectId: null,
+    data: [],
+    error: null,
+    isLoading: false,
+  };
+
+/**
+ * Merges sampled history records into the newest unique records by record ID.
+ *
+ * Orders by `createdAt DESC`, then `id DESC`, so equal timestamps always
+ * produce the same order, and keeps at most `MAX_RECENT_REQUESTS` records.
+ */
+function parseHistoryTimestamp(isoDate: string): number | null {
+  const timestamp = Date.parse(isoDate);
+  return Number.isNaN(timestamp) ? null : timestamp;
+}
+
+function mergeRecentRequests(
+  records: RequestHistoryRecord[],
+): RequestHistoryRecord[] {
+  const sorted = [...records].sort((a, b) => {
+    const timeA = parseHistoryTimestamp(a.createdAt);
+    const timeB = parseHistoryTimestamp(b.createdAt);
+
+    // Unparsable timestamps sort below every parsable timestamp.
+    if (timeA !== null && timeB === null) {
+      return -1;
+    }
+    if (timeA === null && timeB !== null) {
+      return 1;
+    }
+    if (timeA !== null && timeB !== null && timeB !== timeA) {
+      return timeB - timeA;
+    }
+
+    if (a.id === b.id) {
+      return 0;
+    }
+    return b.id > a.id ? 1 : -1;
+  });
+
+  const seen = new Set<string>();
+  const merged: RequestHistoryRecord[] = [];
+
+  for (const record of sorted) {
+    if (seen.has(record.id)) {
+      continue;
+    }
+    seen.add(record.id);
+    merged.push(record);
+
+    if (merged.length === MAX_RECENT_REQUESTS) {
+      break;
+    }
+  }
+
+  return merged;
+}
 
 function PlusIcon() {
   return (
@@ -216,6 +284,9 @@ export default function DashboardPage() {
 
   const [usageState, setUsageState] = useState(INITIAL_USAGE_STATE);
   const [endpointsState, setEndpointsState] = useState(INITIAL_ENDPOINTS_STATE);
+  const [recentRequestsState, setRecentRequestsState] = useState(
+    INITIAL_RECENT_REQUESTS_STATE,
+  );
   const [createEndpointOpen, setCreateEndpointOpen] = useState(false);
 
   const isMountedRef = useRef(true);
@@ -226,6 +297,9 @@ export default function DashboardPage() {
 
   const endpointsAbortRef = useRef<AbortController | null>(null);
   const endpointsGenerationRef = useRef(0);
+
+  const recentRequestsAbortRef = useRef<AbortController | null>(null);
+  const recentRequestsGenerationRef = useRef(0);
 
   useLayoutEffect(() => {
     activeProjectIdRef.current = activeProjectId;
@@ -268,6 +342,94 @@ export default function DashboardPage() {
     });
   }, []);
 
+  const loadRecentRequests = useCallback(
+    async (projectId: string, projectEndpoints: Endpoint[]) => {
+      recentRequestsAbortRef.current?.abort();
+      const controller = new AbortController();
+      recentRequestsAbortRef.current = controller;
+      const generation = ++recentRequestsGenerationRef.current;
+
+      const selectedEndpoints = projectEndpoints.slice(
+        0,
+        MAX_RECENT_REQUESTS_ENDPOINTS,
+      );
+
+      setRecentRequestsState({
+        projectId,
+        data: [],
+        error: null,
+        isLoading: true,
+      });
+
+      try {
+        const responses = await Promise.all(
+          selectedEndpoints.map((endpoint) =>
+            api.history.list(
+              projectId,
+              endpoint.id,
+              { limit: RECENT_REQUESTS_PER_ENDPOINT },
+              { signal: controller.signal },
+            ),
+          ),
+        );
+
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          recentRequestsGenerationRef.current !== generation ||
+          activeProjectIdRef.current !== projectId
+        ) {
+          return;
+        }
+
+        setRecentRequestsState({
+          projectId,
+          data: mergeRecentRequests(
+            responses.flatMap((response) => response.history),
+          ),
+          error: null,
+          isLoading: false,
+        });
+      } catch (err) {
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          recentRequestsGenerationRef.current !== generation ||
+          activeProjectIdRef.current !== projectId ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
+
+        // Abort the remaining endpoint requests of this failed fan-out.
+        controller.abort();
+
+        setRecentRequestsState({
+          projectId,
+          data: [],
+          error: isApiError(err)
+            ? err.message
+            : "Failed to load recent requests.",
+          isLoading: false,
+        });
+      } finally {
+        if (
+          isMountedRef.current &&
+          recentRequestsAbortRef.current === controller &&
+          recentRequestsGenerationRef.current === generation
+        ) {
+          recentRequestsAbortRef.current = null;
+          setRecentRequestsState((prev) =>
+            prev.projectId === projectId && prev.isLoading
+              ? { ...prev, isLoading: false }
+              : prev,
+          );
+        }
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     usageAbortRef.current?.abort();
     usageAbortRef.current = null;
@@ -306,12 +468,61 @@ export default function DashboardPage() {
   const showUsageLoading =
     Boolean(activeProjectId) && (isUsageStale || usageState.isLoading);
 
+  useEffect(() => {
+    recentRequestsAbortRef.current?.abort();
+    recentRequestsAbortRef.current = null;
+    recentRequestsGenerationRef.current += 1;
+
+    if (!activeProjectId) {
+      setRecentRequestsState(INITIAL_RECENT_REQUESTS_STATE);
+      return;
+    }
+
+    const hasLoadedEndpoints =
+      endpointsState.projectId === activeProjectId &&
+      !endpointsState.isLoading &&
+      !endpointsState.error;
+
+    if (!hasLoadedEndpoints || endpointsState.data.length === 0) {
+      setRecentRequestsState({
+        projectId: activeProjectId,
+        data: [],
+        error: null,
+        isLoading: false,
+      });
+      return;
+    }
+
+    void loadRecentRequests(activeProjectId, endpointsState.data);
+
+    return () => {
+      recentRequestsAbortRef.current?.abort();
+      recentRequestsAbortRef.current = null;
+      recentRequestsGenerationRef.current += 1;
+    };
+  }, [activeProjectId, endpointsState, loadRecentRequests]);
+
   const isEndpointsStale =
     activeProjectId !== null && endpointsState.projectId !== activeProjectId;
   const visibleEndpoints = isEndpointsStale ? [] : endpointsState.data;
   const visibleEndpointsError = isEndpointsStale ? null : endpointsState.error;
   const showEndpointsLoading =
     Boolean(activeProjectId) && (isEndpointsStale || endpointsState.isLoading);
+
+  const isRecentRequestsStale =
+    activeProjectId !== null &&
+    recentRequestsState.projectId !== activeProjectId;
+  const visibleRecentRequests = isRecentRequestsStale
+    ? []
+    : recentRequestsState.data;
+  const visibleRecentRequestsError = isRecentRequestsStale
+    ? null
+    : recentRequestsState.error;
+  const showRecentRequestsLoading =
+    Boolean(activeProjectId) &&
+    (isRecentRequestsStale ||
+      recentRequestsState.isLoading ||
+      showEndpointsLoading);
 
   function handleRetryUsage() {
     if (activeProjectIdRef.current) {
@@ -323,6 +534,23 @@ export default function DashboardPage() {
     if (activeProjectIdRef.current) {
       void loadEndpoints(activeProjectIdRef.current);
     }
+  }
+
+  function handleRetryRecentRequests() {
+    const targetProjectId = activeProjectIdRef.current;
+    if (!targetProjectId) {
+      return;
+    }
+
+    if (
+      endpointsState.projectId !== targetProjectId ||
+      endpointsState.data.length === 0
+    ) {
+      void loadEndpoints(targetProjectId);
+      return;
+    }
+
+    void loadRecentRequests(targetProjectId, endpointsState.data);
   }
 
   function handleEndpointCreated(created: Endpoint) {
@@ -465,6 +693,17 @@ export default function DashboardPage() {
               onCreateEndpoint={() => setCreateEndpointOpen(true)}
             />
           </div>
+
+          <RecentRequestsPanel
+            projectId={activeProjectId}
+            projectName={activeProject?.name ?? null}
+            endpoints={visibleEndpoints}
+            endpointsUnavailable={Boolean(visibleEndpointsError)}
+            records={visibleRecentRequests}
+            isLoading={showRecentRequestsLoading}
+            error={visibleRecentRequestsError}
+            onRetry={handleRetryRecentRequests}
+          />
         </>
       )}
 
