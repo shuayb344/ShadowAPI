@@ -9,7 +9,6 @@ import {
 } from "react";
 
 import { api, isApiError, type ApiKey } from "../../lib/api";
-import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 
 export interface EndpointApiKeysSectionProps {
@@ -33,29 +32,11 @@ const INITIAL_API_KEY_LIST_STATE: ApiKeyListState = {
   isLoading: false,
 };
 
-function describeKeyStatus(key: ApiKey): {
-  label: "Active" | "Expired" | "Revoked";
-  variant: "success" | "warning" | "outline";
-} {
-  if (key.revokedAt !== null) {
-    return { label: "Revoked", variant: "outline" };
-  }
-
-  if (key.expiresAt !== null) {
-    const expiry = Date.parse(key.expiresAt);
-    if (!Number.isNaN(expiry) && expiry <= Date.now()) {
-      return { label: "Expired", variant: "warning" };
-    }
-  }
-
-  return { label: "Active", variant: "success" };
-}
-
 /**
- * Renders the read-only API keys section on the endpoint detail page.
+ * Renders the API keys section on the endpoint detail page.
  *
- * Loads key metadata for the active endpoint. Key creation, revocation, and
- * deletion are not part of this section yet.
+ * This is the section shell and data loader only. It lists key metadata from
+ * the API. Key management actions are not part of this section yet.
  */
 export function EndpointApiKeysSection({
   projectId,
@@ -99,6 +80,13 @@ export function EndpointApiKeysSection({
         isLoading: true,
       });
 
+      const isCurrentRequest = () =>
+        isMountedRef.current &&
+        !controller.signal.aborted &&
+        requestGenerationRef.current === generation &&
+        activeTargetRef.current.projectId === targetProjectId &&
+        activeTargetRef.current.endpointId === targetEndpointId;
+
       try {
         const keys = await api.apiKeys.list(
           targetProjectId,
@@ -106,13 +94,7 @@ export function EndpointApiKeysSection({
           { signal: controller.signal },
         );
 
-        if (
-          !isMountedRef.current ||
-          controller.signal.aborted ||
-          requestGenerationRef.current !== generation ||
-          activeTargetRef.current.projectId !== targetProjectId ||
-          activeTargetRef.current.endpointId !== targetEndpointId
-        ) {
+        if (!isCurrentRequest()) {
           return;
         }
 
@@ -125,11 +107,7 @@ export function EndpointApiKeysSection({
         });
       } catch (err) {
         if (
-          !isMountedRef.current ||
-          controller.signal.aborted ||
-          requestGenerationRef.current !== generation ||
-          activeTargetRef.current.projectId !== targetProjectId ||
-          activeTargetRef.current.endpointId !== targetEndpointId ||
+          !isCurrentRequest() ||
           (err instanceof Error && err.name === "AbortError")
         ) {
           return;
@@ -181,21 +159,15 @@ export function EndpointApiKeysSection({
     };
   }, [projectId, endpointId, loadApiKeys]);
 
-  if (!projectId || !endpointId) {
-    return null;
-  }
-
+  const hasTarget = Boolean(projectId && endpointId);
   const hasCurrentTargetState =
-    projectId !== null &&
-    endpointId !== null &&
-    apiKeyState.projectId === projectId &&
-    apiKeyState.endpointId === endpointId;
+    !hasTarget ||
+    (apiKeyState.projectId === projectId && apiKeyState.endpointId === endpointId);
 
   const visibleKeys = hasCurrentTargetState ? apiKeyState.items : [];
   const visibleError = hasCurrentTargetState ? apiKeyState.error : null;
   const showLoading =
-    Boolean(projectId && endpointId) &&
-    (!hasCurrentTargetState || apiKeyState.isLoading);
+    hasTarget && (!hasCurrentTargetState || apiKeyState.isLoading);
 
   return (
     <section
@@ -225,13 +197,13 @@ export function EndpointApiKeysSection({
           size="sm"
           className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3"
           disabled
-          title="API key creation is not available yet"
+          title="Creating API keys is not available yet"
         >
           Create Key
         </Button>
       </div>
 
-      {showLoading ? (
+      {!hasTarget ? null : showLoading ? (
         <div
           role="status"
           className="py-6 text-sm font-medium text-muted-foreground"
@@ -261,33 +233,24 @@ export function EndpointApiKeysSection({
             No API keys yet
           </h3>
           <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-            This endpoint currently accepts public mock requests. API key
-            creation is not available in this view yet.
+            This endpoint is public. Mock requests do not need an API key.
           </p>
         </div>
       ) : (
         <ul aria-label="API keys" className="divide-y divide-border border border-border">
-          {visibleKeys.map((key) => {
-            const status = describeKeyStatus(key);
-            return (
-              <li
-                key={key.id}
-                className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0 space-y-1">
-                  <p className="break-words text-sm font-medium text-foreground">
-                    {key.name}
-                  </p>
-                  <code className="inline-block max-w-full break-all border border-border bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground">
-                    {key.keyPrefix}
-                  </code>
-                </div>
-                <Badge variant={status.variant} className="shrink-0">
-                  {status.label}
-                </Badge>
-              </li>
-            );
-          })}
+          {visibleKeys.map((key) => (
+            <li
+              key={key.id}
+              className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="min-w-0 break-words text-sm font-medium text-foreground">
+                {key.name}
+              </p>
+              <code className="inline-block max-w-full break-all font-mono text-xs text-muted-foreground">
+                {key.keyPrefix}
+              </code>
+            </li>
+          ))}
         </ul>
       )}
     </section>

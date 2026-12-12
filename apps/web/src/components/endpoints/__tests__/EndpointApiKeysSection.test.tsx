@@ -1,14 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { api, type ApiKey } from "../../../lib/api";
 import { EndpointApiKeysSection } from "../EndpointApiKeysSection";
@@ -46,6 +39,18 @@ function makeKey(overrides: Partial<ApiKey> & { id: string }): ApiKey {
   };
 }
 
+async function renderSection(keys: ApiKey[]) {
+  vi.mocked(api.apiKeys.list).mockResolvedValueOnce(keys);
+  const view = render(
+    <EndpointApiKeysSection
+      projectId={PROJECT_ONE_ID}
+      endpointId={ENDPOINT_ONE_ID}
+    />,
+  );
+  await screen.findByRole("list", { name: "API keys" });
+  return view;
+}
+
 describe("EndpointApiKeysSection", () => {
   beforeEach(() => {
     vi.mocked(api.apiKeys.list).mockReset();
@@ -53,18 +58,11 @@ describe("EndpointApiKeysSection", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
-  it("loads and renders the active endpoint's keys", async () => {
-    vi.mocked(api.apiKeys.list).mockResolvedValueOnce([
-      makeKey({ id: "key-1", name: "CI Key" }),
-      makeKey({
-        id: "key-2",
-        name: "Legacy Key",
-        keyPrefix: "sh_live_1A2b3C4d...",
-        revokedAt: "2026-12-02T00:00:00.000Z",
-      }),
-    ]);
+  it("renders the section shell with a disabled Create Key button", () => {
+    vi.mocked(api.apiKeys.list).mockReturnValueOnce(new Promise<ApiKey[]>(() => {}));
 
     render(
       <EndpointApiKeysSection
@@ -73,18 +71,11 @@ describe("EndpointApiKeysSection", () => {
       />,
     );
 
-    const list = await screen.findByRole("list", { name: "API keys" });
-    expect(within(list).getByText("CI Key")).toBeDefined();
-    expect(within(list).getByText("sh_live_8F1aBc9d...")).toBeDefined();
-    expect(within(list).getByText("Legacy Key")).toBeDefined();
-    expect(within(list).getByText("Active")).toBeDefined();
-    expect(within(list).getByText("Revoked")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "API Keys" })).toBeDefined();
+    expect(screen.getByText(/Keys protect this endpoint/)).toBeDefined();
 
-    expect(api.apiKeys.list).toHaveBeenCalledWith(
-      PROJECT_ONE_ID,
-      ENDPOINT_ONE_ID,
-      { signal: expect.any(AbortSignal) },
-    );
+    const createButton = screen.getByRole("button", { name: "Create Key" });
+    expect(createButton.hasAttribute("disabled")).toBe(true);
   });
 
   it("shows the loading state while the request is pending", async () => {
@@ -112,6 +103,25 @@ describe("EndpointApiKeysSection", () => {
     expect(screen.getByText("No API keys yet")).toBeDefined();
   });
 
+  it("lists API keys from api.apiKeys.list for the endpoint", async () => {
+    await renderSection([
+      makeKey({ id: "key-1", name: "CI Key" }),
+      makeKey({ id: "key-2", name: "Legacy Key", keyPrefix: "sh_live_1A2b3C4d..." }),
+    ]);
+
+    const list = screen.getByRole("list", { name: "API keys" });
+    expect(list.textContent).toContain("CI Key");
+    expect(list.textContent).toContain("sh_live_8F1aBc9d...");
+    expect(list.textContent).toContain("Legacy Key");
+
+    expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
+    expect(api.apiKeys.list).toHaveBeenCalledWith(
+      PROJECT_ONE_ID,
+      ENDPOINT_ONE_ID,
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
   it("shows the empty state when the endpoint has no keys", async () => {
     vi.mocked(api.apiKeys.list).mockResolvedValueOnce([]);
 
@@ -123,9 +133,7 @@ describe("EndpointApiKeysSection", () => {
     );
 
     expect(await screen.findByText("No API keys yet")).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: "Create Key" }).hasAttribute("disabled"),
-    ).toBe(true);
+    expect(screen.getByText(/This endpoint is public/)).toBeDefined();
     expect(screen.queryByRole("list", { name: "API keys" })).toBeNull();
   });
 
@@ -147,23 +155,67 @@ describe("EndpointApiKeysSection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(await screen.findByText("Retried Key")).toBeDefined();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("list", { name: "API keys" }).textContent,
+      ).toContain("Retried Key");
+    });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
   });
 
-  it("makes no request when the project or endpoint ID is missing", () => {
+  it("does not fetch or show loading when an ID is missing", () => {
     const { rerender } = render(
       <EndpointApiKeysSection projectId={null} endpointId={ENDPOINT_ONE_ID} />,
     );
 
-    rerender(<EndpointApiKeysSection projectId={PROJECT_ONE_ID} endpointId={null} />);
+    expect(screen.queryByRole("status")).toBeNull();
 
+    rerender(
+      <EndpointApiKeysSection projectId={PROJECT_ONE_ID} endpointId={null} />,
+    );
+
+    expect(screen.queryByRole("status")).toBeNull();
+
+    rerender(<EndpointApiKeysSection projectId={null} endpointId={null} />);
+
+    expect(screen.queryByRole("status")).toBeNull();
     expect(api.apiKeys.list).not.toHaveBeenCalled();
-    expect(screen.queryByText("No API keys yet")).toBeNull();
   });
 
-  it("clears the previous target's keys when the endpoint changes", async () => {
+  it("stops showing loading when the endpoint changes to a missing ID", async () => {
+    let resolveFirst!: (keys: ApiKey[]) => void;
+    vi.mocked(api.apiKeys.list).mockImplementationOnce(
+      () =>
+        new Promise<ApiKey[]>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+
+    const { rerender } = render(
+      <EndpointApiKeysSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toBeDefined();
+
+    rerender(
+      <EndpointApiKeysSection projectId={PROJECT_ONE_ID} endpointId={null} />,
+    );
+
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(api.apiKeys.list).toHaveBeenCalledTimes(1);
+
+    resolveFirst([makeKey({ id: "key-1", name: "Late Key" })]);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.queryByText("Late Key")).toBeNull();
+  });
+
+  it("loads the new endpoint's keys when the target changes", async () => {
     vi.mocked(api.apiKeys.list)
       .mockResolvedValueOnce([makeKey({ id: "key-1", name: "Checkout Key" })])
       .mockResolvedValueOnce([
@@ -181,7 +233,11 @@ describe("EndpointApiKeysSection", () => {
       />,
     );
 
-    expect(await screen.findByText("Checkout Key")).toBeDefined();
+    await waitFor(() => {
+      expect(screen.getByRole("list", { name: "API keys" }).textContent).toContain(
+        "Checkout Key",
+      );
+    });
 
     rerender(
       <EndpointApiKeysSection
@@ -190,7 +246,11 @@ describe("EndpointApiKeysSection", () => {
       />,
     );
 
-    expect(await screen.findByText("Orders Key")).toBeDefined();
+    await waitFor(() => {
+      expect(screen.getByRole("list", { name: "API keys" }).textContent).toContain(
+        "Orders Key",
+      );
+    });
     expect(screen.queryByText("Checkout Key")).toBeNull();
     expect(api.apiKeys.list).toHaveBeenCalledTimes(2);
   });
@@ -230,20 +290,24 @@ describe("EndpointApiKeysSection", () => {
       />,
     );
 
-    expect(await screen.findByText("Orders Key")).toBeDefined();
+    await waitFor(() => {
+      expect(screen.getByRole("list", { name: "API keys" }).textContent).toContain(
+        "Orders Key",
+      );
+    });
 
     resolveFirst([makeKey({ id: "key-1", name: "Stale Checkout Key" })]);
     await Promise.resolve();
     await Promise.resolve();
 
     expect(screen.queryByText("Stale Checkout Key")).toBeNull();
-    expect(screen.getByText("Orders Key")).toBeDefined();
+    expect(screen.getByRole("list", { name: "API keys" }).textContent).toContain(
+      "Orders Key",
+    );
   });
 
-  it("aborts a pending request on unmount without later state updates", async () => {
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+  it("aborts a pending request on unmount without a later state update", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     try {
       let resolveKeys!: (keys: ApiKey[]) => void;

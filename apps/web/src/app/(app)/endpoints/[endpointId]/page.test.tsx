@@ -782,6 +782,8 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
       await waitFor(() => {
         expect(screen.getByRole("heading", { name: "API Keys" })).toBeDefined();
+      });
+      await waitFor(() => {
         expect(screen.getByText("CI Key")).toBeDefined();
       });
 
