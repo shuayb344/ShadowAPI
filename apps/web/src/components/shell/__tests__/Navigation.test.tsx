@@ -15,6 +15,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../lib/auth-client";
 import { AppShell } from "../AppShell";
+import { ThemeProvider } from "../../theme/ThemeProvider";
 import { SIDEBAR_STORAGE_KEY } from "../Sidebar";
 
 vi.mock("next/navigation", () => ({
@@ -101,9 +102,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
@@ -120,9 +121,9 @@ describe("Shell navigation & MobileNav", () => {
   it("marks Request Tester active on /tester and nested /tester/* routes and updates Topbar breadcrumb", () => {
     vi.mocked(usePathname).mockReturnValue("/tester");
     const { rerender } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Request Tester</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     let nav = screen.getByRole("navigation", { name: "Main navigation" });
@@ -139,9 +140,9 @@ describe("Shell navigation & MobileNav", () => {
 
     vi.mocked(usePathname).mockReturnValue("/tester/history");
     rerender(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Request Tester Nested</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     nav = screen.getByRole("navigation", { name: "Main navigation" });
@@ -154,9 +155,9 @@ describe("Shell navigation & MobileNav", () => {
   it("marks Endpoints active on /endpoints and nested /endpoints/* routes", () => {
     vi.mocked(usePathname).mockReturnValue("/endpoints");
     const { rerender } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Endpoints</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     let nav = screen.getByRole("navigation", { name: "Main navigation" });
@@ -169,9 +170,9 @@ describe("Shell navigation & MobileNav", () => {
 
     vi.mocked(usePathname).mockReturnValue("/endpoints/ep_123/routes");
     rerender(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Endpoint Details</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     nav = screen.getByRole("navigation", { name: "Main navigation" });
@@ -184,9 +185,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     const { container } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const trigger = screen.getByRole("button", { name: "Open navigation" });
@@ -231,6 +232,29 @@ describe("Shell navigation & MobileNav", () => {
     expect(dialog.open).toBe(false);
   });
 
+  it("marks Settings active on /settings and shows the Settings link in mobile navigation", () => {
+    vi.mocked(usePathname).mockReturnValue("/settings");
+    const { container } = render(
+      <ThemeProvider><AppShell>
+        <div>Settings</div>
+      </AppShell></ThemeProvider>,
+    );
+
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(
+      nav.querySelector('a[href="/settings"]')?.getAttribute("aria-current"),
+    ).toBe("page");
+    expect(screen.getByRole("banner").textContent).toContain("Settings");
+
+    const dialog = container.querySelector("dialog") as HTMLDialogElement;
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    const mobileNav = dialog.querySelector(
+      'nav[aria-label="Mobile navigation"]',
+    ) as HTMLElement;
+    const settingsLink = within(mobileNav).getByRole("link", { name: "Settings" });
+    expect(settingsLink.getAttribute("href")).toBe("/settings");
+  });
+
   it("restores focus to the mobile navigation trigger after dismissal and closes on desktop resize", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
@@ -254,9 +278,9 @@ describe("Shell navigation & MobileNav", () => {
     );
 
     const { container } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const trigger = screen.getByRole("button", { name: "Open navigation" });
@@ -265,7 +289,8 @@ describe("Shell navigation & MobileNav", () => {
     trigger.focus();
     fireEvent.click(trigger);
     expect(dialog.open).toBe(true);
-    expect(addEventListenerMock).toHaveBeenCalledTimes(1);
+    // One listener from ThemeProvider (system theme) and one from MobileNav.
+    expect(addEventListenerMock).toHaveBeenCalledTimes(2);
 
     // Close via Escape and verify focus returns to trigger
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
@@ -289,13 +314,13 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     const { container } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
-    for (const label of ["Overview", "Endpoints", "Request Tester"]) {
+    for (const label of ["Overview", "Endpoints", "Request Tester", "Settings"]) {
       const link = within(nav).getByRole("link", { name: label });
       const icon = link.querySelector("svg");
       expect(icon).not.toBeNull();
@@ -308,7 +333,7 @@ describe("Shell navigation & MobileNav", () => {
       'nav[aria-label="Mobile navigation"]',
     ) as HTMLElement;
     expect(mobileNav).not.toBeNull();
-    for (const label of ["Overview", "Endpoints", "Request Tester"]) {
+    for (const label of ["Overview", "Endpoints", "Request Tester", "Settings"]) {
       const link = within(mobileNav).getByRole("link", { name: label });
       expect(link.querySelector("svg")).not.toBeNull();
     }
@@ -318,9 +343,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const sidebar = screen.getByRole("complementary", {
@@ -369,9 +394,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
@@ -414,9 +439,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/endpoints/ep_123/routes");
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Endpoint Details</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
@@ -438,9 +463,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     const { container } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const sidebar = screen.getByRole("complementary", {
@@ -473,9 +498,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const expandButton = await waitFor(() =>
@@ -503,9 +528,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
@@ -537,9 +562,9 @@ describe("Shell navigation & MobileNav", () => {
     vi.mocked(usePathname).mockReturnValue("/dashboard");
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Dashboard</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const sidebar = screen.getByRole("complementary", {

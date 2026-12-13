@@ -15,6 +15,7 @@ import DashboardPage from "../../../app/(app)/dashboard/page";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../lib/auth-client";
 import { AppShell, useProjectDialogs } from "../AppShell";
+import { ThemeProvider } from "../../theme/ThemeProvider";
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
@@ -143,9 +144,9 @@ describe("Shell project management integration", () => {
     vi.mocked(api.projects.list).mockResolvedValueOnce([]);
 
     const { container } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Body</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const sidebar = screen.getByRole("complementary", {
@@ -209,9 +210,9 @@ describe("Shell project management integration", () => {
     vi.mocked(api.projects.delete).mockResolvedValueOnce(undefined);
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <DescendantPageTrigger />
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const sidebar = screen.getByRole("complementary", {
@@ -352,9 +353,9 @@ describe("Shell project management integration", () => {
     vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A]);
 
     const { container } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Body</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const trigger = screen.getByRole("button", { name: "Open navigation" });
@@ -409,9 +410,9 @@ describe("Shell project management integration", () => {
     vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A]);
 
     const { container } = render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Body</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const trigger = screen.getByRole("button", { name: "Open navigation" });
@@ -511,9 +512,9 @@ describe("Shell project management integration", () => {
     vi.mocked(api.endpoints.list).mockResolvedValueOnce([]);
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <DashboardPage />
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     await waitFor(() => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -96,6 +97,17 @@ function RequestTesterIcon() {
   );
 }
 
+function SettingsIcon() {
+  return (
+    <Settings
+      aria-hidden="true"
+      focusable="false"
+      className="h-4 w-4 shrink-0"
+      strokeWidth={1.5}
+    />
+  );
+}
+
 function SidebarPanelIcon() {
   return (
     <svg
@@ -145,6 +157,11 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Request Tester",
     href: "/tester",
     icon: <RequestTesterIcon />,
+  },
+  {
+    label: "Settings",
+    href: "/settings",
+    icon: <SettingsIcon />,
   },
 ];
 

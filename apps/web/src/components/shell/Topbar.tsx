@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 
 import { Button } from "../ui/Button";
+import { ThemeToggle } from "../theme/ThemeToggle";
 import { useProjectContext } from "./ProjectProvider";
 import { getSectionTitle, SIDEBAR_TOPBAR_OFFSET_CLASSES } from "./Sidebar";
 import { UserMenu } from "./UserMenu";
@@ -78,7 +79,11 @@ export function Topbar({
           </div>
         </div>
 
-        <UserMenu user={user} />
+        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+          <ThemeToggle />
+          <span aria-hidden="true" className="hidden h-6 w-px shrink-0 bg-border sm:block" />
+          <UserMenu user={user} />
+        </div>
       </div>
     </header>
   );

@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { api } from "../../../lib/api";
 import { signOut, useSession } from "../../../lib/auth-client";
 import { AppShell } from "../AppShell";
+import { ThemeProvider } from "../../theme/ThemeProvider";
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
@@ -95,9 +96,9 @@ describe("AppShell & UserMenu", () => {
     });
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Secret Content</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     expect(screen.getByRole("status").textContent).toBe("Loading session...");
@@ -115,9 +116,9 @@ describe("AppShell & UserMenu", () => {
     });
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Secret Content</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     expect(screen.getByRole("alert").textContent).toContain(
@@ -137,9 +138,9 @@ describe("AppShell & UserMenu", () => {
     });
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Secret Content</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     expect(screen.queryByText("Secret Content")).toBeNull();
@@ -153,9 +154,9 @@ describe("AppShell & UserMenu", () => {
     mockAuthenticatedSession();
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <h1>Workspace Overview</h1>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     expect(screen.getByRole("complementary", { name: "Primary sidebar" })).toBeDefined();
@@ -163,8 +164,8 @@ describe("AppShell & UserMenu", () => {
     expect(screen.getByRole("banner")).toBeDefined();
     expect(screen.getByRole("main")).toBeDefined();
     expect(screen.getByText("Skip to main content")).toBeDefined();
-    expect(screen.getByText("Jane Doe")).toBeDefined();
-    expect(screen.getByText("jane@example.com")).toBeDefined();
+    expect(screen.getByText("JD")).toBeDefined();
+    expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.getByRole("heading", { name: "Workspace Overview" })).toBeDefined();
 
     await waitFor(() => {
@@ -176,9 +177,9 @@ describe("AppShell & UserMenu", () => {
     mockAuthenticatedSession();
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Body</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
     const main = screen.getByRole("main");
@@ -201,6 +202,42 @@ describe("AppShell & UserMenu", () => {
     expect(header.className).toContain("lg:left-[260px]");
   });
 
+  it("shows a circular initials avatar and opens the account menu with name, email, Settings, and Sign out", async () => {
+    mockAuthenticatedSession();
+
+    render(
+      <ThemeProvider><AppShell>
+        <div>Body</div>
+      </AppShell></ThemeProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: /Account menu for Jane Doe/ });
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.click(trigger);
+
+    const menu = screen.getByRole("menu", { name: "Account menu" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Jane Doe")).toBeDefined();
+    expect(screen.getByText("jane@example.com")).toBeDefined();
+    const settingsLink = within(menu).getByRole("menuitem", { name: "Settings" });
+    expect(settingsLink.getAttribute("href")).toBe("/settings");
+    expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeDefined();
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(settingsLink);
+    });
+
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement?.textContent).toContain("Sign out");
+
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("signs out, redirects to /sign-in, and prevents duplicate requests while pending", async () => {
     mockAuthenticatedSession();
 
@@ -213,12 +250,13 @@ describe("AppShell & UserMenu", () => {
     );
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Body</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
-    const signOutButton = screen.getByRole("button", { name: "Sign out" });
+    fireEvent.click(screen.getByRole("button", { name: /Account menu for Jane Doe/ }));
+    const signOutButton = screen.getByRole("menuitem", { name: "Sign out" });
     fireEvent.click(signOutButton);
     fireEvent.click(signOutButton);
 
@@ -239,12 +277,13 @@ describe("AppShell & UserMenu", () => {
     });
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Body</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(screen.getByRole("button", { name: /Account menu for Jane Doe/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toBe(
@@ -254,16 +293,18 @@ describe("AppShell & UserMenu", () => {
     expect(pushMock).not.toHaveBeenCalled();
   });
 
-  it("displays email once without duplicate identity text when user name is empty", () => {
+  it("shows email only in the account menu trigger label when user name is empty", () => {
     mockAuthenticatedSession({ name: "", email: "solo@example.com" });
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Body</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
-    expect(screen.getAllByText("solo@example.com")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /Account menu for solo@example\.com/ }));
+    const menu = screen.getByRole("menu", { name: "Account menu" });
+    expect(within(menu).getAllByText("solo@example.com")).toHaveLength(2);
   });
 
   it("displays an accessible error when signOut rejects with a network failure", async () => {
@@ -271,12 +312,13 @@ describe("AppShell & UserMenu", () => {
     vi.mocked(signOut).mockRejectedValueOnce(new TypeError("Network down"));
 
     render(
-      <AppShell>
+      <ThemeProvider><AppShell>
         <div>Body</div>
-      </AppShell>,
+      </AppShell></ThemeProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(screen.getByRole("button", { name: /Account menu for Jane Doe/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toBe(
@@ -284,5 +326,31 @@ describe("AppShell & UserMenu", () => {
       );
     });
     expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("toggles the theme from the topbar, persists Light and Dark, and updates Settings preference", async () => {
+    mockAuthenticatedSession();
+    window.localStorage.setItem("shadowapi.theme", "dark");
+    window.history.replaceState(null, "", "/settings");
+
+    render(
+      <ThemeProvider><AppShell>
+        <div>Body</div>
+      </AppShell></ThemeProvider>,
+    );
+
+    const toggle = await screen.findByRole("button", { name: "Switch to light theme" });
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+    fireEvent.click(toggle);
+
+    expect(window.localStorage.getItem("shadowapi.theme")).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(await screen.findByRole("button", { name: "Switch to dark theme" })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+
+    expect(window.localStorage.getItem("shadowapi.theme")).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 });
