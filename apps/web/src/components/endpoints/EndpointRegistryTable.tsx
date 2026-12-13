@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowRight, Play } from "lucide-react";
 
 import type { Endpoint } from "../../lib/api";
 import { Badge } from "../ui/Badge";
+import { iconButtonClassName } from "../ui/IconButton";
 
 export interface EndpointRegistryTableProps {
   endpoints: Endpoint[];
@@ -26,38 +28,38 @@ export function formatEndpointCreatedDate(isoDate: string): string {
 
 export function EndpointRegistryTable({ endpoints }: EndpointRegistryTableProps) {
   return (
-    <div className="border border-border bg-surface clip-angular">
-      <div className="shadowapi-scrollbar overflow-x-auto">
+    <section aria-label="Endpoints" className="border border-border bg-surface p-5">
+      <div className="shadowapi-scrollbar w-full overflow-x-auto">
         <table
           aria-label="Endpoints"
           className="w-full border-collapse text-left text-sm"
         >
           <thead>
-            <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-              <th scope="col" className="px-2.5 py-3 font-medium sm:px-4">
+            <tr className="border-b border-border bg-surface-elevated text-left">
+              <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                 Name
               </th>
               <th
                 scope="col"
-                className="hidden px-2.5 py-3 font-medium sm:table-cell sm:px-4"
+                className="type-technical-label hidden px-3 py-3 font-semibold sm:table-cell"
               >
                 Public ID
               </th>
               <th
                 scope="col"
-                className="whitespace-nowrap px-2.5 py-3 font-medium sm:px-4"
+                className="type-technical-label px-3 py-3 whitespace-nowrap font-semibold"
               >
                 Status
               </th>
               <th
                 scope="col"
-                className="hidden whitespace-nowrap px-2.5 py-3 font-medium xl:table-cell xl:px-4"
+                className="type-technical-label hidden px-3 py-3 whitespace-nowrap font-semibold xl:table-cell"
               >
                 Created
               </th>
               <th
                 scope="col"
-                className="whitespace-nowrap px-2.5 py-3 text-right font-medium sm:px-4"
+                className="type-technical-label px-3 py-3 text-right whitespace-nowrap font-semibold"
               >
                 Actions
               </th>
@@ -67,53 +69,57 @@ export function EndpointRegistryTable({ endpoints }: EndpointRegistryTableProps)
             {endpoints.map((endpoint) => (
               <tr
                 key={endpoint.id}
-                className="transition-colors hover:bg-surface-elevated/60"
+                className="transition-colors hover:bg-surface-hover"
               >
-                <td className="px-2.5 py-3 font-medium text-foreground sm:px-4 sm:py-3.5">
-                  <span className="block max-w-[110px] break-words sm:max-w-[150px] xl:max-w-[260px] 2xl:max-w-sm">
+                <td className="px-3 py-3.5 font-medium text-foreground">
+                  <Link
+                    href={`/endpoints/${endpoint.id}`}
+                    className="block max-w-[110px] break-words sm:max-w-[150px] xl:max-w-[260px] 2xl:max-w-sm"
+                  >
                     {endpoint.name}
-                  </span>
+                  </Link>
                 </td>
-                <td className="hidden px-2.5 py-3 sm:table-cell sm:px-4 sm:py-3.5">
+                <td className="hidden px-3 py-3.5 sm:table-cell">
                   <code
                     title={endpoint.publicId}
-                    className="inline-block max-w-[140px] truncate align-middle border border-border bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground xl:max-w-[260px] 2xl:max-w-[340px]"
+                    className="type-code inline-block max-w-[140px] truncate align-middle text-muted-foreground xl:max-w-[260px] 2xl:max-w-[340px]"
                   >
                     {endpoint.publicId}
                   </code>
                 </td>
-                <td className="whitespace-nowrap px-2.5 py-3 sm:px-4 sm:py-3.5">
+                <td className="px-3 py-3.5 whitespace-nowrap">
                   <Badge variant={endpoint.isEnabled ? "success" : "outline"}>
                     {endpoint.isEnabled ? "Enabled" : "Disabled"}
                   </Badge>
                 </td>
-                <td className="hidden whitespace-nowrap px-2.5 py-3 font-mono text-xs text-muted-foreground xl:table-cell xl:px-4 xl:py-3.5">
+                <td className="type-code hidden px-3 py-3.5 whitespace-nowrap text-muted-foreground xl:table-cell">
                   {formatEndpointCreatedDate(endpoint.createdAt)}
                 </td>
-                <td className="whitespace-nowrap px-2.5 py-3 text-right sm:px-4 sm:py-3.5">
-                  <Link
-                    href={`/endpoints/${endpoint.id}`}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 border border-primary/45 bg-primary/10 px-3 text-xs font-semibold text-primary transition-colors duration-150 hover:border-primary hover:bg-primary/20 active:bg-primary/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:h-8"
-                  >
-                    <span>Details</span>
-                    <svg
-                      aria-hidden="true"
-                      className="h-3.5 w-3.5 shrink-0"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="square"
+                <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                  <div className="flex items-center justify-end gap-2">
+                    <Link
+                      href={`/tester?endpointId=${endpoint.id}`}
+                      aria-label={`Test ${endpoint.name}`}
+                      title={`Test ${endpoint.name}`}
+                      className={iconButtonClassName("accent")}
                     >
-                      <path d="M3 8H13M13 8L9 4M13 8L9 12" />
-                    </svg>
-                  </Link>
+                      <Play className="h-[15px] w-[15px]" aria-hidden="true" />
+                    </Link>
+                    <Link
+                      href={`/endpoints/${endpoint.id}`}
+                      aria-label={`Details for ${endpoint.name}`}
+                      title={`Details for ${endpoint.name}`}
+                      className={iconButtonClassName("neutral")}
+                    >
+                      <ArrowRight className="h-[15px] w-[15px]" aria-hidden="true" />
+                    </Link>
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
   );
 }

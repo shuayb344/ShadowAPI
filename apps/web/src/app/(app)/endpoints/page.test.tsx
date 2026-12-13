@@ -259,10 +259,21 @@ describe("EndpointsPage (/endpoints)", () => {
       expect(screen.getByText("Checkout API")).toBeDefined();
       expect(screen.getByText("ep_9xK2mP4q")).toBeDefined();
       expect(screen.getByText("Dec 1, 2026")).toBeDefined();
+
+      // Approved design-system alignment: page title + semantic status triple.
+      expect(screen.getByRole("heading", { name: "Endpoints" }).className).toContain(
+        "type-page-title",
+      );
+      expect(screen.getByText("Enabled", { selector: "span" }).className).toContain(
+        "bg-success-bg",
+      );
+      expect(screen.getByText("Enabled", { selector: "span" }).className).toContain(
+        "border-success-border",
+      );
       expect(screen.getByText("Billing Webhook")).toBeDefined();
       expect(screen.getByText("ep_4vN8wR1t")).toBeDefined();
 
-      const detailLinks = screen.getAllByRole("link", { name: "Details" });
+      const detailLinks = screen.getAllByRole("link", { name: /Details for/i });
       expect(detailLinks.length).toBe(3);
       expect(detailLinks[0].getAttribute("href")).toBe(`/endpoints/${ENDPOINT_ONE.id}`);
       expect(detailLinks[1].getAttribute("href")).toBe(`/endpoints/${ENDPOINT_TWO.id}`);
@@ -355,12 +366,15 @@ describe("EndpointsPage (/endpoints)", () => {
         "ep_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
       );
 
-      const detailLink = screen.getByRole("link", { name: "Details" });
+      const detailLink = screen.getByRole("link", { name: /Details for/i });
       expect(detailLink.getAttribute("href")).toBe(
         `/endpoints/${ENDPOINT_ONE.id}`,
       );
-      expect(detailLink.className).toContain("h-9");
-      expect(detailLink.className).toContain("sm:h-8");
+      // Row actions share one compact 32px icon style, aligned in the row.
+      expect(detailLink.className).toContain("h-8");
+      expect(detailLink.className).toContain("w-8");
+      expect(detailLink.className).toContain("hover:bg-surface-hover");
+      expect(detailLink.className).not.toContain("border");
     });
 
     it("filters case-insensitively by name and public ID", async () => {

@@ -207,15 +207,13 @@ export default function EndpointsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-col gap-4 border border-border bg-surface p-6 clip-angular sm:flex-row sm:items-center sm:justify-between">
+      <section className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
-          <p className="truncate font-mono text-xs uppercase tracking-wider text-primary">
+          <p className="type-technical-label truncate">
             {activeProject ? `Project: ${activeProject.name}` : "Registry"}
           </p>
-          <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-foreground">
-            Endpoints
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h1 className="type-page-title mt-2 text-foreground">Endpoints</h1>
+          <p className="type-supporting mt-2">
             Manage mock API endpoints and inspect their public routing identifiers.
           </p>
         </div>
@@ -231,16 +229,16 @@ export default function EndpointsPage() {
       </section>
 
       {isProjectsLoading && projects.length === 0 ? (
-        <section className="border border-border bg-surface p-6 clip-angular">
+        <section>
           <div
             role="status"
-            className="text-sm font-medium text-muted-foreground"
+            className="py-2 text-sm font-medium text-muted-foreground"
           >
             Loading projects...
           </div>
         </section>
       ) : projectsError && projects.length === 0 ? (
-        <section className="space-y-4 border border-error/40 bg-error/10 p-6 clip-angular">
+        <section className="space-y-4 border border-error-border bg-error-bg p-4">
           <p role="alert" className="text-sm text-error">
             {projectsError}
           </p>
@@ -255,16 +253,16 @@ export default function EndpointsPage() {
       ) : projects.length === 0 ? (
         <EmptyProjectsState onCreateProject={openCreateProject} />
       ) : showEndpointsLoading ? (
-        <section className="border border-border bg-surface p-6 clip-angular">
+        <section>
           <div
             role="status"
-            className="text-sm font-medium text-muted-foreground"
+            className="py-2 text-sm font-medium text-muted-foreground"
           >
             Loading endpoints...
           </div>
         </section>
       ) : visibleEndpointsError ? (
-        <section className="space-y-4 border border-error/40 bg-error/10 p-6 clip-angular">
+        <section className="space-y-4 border border-error-border bg-error-bg p-4">
           <p role="alert" className="text-sm text-error">
             {visibleEndpointsError}
           </p>
@@ -283,18 +281,16 @@ export default function EndpointsPage() {
       ) : visibleEndpoints.length === 0 ? (
         <section
           aria-labelledby="empty-endpoints-heading"
-          className="clip-angular-lg mx-auto flex max-w-xl flex-col items-center border border-border bg-surface px-6 py-12 text-center"
+          className="mx-auto flex max-w-xl flex-col items-center border border-border bg-surface px-6 py-12 text-center"
         >
-          <p className="font-mono text-xs uppercase tracking-wider text-primary">
-            Endpoints
-          </p>
+          <p className="type-technical-label">Endpoints</p>
           <h2
             id="empty-endpoints-heading"
-            className="mt-2 font-display text-2xl font-semibold tracking-tight text-foreground"
+            className="type-section-title mt-2 text-foreground"
           >
             No endpoints yet
           </h2>
-          <p className="mt-2 max-w-md break-words text-sm text-muted-foreground">
+          <p className="type-supporting mt-2 max-w-md break-words">
             Create your first mock endpoint in{" "}
             <span className="font-medium break-words text-foreground">
               {activeProject?.name ?? "this project"}
@@ -312,10 +308,10 @@ export default function EndpointsPage() {
           </div>
         </section>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-6">
           <section
             aria-label="Filter endpoints"
-            className="flex flex-col gap-3 border border-border bg-surface p-4 sm:flex-row sm:items-end"
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
           >
             <div className="flex-1">
               <Input
@@ -344,11 +340,14 @@ export default function EndpointsPage() {
           </section>
 
           {filteredEndpoints.length === 0 ? (
-            <section className="space-y-4 border border-border bg-surface p-8 text-center clip-angular">
-              <p className="text-sm text-muted-foreground">
+            <section className="border border-border bg-surface p-5 text-center">
+              <h3 className="type-card-title text-foreground">
+                No matching endpoints
+              </h3>
+              <p className="type-supporting mx-auto mt-1 max-w-md">
                 No endpoints match your current search or status filter.
               </p>
-              <div>
+              <div className="mt-4">
                 <Button
                   variant="secondary"
                   size="sm"
