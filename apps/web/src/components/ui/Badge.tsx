@@ -13,15 +13,15 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 }
 
 const BASE_CLASSES =
-  "inline-flex items-center gap-1.5 px-2 py-0.5 font-mono text-xs font-medium tracking-wide";
+  "inline-flex items-center gap-1.5 px-2 py-0.5 font-sans text-xs font-medium tracking-wide";
 
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
-  default: "bg-surface-elevated text-foreground border border-border-strong",
-  success: "bg-success/15 text-success border border-success/40",
-  warning: "bg-warning/15 text-warning border border-warning/40",
-  error: "bg-error/15 text-error border border-error/40",
-  info: "bg-info/15 text-info border border-info/40",
-  outline: "bg-transparent text-muted-foreground border border-border-strong",
+  default: "bg-surface-elevated text-foreground border border-border",
+  success: "bg-success-bg text-success border border-success-border",
+  warning: "bg-warning-bg text-warning border border-warning-border",
+  error: "bg-error-bg text-error border border-error-border",
+  info: "bg-info-bg text-info border border-info-border",
+  outline: "bg-transparent text-muted-foreground border border-border",
 };
 
 function joinClasses(...classes: Array<string | undefined | false>): string {

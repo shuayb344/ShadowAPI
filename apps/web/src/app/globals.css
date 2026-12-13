@@ -1,30 +1,136 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * ShadowAPI design tokens. DESIGN.md is the specification; this file is the
+ * single implementation. Contrast figures are documented in DESIGN.md
+ * section 3.5 and were verified against these values.
+ *
+ * Role rules:
+ * - --shadowapi-bg is the page. Content sits on it directly.
+ * - --shadowapi-surface is the primary raised layer (shell, menus, dialogs).
+ * - --shadowapi-elevated keeps its historical name for existing components,
+ *   but its role is now a quiet raised row/header layer, slightly above the
+ *   page and below the surface in light theme. It is not a well.
+ * - --shadowapi-inset is the only "well": code, JSON and response bodies.
+ *   In dark theme it reads on the page background; in light theme it is a
+ *   pale cool panel that stays lighter than the page.
+ * - --shadowapi-hover is for interactive hover surfaces only.
+ * - Hairline borders separate structure. Strong borders are reserved for
+ *   functional controls (inputs, selects, toggles) that need 3:1 contrast.
+ */
+
 :root {
+  color-scheme: light;
+
+  /* Surfaces: refined cool neutrals. The warm beige ramp is retired. */
+  --shadowapi-bg: #EEF1EF;
+  --shadowapi-surface: #FFFFFF;
+  --shadowapi-elevated: #F4F6F5;
+  --shadowapi-inset: #F7FAF9;
+  --shadowapi-hover: #E6EBE8;
+
+  /* Borders */
+  --shadowapi-border: #DCE3DF;
+  --shadowapi-border-strong: rgba(16, 24, 23, 0.52);
+
+  /* Text */
+  --shadowapi-text: #101817;
+  --shadowapi-text-muted: #556561;
+
+  /* Brand: terracotta identity, darkened for text-safe contrast on light. */
+  --shadowapi-primary: #A94F30;
+  --shadowapi-primary-hover: #8F4527;
+  --shadowapi-primary-foreground: #FFFFFF;
+  --shadowapi-accent-text: #A94F30;
+
+  /* Semantic status: paired foreground + subtle background + subtle border. */
+  --shadowapi-success: #047857;
+  --shadowapi-success-bg: #E6F6F0;
+  --shadowapi-success-border: #A7D8C6;
+  --shadowapi-warning: #9A5B00;
+  --shadowapi-warning-bg: #FEF4DF;
+  --shadowapi-warning-border: #D9BE8A;
+  --shadowapi-error: #B91C1C;
+  --shadowapi-error-bg: #FDECEC;
+  --shadowapi-error-border: #E5A3A3;
+  --shadowapi-info: #1D4ED8;
+  --shadowapi-info-bg: #EBF2FE;
+  --shadowapi-info-border: #A9C6F5;
+
+  /* Destructive action fills and borders. */
+  --shadowapi-destructive: #B91C1C;
+  --shadowapi-destructive-bg: #FDECEC;
+  --shadowapi-destructive-border: #E5A3A3;
+
+  /* Focus: one indicator everywhere. */
+  --shadowapi-focus: #A94F30;
+
+  /* Overlays */
+  --shadowapi-overlay: rgba(5, 7, 6, 0.45);
+  --shadowapi-shadow-overlay: 0 24px 64px rgba(5, 7, 6, 0.28);
+  --shadowapi-shadow-menu: 0 12px 32px rgba(5, 7, 6, 0.18);
+}
+
+:root.dark {
   color-scheme: dark;
 
+  /* Surfaces: preserved from the current dark theme. */
   --shadowapi-bg: #050706;
   --shadowapi-surface: #0A0E0C;
   --shadowapi-elevated: #101513;
-  --shadowapi-border: #18201D;
-  --shadowapi-border-strong: rgba(233, 239, 236, 0.28);
+  --shadowapi-inset: #050706;
+  --shadowapi-hover: #18201D;
 
+  /* Borders */
+  --shadowapi-border: #18201D;
+  --shadowapi-border-strong: rgba(233, 239, 236, 0.40);
+
+  /* Text */
   --shadowapi-text: #E9EFEC;
   --shadowapi-text-muted: #98A6A0;
 
+  /* Brand: preserved. Terracotta is bright enough for text on dark. */
   --shadowapi-primary: #D97757;
   --shadowapi-primary-hover: #C66A4B;
+  --shadowapi-primary-foreground: #050706;
+  --shadowapi-accent-text: #D97757;
 
+  /* Semantic status: preserved foregrounds, paired subtle backgrounds. */
   --shadowapi-success: #55B89A;
+  --shadowapi-success-bg: #0D2B22;
+  --shadowapi-success-border: #1F5C47;
   --shadowapi-warning: #FBBF24;
+  --shadowapi-warning-bg: #2B210B;
+  --shadowapi-warning-border: #6B5310;
   --shadowapi-error: #F87171;
+  --shadowapi-error-bg: #2D1215;
+  --shadowapi-error-border: #7F2D33;
   --shadowapi-info: #60A5FA;
+  --shadowapi-info-bg: #102338;
+  --shadowapi-info-border: #1E4A75;
+
+  /* Destructive action fills and borders. */
+  --shadowapi-destructive: #F87171;
+  --shadowapi-destructive-bg: #2D1215;
+  --shadowapi-destructive-border: #7F2D33;
+
+  /* Focus: one indicator everywhere. */
+  --shadowapi-focus: #D97757;
+
+  /* Overlays */
+  --shadowapi-overlay: rgba(5, 7, 6, 0.72);
+  --shadowapi-shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --shadowapi-shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 @theme inline {
   --color-background: var(--shadowapi-bg);
   --color-surface: var(--shadowapi-surface);
   --color-surface-elevated: var(--shadowapi-elevated);
+  --color-surface-inset: var(--shadowapi-inset);
+  --color-surface-hover: var(--shadowapi-hover);
   --color-border: var(--shadowapi-border);
   --color-border-strong: var(--shadowapi-border-strong);
 
@@ -33,11 +139,34 @@
 
   --color-primary: var(--shadowapi-primary);
   --color-primary-hover: var(--shadowapi-primary-hover);
+  --color-primary-foreground: var(--shadowapi-primary-foreground);
+  --color-accent: var(--shadowapi-accent-text);
 
   --color-success: var(--shadowapi-success);
+  --color-success-bg: var(--shadowapi-success-bg);
+  --color-success-border: var(--shadowapi-success-border);
   --color-warning: var(--shadowapi-warning);
+  --color-warning-bg: var(--shadowapi-warning-bg);
+  --color-warning-border: var(--shadowapi-warning-border);
   --color-error: var(--shadowapi-error);
+  --color-error-bg: var(--shadowapi-error-bg);
+  --color-error-border: var(--shadowapi-error-border);
   --color-info: var(--shadowapi-info);
+  --color-info-bg: var(--shadowapi-info-bg);
+  --color-info-border: var(--shadowapi-info-border);
+
+  --color-destructive: var(--shadowapi-destructive);
+  --color-destructive-bg: var(--shadowapi-destructive-bg);
+  --color-destructive-border: var(--shadowapi-destructive-border);
+
+  --color-focus: var(--shadowapi-focus);
+  --color-overlay: var(--shadowapi-overlay);
+
+  --shadow-overlay: var(--shadowapi-shadow-overlay);
+  --shadow-menu: var(--shadowapi-shadow-menu);
+
+  --radius-control: 6px;
+  --radius-overlay: 8px;
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
@@ -48,6 +177,10 @@
   html {
     background-color: var(--shadowapi-bg);
     color: var(--shadowapi-text);
+    color-scheme: light;
+  }
+
+  html.dark {
     color-scheme: dark;
   }
 
@@ -57,28 +190,73 @@
     font-family: var(--font-sans);
   }
 
-  h1,
-  h2,
-  h3,
-  h4 {
+  /*
+   * Typography hierarchy. Space Grotesk: page titles and section/panel
+   * headings (and the brand wordmark). Inter: card titles, body text,
+   * supporting text, general interface labels, and status badges.
+   * JetBrains Mono: technical information and code/data values, not for
+   * general labels. See DESIGN.md section 4.
+   */
+  .type-page-title {
     font-family: var(--font-display);
+    font-size: 2rem;
+    line-height: 2.375rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
   }
 
-  code,
-  pre,
-  kbd,
-  samp {
+  .type-section-title {
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .type-card-title {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+  }
+
+  .type-body {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    font-weight: 400;
+  }
+
+  .type-supporting {
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    line-height: 1.375rem;
+    font-weight: 400;
+    color: var(--shadowapi-text-muted);
+  }
+
+  .type-technical-label {
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    color: var(--shadowapi-text-muted);
+  }
+
+  .type-code {
     font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1rem;
   }
 
   :focus-visible {
-    outline: 2px solid var(--shadowapi-primary);
+    outline: 2px solid var(--shadowapi-focus);
     outline-offset: 2px;
   }
 
   ::selection {
-    background-color: rgba(217, 119, 87, 0.3);
-    color: var(--shadowapi-text);
+    background-color: var(--shadowapi-primary);
+    color: var(--shadowapi-primary-foreground);
   }
 }
 
