@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 
-import { api, ApiError, type Route, type Scenario } from "../../../lib/api";
+import { api, ApiError, type Route } from "../../../lib/api";
 import { EndpointRoutesSection } from "../EndpointRoutesSection";
 
 vi.mock("../../../lib/api", async () => {
@@ -74,7 +74,6 @@ const ENDPOINT_TWO_ROUTE: Route = {
 describe("EndpointRoutesSection", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(api.scenarios.list).mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -255,7 +254,7 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: "Edit" },
+        { name: /Edit route/i },
       ),
     );
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
@@ -311,7 +310,7 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: "Edit" },
+        { name: /Edit route/i },
       ),
     );
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
@@ -371,7 +370,12 @@ describe("EndpointRoutesSection", () => {
     const firstRow = within(screen.getByRole("table", { name: "Routes" }))
       .getByText("/users")
       .closest("tr") as HTMLElement;
-    const disableBtn = within(firstRow).getByRole("button", { name: "Disable" });
+    const disableBtn = within(firstRow).getByRole("button", {
+      name: "Disable route /users",
+    });
+    expect(disableBtn.textContent).toBe("");
+    expect(disableBtn.querySelector("svg")).not.toBeNull();
+    expect(disableBtn.className).toContain("hover:bg-warning-bg");
 
     // Failure preserves existing route list
     fireEvent.click(disableBtn);
@@ -387,11 +391,16 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(disableBtn);
     expect(api.routes.update).toHaveBeenCalledTimes(2);
     expect(within(firstRow).getByRole("status").textContent).toBe("Disabling...");
+    expect(disableBtn.hasAttribute("disabled")).toBe(true);
+    expect(disableBtn.getAttribute("aria-busy")).toBe("true");
 
     resolveToggle(disabledRoute);
     await waitFor(() => {
       expect(within(firstRow).getByText("Disabled")).toBeDefined();
     });
+    expect(
+      within(firstRow).getByRole("button", { name: "Enable route /users" }),
+    ).toBeDefined();
   });
 
   it("deletes a route after confirmation explaining scenario cascade and history retention", async () => {
@@ -416,7 +425,37 @@ describe("EndpointRoutesSection", () => {
     const firstRow = within(screen.getByRole("table", { name: "Routes" }))
       .getByText("/users")
       .closest("tr") as HTMLElement;
-    fireEvent.click(within(firstRow).getByRole("button", { name: "Delete" }));
+
+    // Edit and Delete share one 32px action rail with a hairline divider.
+    const editBtn = within(firstRow).getByRole("button", {
+      name: /Edit route/i,
+    });
+    const deleteBtn = within(firstRow).getByRole("button", {
+      name: /Delete route/i,
+    });
+    const rail = deleteBtn.parentElement as HTMLElement;
+    expect(rail).toBe(editBtn.parentElement);
+    expect(rail.className).toContain("border-border-strong");
+    expect(rail.className).toContain("bg-surface");
+    expect(rail.children).toHaveLength(5);
+    expect(editBtn.className).toContain("h-8");
+    expect(editBtn.className).toContain("w-8");
+    expect(deleteBtn.className).toContain("hover:text-destructive");
+    expect(deleteBtn.className.split(" ")).not.toContain("text-destructive");
+
+    // The rail sits on a hoverable row: its cell hover uses the raised tint,
+    // not the row hover tint.
+    expect(firstRow.className).toContain("hover:bg-surface-hover");
+    expect(editBtn.className).toContain("hover:bg-surface-elevated");
+    expect(editBtn.className).not.toContain("hover:bg-surface-hover");
+
+    const powerBtn = within(firstRow).getByRole("button", {
+      name: "Disable route /users",
+    });
+    expect(powerBtn.parentElement).toBe(rail);
+    expect(powerBtn.className).toContain("hover:bg-warning-bg");
+
+    fireEvent.click(deleteBtn);
 
     const dialog = screen.getByRole("dialog", { name: "Delete Route?" });
     expect(within(dialog).getByText("GET /users")).toBeDefined();
@@ -493,7 +532,7 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: "Disable" },
+        { name: "Disable route /users" },
       ),
     );
 
@@ -664,7 +703,7 @@ describe("EndpointRoutesSection", () => {
     const firstRow = within(screen.getByRole("table", { name: "Routes" }))
       .getByText("/users")
       .closest("tr") as HTMLElement;
-    fireEvent.click(within(firstRow).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(firstRow).getByRole("button", { name: /Edit route/i }));
 
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
     fireEvent.change(within(dialog).getByLabelText(/HTTP Method/i), {
@@ -714,7 +753,7 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: "Delete" },
+        { name: /Delete route/i },
       ),
     );
     const dialog = screen.getByRole("dialog", { name: "Delete Route?" });
@@ -840,7 +879,7 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: "Edit" },
+        { name: /Edit route/i },
       ),
     );
     const editDialog = screen.getByRole("dialog", { name: "Edit Route" });
@@ -882,7 +921,7 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: "Delete" },
+        { name: /Delete route/i },
       ),
     );
     const deleteDialog = screen.getByRole("dialog", { name: "Delete Route?" });
@@ -918,176 +957,8 @@ describe("EndpointRoutesSection", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("selects a route to view scenarios, switches routes, keeps selection on create, and clears on delete or target switch", async () => {
-    let resolveRouteOneScenarios!: (scenarios: Scenario[]) => void;
-
-    vi.mocked(api.routes.list)
-      .mockResolvedValueOnce([ROUTE_ONE, ROUTE_TWO])
-      .mockResolvedValueOnce([ENDPOINT_TWO_ROUTE]);
-    vi.mocked(api.routes.create).mockResolvedValueOnce({
-      id: "r-new",
-      endpointId: ENDPOINT_ONE_ID,
-      method: "DELETE",
-      path: "/cache",
-      isEnabled: true,
-      createdAt: "2026-12-06T00:00:00.000Z",
-      updatedAt: "2026-12-06T00:00:00.000Z",
-    });
-    vi.mocked(api.routes.delete).mockResolvedValueOnce(undefined);
-
-    vi.mocked(api.scenarios.list)
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveRouteOneScenarios = resolve;
-          }),
-      )
-      .mockResolvedValueOnce([
-        {
-          id: "sc-2",
-          routeId: ROUTE_TWO.id,
-          name: "orders-default",
-          isDefault: true,
-          priority: null,
-          statusCode: 200,
-          responseBody: null,
-          responseHeaders: null,
-          delayMs: 0,
-          failureType: null,
-          createdAt: "2026-12-02T10:00:00.000Z",
-          updatedAt: "2026-12-02T10:00:00.000Z",
-          conditions: [],
-        },
-      ]);
-
-    const { rerender } = render(
-      <EndpointRoutesSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(
-        within(screen.getByRole("table", { name: "Routes" })).getByText(
-          "/users",
-        ),
-      ).toBeDefined();
-    });
-
-    const routesTable = screen.getByRole("table", { name: "Routes" });
-
-    // Click Scenarios on Route 1
-    const rowOne = within(routesTable)
-      .getByText("/users")
-      .closest("tr") as HTMLElement;
-    fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
-
-    expect(
-      screen.getByRole("heading", { name: "Scenarios for" }),
-    ).toBeDefined();
-    expect(screen.getByText("Loading scenarios...")).toBeDefined();
-
-    // Switch to Route 2 while Route 1 scenarios are pending
-    const rowTwo = within(routesTable)
-      .getByText("/orders")
-      .closest("tr") as HTMLElement;
-    fireEvent.click(within(rowTwo).getByRole("button", { name: "Scenarios" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("orders-default")).toBeDefined();
-    });
-
-    // Stale Route 1 scenarios must not overwrite Route 2
-    resolveRouteOneScenarios([
-      {
-        id: "sc-1",
-        routeId: ROUTE_ONE.id,
-        name: "stale-users-default",
-        isDefault: true,
-        priority: null,
-        statusCode: 200,
-        responseBody: null,
-        responseHeaders: null,
-        delayMs: 0,
-        failureType: null,
-        createdAt: "2026-12-01T10:00:00.000Z",
-        updatedAt: "2026-12-01T10:00:00.000Z",
-        conditions: [],
-      },
-    ]);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(screen.queryByText("stale-users-default")).toBeNull();
-    expect(screen.getByText("orders-default")).toBeDefined();
-
-    // Creating a new route must NOT auto-select the new route
-    fireEvent.click(screen.getByRole("button", { name: "Add Route" }));
-    const createDialog = screen.getByRole("dialog", { name: "Add Route" });
-    fireEvent.change(within(createDialog).getByLabelText(/Path/i), {
-      target: { value: "/cache" },
-    });
-    fireEvent.click(within(createDialog).getByRole("button", { name: "Add Route" }));
-
-    await waitFor(() => {
-      expect(
-        within(screen.getByRole("table", { name: "Routes" })).getByText(
-          "/cache",
-        ),
-      ).toBeDefined();
-    });
-    expect(screen.getByText("orders-default")).toBeDefined();
-
-    // Deleting the selected route hides the scenario section
-    fireEvent.click(within(rowTwo).getByRole("button", { name: "Delete" }));
-    const deleteDialog = screen.getByRole("dialog", { name: "Delete Route?" });
-    fireEvent.click(within(deleteDialog).getByRole("button", { name: "Delete Route" }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
-    });
-
-    // Re-select Route 1, then switch endpoint -> selection clears
-    fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
-    expect(screen.getByRole("heading", { name: "Scenarios for" })).toBeDefined();
-
-    rerender(
-      <EndpointRoutesSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_TWO_ID}
-      />,
-    );
-    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
-  });
-
-  it("immediately hides previous route scenarios and shows loading while switching to another route", async () => {
-    let resolveRouteTwoScenarios!: (scenarios: Scenario[]) => void;
-
+  it("links each desktop table row to its route detail page without inline scenarios", async () => {
     vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE, ROUTE_TWO]);
-    vi.mocked(api.scenarios.list)
-      .mockResolvedValueOnce([
-        {
-          id: "sc-r1",
-          routeId: ROUTE_ONE.id,
-          name: "users-default",
-          isDefault: true,
-          priority: null,
-          statusCode: 200,
-          responseBody: null,
-          responseHeaders: null,
-          delayMs: 0,
-          failureType: null,
-          createdAt: "2026-12-01T10:00:00.000Z",
-          updatedAt: "2026-12-01T10:00:00.000Z",
-          conditions: [],
-        },
-      ])
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveRouteTwoScenarios = resolve;
-          }),
-      );
 
     render(
       <EndpointRoutesSection
@@ -1096,68 +967,35 @@ describe("EndpointRoutesSection", () => {
       />,
     );
 
-    await waitFor(() => {
-      expect(
-        within(screen.getByRole("table", { name: "Routes" })).getByText(
-          "/users",
-        ),
-      ).toBeDefined();
-    });
+    const table = await waitFor(() =>
+      screen.getByRole("table", { name: "Routes" }),
+    );
 
-    const routesTable = screen.getByRole("table", { name: "Routes" });
-    const rowOne = within(routesTable)
+    const rowOne = within(table)
       .getByText("/users")
       .closest("tr") as HTMLElement;
-    fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("users-default")).toBeDefined();
-    });
-
-    // Select Route 2 while its request stays pending
-    const rowTwo = within(routesTable)
+    const rowTwo = within(table)
       .getByText("/orders")
       .closest("tr") as HTMLElement;
-    fireEvent.click(within(rowTwo).getByRole("button", { name: "Scenarios" }));
 
-    expect(screen.queryByText("users-default")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Loading scenarios...");
+    const linkOne = within(rowOne).getByRole("link", { name: "Scenarios" });
+    const linkTwo = within(rowTwo).getByRole("link", { name: "Scenarios" });
 
-    resolveRouteTwoScenarios([
-      {
-        id: "sc-r2",
-        routeId: ROUTE_TWO.id,
-        name: "orders-default",
-        isDefault: true,
-        priority: null,
-        statusCode: 201,
-        responseBody: null,
-        responseHeaders: null,
-        delayMs: 0,
-        failureType: null,
-        createdAt: "2026-12-02T10:00:00.000Z",
-        updatedAt: "2026-12-02T10:00:00.000Z",
-        conditions: [],
-      },
-    ]);
+    expect(linkOne.getAttribute("href")).toBe(
+      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}`,
+    );
+    expect(linkTwo.getAttribute("href")).toBe(
+      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_TWO.id}`,
+    );
 
-    await waitFor(() => {
-      expect(screen.getByText("orders-default")).toBeDefined();
-    });
-    expect(screen.queryByText("users-default")).toBeNull();
+    // The old inline scenarios panel is gone and no scenario request is made.
+    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+    expect(screen.queryByText("Loading scenarios...")).toBeNull();
+    expect(api.scenarios.list).not.toHaveBeenCalled();
   });
 
-  it("hides scenario section immediately and ignores late scenario resolution when selected route is deleted", async () => {
-    let resolvePendingScenarios!: (scenarios: Scenario[]) => void;
-
+  it("links each mobile card to its route detail page and keeps the first-row layout", async () => {
     vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE, ROUTE_TWO]);
-    vi.mocked(api.routes.delete).mockResolvedValueOnce(undefined);
-    vi.mocked(api.scenarios.list).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolvePendingScenarios = resolve;
-        }),
-    );
 
     render(
       <EndpointRoutesSection
@@ -1166,50 +1004,33 @@ describe("EndpointRoutesSection", () => {
       />,
     );
 
-    await waitFor(() => {
-      expect(
-        within(screen.getByRole("table", { name: "Routes" })).getByText(
-          "/users",
-        ),
-      ).toBeDefined();
-    });
+    const mobileList = await waitFor(() =>
+      screen.getByRole("list", { name: "Routes cards" }),
+    );
+    const cards = within(mobileList).getAllByRole("listitem");
+    const cardOne = cards[0];
+    const cardTwo = cards[1];
 
-    const rowOne = within(screen.getByRole("table", { name: "Routes" }))
-      .getByText("/users")
-      .closest("tr") as HTMLElement;
-    fireEvent.click(within(rowOne).getByRole("button", { name: "Scenarios" }));
-    expect(screen.getByRole("status").textContent).toBe("Loading scenarios...");
+    const linkOne = within(cardOne).getByRole("link", { name: "Scenarios" });
+    const linkTwo = within(cardTwo).getByRole("link", { name: "Scenarios" });
 
-    fireEvent.click(within(rowOne).getByRole("button", { name: "Delete" }));
-    const deleteDialog = screen.getByRole("dialog", { name: "Delete Route?" });
-    fireEvent.click(within(deleteDialog).getByRole("button", { name: "Delete Route" }));
+    expect(linkOne.getAttribute("href")).toBe(
+      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}`,
+    );
+    expect(linkTwo.getAttribute("href")).toBe(
+      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_TWO.id}`,
+    );
 
-    await waitFor(() => {
-      expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
-    });
-
-    resolvePendingScenarios([
-      {
-        id: "sc-deleted-route",
-        routeId: ROUTE_ONE.id,
-        name: "deleted-route-default",
-        isDefault: true,
-        priority: null,
-        statusCode: 200,
-        responseBody: null,
-        responseHeaders: null,
-        delayMs: 0,
-        failureType: null,
-        createdAt: "2026-12-01T10:00:00.000Z",
-        updatedAt: "2026-12-01T10:00:00.000Z",
-        conditions: [],
-      },
-    ]);
-    await Promise.resolve();
-    await Promise.resolve();
+    // Scenarios sits in the same two-column first row as Enable/Disable.
+    const firstRow = linkOne.parentElement as HTMLElement;
+    expect(firstRow.className).toContain("grid-cols-2");
+    expect(within(firstRow).getByRole("button", { name: "Disable" })).toBeDefined();
+    expect(linkOne.className).toContain("h-10");
+    expect(linkOne.className).toContain("w-full");
+    expect(linkOne.className).toContain("whitespace-nowrap");
 
     expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
-    expect(screen.queryByText("deleted-route-default")).toBeNull();
+    expect(api.scenarios.list).not.toHaveBeenCalled();
   });
 
   it("renders mobile route cards below sm and desktop table at sm+ from shared handlers", async () => {
@@ -1238,22 +1059,41 @@ describe("EndpointRoutesSection", () => {
     expect(cardPath.className).toContain("w-full");
     expect(cardPath.className).toContain("break-all");
 
+    const scenariosLink = within(card).getByRole("link", { name: "Scenarios" });
+    expect(scenariosLink.getAttribute("href")).toBe(
+      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}`,
+    );
     const cardButtons = within(card).getAllByRole("button");
-    expect(cardButtons.map((b) => b.textContent)).toEqual([
-      "Scenarios",
-      "Disable",
-      "Edit",
-      "Delete",
-    ]);
-    const actionGrid = cardButtons[0]?.parentElement as HTMLElement;
+    expect(cardButtons.length).toBe(3);
+    expect(cardButtons[0]?.getAttribute("aria-label")).toBe("Disable");
+    expect(cardButtons[1]?.getAttribute("aria-label")).toMatch(/Edit route/i);
+    expect(cardButtons[2]?.getAttribute("aria-label")).toMatch(/Delete route/i);
+    expect(cardButtons[1]?.textContent).toMatch(/Edit route/i);
+    expect(cardButtons[2]?.textContent).toMatch(/Delete route/i);
+    const actionGrid = scenariosLink.parentElement as HTMLElement;
     expect(actionGrid.className).toContain("grid-cols-2");
     expect(actionGrid.className).toContain("gap-2");
-    for (const btn of cardButtons) {
+    // A dedicated action block below a divider, with one row for the route
+    // state and one row for the destructive and edit actions.
+    const actionBlock = actionGrid.parentElement as HTMLElement;
+    expect(actionBlock.className).toContain("border-t");
+    expect(actionBlock.className).toContain("space-y-2");
+    expect(cardButtons[1]?.parentElement).not.toBe(actionGrid);
+    expect(cardButtons[1]?.parentElement).toBe(cardButtons[2]?.parentElement);
+    for (const btn of [...cardButtons, scenariosLink]) {
       expect(btn.className).toContain("h-10");
       expect(btn.className).toContain("w-full");
       expect(btn.className).toContain("whitespace-nowrap");
     }
-    expect(cardButtons[3]?.className).toContain("text-error");
+    // Delete is destructive at rest, not only on hover, so touch users see it.
+    expect(cardButtons[2]?.className).toContain("text-destructive");
+    expect(cardButtons[2]?.className).toContain("border-destructive-border");
+    expect(cardButtons[2]?.className).toContain("hover:bg-destructive-bg");
+    expect(cardButtons[1]?.className).toContain("text-muted-foreground");
+    // Disable keeps its warning tone and name on mobile.
+    expect(cardButtons[0]?.className).toContain("border-warning-border");
+    expect(cardButtons[0]?.className).toContain("text-warning");
+    expect(cardButtons[0]?.getAttribute("aria-label")).toBe("Disable");
 
     const table = screen.getByRole("table", { name: "Routes" });
     const desktopWrapper = table.parentElement as HTMLElement;
@@ -1279,11 +1119,10 @@ describe("EndpointRoutesSection", () => {
     expect(addRouteBtn.className).toContain("sm:h-8");
   });
 
-  it("invokes Scenarios, Disable, Edit, and Delete handlers accurately from mobile route cards", async () => {
+  it("links scenarios and keeps Disable, Edit, and Delete handlers accurate from mobile route cards", async () => {
     const toggledRoute: Route = { ...ROUTE_ONE, isEnabled: false };
     vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE]);
     vi.mocked(api.routes.update).mockResolvedValueOnce(toggledRoute);
-    vi.mocked(api.scenarios.list).mockResolvedValueOnce([]);
 
     render(
       <EndpointRoutesSection
@@ -1297,20 +1136,11 @@ describe("EndpointRoutesSection", () => {
     );
     const card = within(mobileList).getByRole("listitem");
 
-    fireEvent.click(within(card).getByRole("button", { name: "Scenarios" }));
-    await waitFor(() => {
-      expect(api.scenarios.list).toHaveBeenCalledWith(
-        PROJECT_ONE_ID,
-        ENDPOINT_ONE_ID,
-        ROUTE_ONE.id,
-        { signal: expect.any(AbortSignal) },
-      );
-    });
-    expect(
-      within(card)
-        .getByRole("button", { name: "Scenarios" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
+    const scenariosLink = within(card).getByRole("link", { name: "Scenarios" });
+    expect(scenariosLink.getAttribute("href")).toBe(
+      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}`,
+    );
+    expect(api.scenarios.list).not.toHaveBeenCalled();
 
     fireEvent.click(within(card).getByRole("button", { name: "Disable" }));
     await waitFor(() => {
@@ -1324,8 +1154,11 @@ describe("EndpointRoutesSection", () => {
     await waitFor(() => {
       expect(within(card).getByRole("button", { name: "Enable" })).toBeDefined();
     });
+    const enableBtn = within(card).getByRole("button", { name: "Enable" });
+    expect(enableBtn.className).toContain("border-success-border");
+    expect(enableBtn.className).toContain("text-success");
 
-    fireEvent.click(within(card).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(card).getByRole("button", { name: /Edit route/i }));
     expect(screen.getByRole("dialog", { name: "Edit Route" })).toBeDefined();
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Edit Route" })).getByRole(
@@ -1334,7 +1167,7 @@ describe("EndpointRoutesSection", () => {
       ),
     );
 
-    fireEvent.click(within(card).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(card).getByRole("button", { name: /Delete route/i }));
     expect(screen.getByRole("dialog", { name: "Delete Route?" })).toBeDefined();
   });
 });

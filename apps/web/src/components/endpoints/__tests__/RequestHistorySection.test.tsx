@@ -184,19 +184,19 @@ describe("RequestHistorySection", () => {
     });
 
     expect(screen.getByText("2 records")).toBeDefined();
-    expect(screen.getByText("GET")).toBeDefined();
+    expect(screen.getByText("GET", { selector: "span" })).toBeDefined();
     expect(screen.getByText("HTTP 200")).toBeDefined();
     expect(screen.getByText("18 ms")).toBeDefined();
     expect(screen.getByText("0 ms")).toBeDefined();
     expect(screen.getByText("Matched")).toBeDefined();
 
-    expect(screen.getByText("POST")).toBeDefined();
+    expect(screen.getByText("POST", { selector: "span" })).toBeDefined();
     expect(screen.getByText("/orders")).toBeDefined();
     expect(screen.getByText("No response")).toBeDefined();
     expect(screen.getByText("4 ms")).toBeDefined();
     expect(screen.getByText("120 ms")).toBeDefined();
     expect(screen.getByText("Unmatched")).toBeDefined();
-    expect(screen.getByText("Connection Reset")).toBeDefined();
+    expect(screen.getByText("Connection Reset", { selector: "span" })).toBeDefined();
   });
 
   it("renders empty state when endpoint has no request history", async () => {
@@ -471,6 +471,140 @@ describe("RequestHistorySection", () => {
       { limit: 20, offset: 0 },
       { signal: expect.any(AbortSignal) },
     );
+  });
+
+  it("applies method, status, and failure filters via the existing history client and resets offset", async () => {
+    vi.mocked(api.history.list)
+      .mockResolvedValueOnce(makeResponse([RECORD_ONE], 0, 21, true))
+      .mockResolvedValueOnce(
+        makeResponse([{ ...RECORD_TWO, id: "hist-filtered" }], 0, 1, false),
+      )
+      .mockResolvedValueOnce(makeResponse([RECORD_ONE], 0, 1, false));
+
+    render(
+      <RequestHistorySection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("/users")).toBeDefined();
+    });
+
+    // Unfiltered load keeps the exact { limit, offset } call shape.
+    expect(api.history.list).toHaveBeenNthCalledWith(
+      1,
+      PROJECT_ONE_ID,
+      ENDPOINT_ONE_ID,
+      { limit: 20, offset: 0 },
+      { signal: expect.any(AbortSignal) },
+    );
+
+    fireEvent.change(screen.getByLabelText(/Method/i), {
+      target: { value: "POST" },
+    });
+    fireEvent.change(screen.getByLabelText(/Status code/i), {
+      target: { value: "503" },
+    });
+    fireEvent.change(screen.getByLabelText(/Failure/i), {
+      target: { value: "connection_reset" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply Filters" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("/orders")).toBeDefined();
+    });
+    expect(api.history.list).toHaveBeenNthCalledWith(
+      2,
+      PROJECT_ONE_ID,
+      ENDPOINT_ONE_ID,
+      {
+        limit: 20,
+        offset: 0,
+        httpMethod: "POST",
+        statusCode: 503,
+        failureType: "connection_reset",
+      },
+      { signal: expect.any(AbortSignal) },
+    );
+
+    // Clear Filters restores the unfiltered call shape.
+    fireEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+
+    await waitFor(() => {
+      expect(api.history.list).toHaveBeenCalledTimes(3);
+    });
+    expect(api.history.list).toHaveBeenNthCalledWith(
+      3,
+      PROJECT_ONE_ID,
+      ENDPOINT_ONE_ID,
+      { limit: 20, offset: 0 },
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  it("rejects an out-of-range status code locally without calling the API", async () => {
+    vi.mocked(api.history.list).mockResolvedValueOnce(
+      makeResponse([RECORD_ONE], 0, 1, false),
+    );
+
+    render(
+      <RequestHistorySection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("/users")).toBeDefined();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Status code/i), {
+      target: { value: "99" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply Filters" }));
+
+    expect(
+      screen.getByText("Enter a status code between 100 and 599."),
+    ).toBeDefined();
+    expect(api.history.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses semantic error tokens for load failures and keeps Retry working", async () => {
+    vi.mocked(api.history.list)
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 500,
+          message: "Failed to load request history",
+          isNetworkError: false,
+        }),
+      )
+      .mockResolvedValueOnce(makeResponse([RECORD_ONE], 0, 1, false));
+
+    render(
+      <RequestHistorySection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Failed to load request history",
+      );
+    });
+
+    const alert = screen.getByRole("alert");
+    expect(alert.parentElement?.className).toContain("border-error-border");
+    expect(alert.parentElement?.className).toContain("bg-error-bg");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("/users")).toBeDefined();
+    });
+    expect(api.history.list).toHaveBeenCalledTimes(2);
   });
 
   it("matches progressive column visibility across headers and cells and wraps long request paths", async () => {

@@ -10,13 +10,17 @@ import {
 
 import { api, isApiError, type Route } from "../../lib/api";
 import { Badge } from "../ui/Badge";
+import Link from "next/link";
+import { Pencil, Power, PowerOff, Trash2 } from "lucide-react";
+
+import { ActionRail, ActionRailDivider } from "../ui/ActionRail";
 import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
 import {
   CreateRouteDialog,
   DeleteRouteDialog,
   EditRouteDialog,
 } from "./RouteDialogs";
-import { RouteScenariosSection } from "./RouteScenariosSection";
 
 export interface EndpointRoutesSectionProps {
   projectId: string | null;
@@ -53,7 +57,6 @@ export function EndpointRoutesSection({
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editingRoute, setEditingRoute] = useState<Route | null>(null);
   const [deletingRoute, setDeletingRoute] = useState<Route | null>(null);
-  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
 
   const isMountedRef = useRef(true);
   const activeTargetRef = useRef<{
@@ -164,7 +167,6 @@ export function EndpointRoutesSection({
     setCreateDialogOpen(false);
     setEditingRoute(null);
     setDeletingRoute(null);
-    setSelectedRouteId(null);
 
     if (!projectId || !endpointId) {
       setRoutesState(INITIAL_ROUTE_LIST_STATE);
@@ -192,10 +194,6 @@ export function EndpointRoutesSection({
   const showLoading =
     Boolean(projectId && endpointId) &&
     (!hasCurrentTargetState || routesState.isLoading);
-  const selectedRoute =
-    selectedRouteId !== null
-      ? visibleRoutes.find((item) => item.id === selectedRouteId) ?? null
-      : null;
 
   async function handleToggleRoute(route: Route) {
     if (
@@ -324,7 +322,6 @@ export function EndpointRoutesSection({
     }
 
     setMutationError(null);
-    setSelectedRouteId((prev) => (prev === deletedRouteId ? null : prev));
     setRoutesState((prev) =>
       prev.projectId === projectId && prev.endpointId === endpointId
         ? {
@@ -337,51 +334,175 @@ export function EndpointRoutesSection({
 
   function renderRouteActions(route: Route, layout: "card" | "table") {
     const isRowToggling = togglingRouteIds.has(route.id);
-    const isSelected = selectedRoute?.id === route.id;
-    const buttonClassName =
-      layout === "card"
-        ? "h-10 w-full whitespace-nowrap"
-        : "whitespace-nowrap";
+    const scenariosHref = endpointId
+      ? `/endpoints/${endpointId}/routes/${route.id}`
+      : null;
+    const scenariosLinkClassName = `inline-flex items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3 text-xs font-medium whitespace-nowrap text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover ${
+      layout === "card" ? "h-10 w-full" : "h-8"
+    }`;
+    const cardActionClassName =
+      "inline-flex h-10 w-full min-w-0 items-center justify-center gap-1.5 border bg-surface px-2 whitespace-nowrap text-xs font-medium transition-colors duration-150 select-none disabled:cursor-not-allowed disabled:opacity-50";
+    const cardToggleClassName = route.isEnabled
+      ? "border-warning-border text-warning hover:bg-warning-bg active:bg-warning-bg"
+      : "border-success-border text-success hover:bg-success-bg active:bg-success-bg";
 
     return (
       <>
-        <Button
-          variant={isSelected ? "primary" : "secondary"}
-          size="sm"
-          className={buttonClassName}
-          aria-pressed={isSelected}
-          onClick={() => setSelectedRouteId(route.id)}
-        >
-          Scenarios
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          className={buttonClassName}
-          loading={isRowToggling}
-          loadingText={route.isEnabled ? "Disabling..." : "Enabling..."}
-          onClick={() => void handleToggleRoute(route)}
-        >
-          {route.isEnabled ? "Disable" : "Enable"}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          className={buttonClassName}
-          disabled={isRowToggling}
-          onClick={() => setEditingRoute(route)}
-        >
-          Edit
-        </Button>
-        <Button
-          variant="destructive"
-          size="sm"
-          className={buttonClassName}
-          disabled={isRowToggling}
-          onClick={() => setDeletingRoute(route)}
-        >
-          Delete
-        </Button>
+        {layout === "table" && scenariosHref && (
+          <Link href={scenariosHref} className={scenariosLinkClassName}>
+            Scenarios
+          </Link>
+        )}
+        {layout === "card" ? (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {scenariosHref && (
+                <Link href={scenariosHref} className={scenariosLinkClassName}>
+                  Scenarios
+                </Link>
+              )}
+              <button
+                type="button"
+                className={`${cardActionClassName} ${cardToggleClassName}`}
+                aria-label={route.isEnabled ? "Disable" : "Enable"}
+                aria-busy={isRowToggling || undefined}
+                title={route.isEnabled ? "Disable route" : "Enable route"}
+                disabled={isRowToggling}
+                onClick={() => void handleToggleRoute(route)}
+              >
+                {isRowToggling ? (
+                  <svg
+                    aria-hidden="true"
+                    className="h-[15px] w-[15px] shrink-0 animate-spin"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                    />
+                    <path
+                      className="opacity-90"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"
+                    />
+                  </svg>
+                ) : route.isEnabled ? (
+                  <PowerOff
+                    className="h-[15px] w-[15px] shrink-0"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Power
+                    className="h-[15px] w-[15px] shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span aria-hidden="true">
+                  {route.isEnabled ? "Disable" : "Enable"}
+                </span>
+                {isRowToggling && (
+                  <span role="status" className="sr-only">
+                    {route.isEnabled ? "Disabling..." : "Enabling..."}
+                  </span>
+                )}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className={`${cardActionClassName} border-border text-muted-foreground hover:bg-surface-hover hover:text-foreground`}
+                aria-label={`Edit route ${route.path}`}
+                title="Edit route"
+                disabled={isRowToggling}
+                onClick={() => setEditingRoute(route)}
+              >
+                <Pencil className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span aria-hidden="true">Edit</span>
+                <span className="sr-only">{" "}route {route.path}</span>
+              </button>
+              <button
+                type="button"
+                className={`${cardActionClassName} border-destructive-border text-destructive hover:bg-destructive-bg active:bg-destructive-bg`}
+                aria-label={`Delete route ${route.path}`}
+                title="Delete route"
+                disabled={isRowToggling}
+                onClick={() => setDeletingRoute(route)}
+              >
+                <Trash2 className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span aria-hidden="true">Delete</span>
+                <span className="sr-only">{" "}route {route.path}</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <ActionRail emphasis>
+            <IconButton
+              tone={route.isEnabled ? "warning" : "success"}
+              aria-label={`${route.isEnabled ? "Disable" : "Enable"} route ${route.path}`}
+              title={route.isEnabled ? "Disable route" : "Enable route"}
+              disabled={isRowToggling}
+              aria-busy={isRowToggling || undefined}
+              onClick={() => void handleToggleRoute(route)}
+            >
+              {isRowToggling ? (
+                <>
+                  <svg
+                    aria-hidden="true"
+                    className="h-[15px] w-[15px] animate-spin"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                    />
+                    <path
+                      className="opacity-90"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"
+                    />
+                  </svg>
+                  <span role="status" className="sr-only">
+                    {route.isEnabled ? "Disabling..." : "Enabling..."}
+                  </span>
+                </>
+              ) : route.isEnabled ? (
+                <PowerOff className="h-[15px] w-[15px]" aria-hidden="true" />
+              ) : (
+                <Power className="h-[15px] w-[15px]" aria-hidden="true" />
+              )}
+            </IconButton>
+            <ActionRailDivider />
+            <IconButton
+              tone="rail"
+              aria-label={`Edit route ${route.path}`}
+              title="Edit route"
+              disabled={isRowToggling}
+              onClick={() => setEditingRoute(route)}
+            >
+              <Pencil className="h-[15px] w-[15px]" aria-hidden="true" />
+            </IconButton>
+            <ActionRailDivider />
+            <IconButton
+              tone="destructive-hover"
+              aria-label={`Delete route ${route.path}`}
+              title="Delete route"
+              disabled={isRowToggling}
+              onClick={() => setDeletingRoute(route)}
+            >
+              <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
+            </IconButton>
+          </ActionRail>
+        )}
       </>
     );
   }
@@ -390,20 +511,17 @@ export function EndpointRoutesSection({
     <div className="space-y-6">
       <section
         aria-labelledby="endpoint-routes-heading"
-        className="space-y-4 border border-border bg-surface p-4 sm:p-6 clip-angular"
+        className="space-y-4 border border-border bg-surface p-5"
       >
       <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
-            Routing
-          </p>
           <h2
             id="endpoint-routes-heading"
-            className="mt-1 font-display text-lg font-semibold text-foreground"
+            className="type-section-title text-foreground"
           >
             Routes
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="type-supporting mt-1">
             Define HTTP methods and normalized paths served under this endpoint.
           </p>
         </div>
@@ -422,7 +540,7 @@ export function EndpointRoutesSection({
       {mutationError && (
         <div
           role="alert"
-          className="border border-error/50 bg-error/10 px-4 py-3 text-sm text-error"
+          className="border border-error-border bg-error-bg px-4 py-3 text-sm text-error"
         >
           {mutationError}
         </div>
@@ -436,7 +554,7 @@ export function EndpointRoutesSection({
           Loading routes...
         </div>
       ) : visibleError ? (
-        <div className="space-y-4 border border-error/40 bg-error/10 p-4">
+        <div className="space-y-4 border border-error-border bg-error-bg p-4">
           <p role="alert" className="text-sm text-error">
             {visibleError}
           </p>
@@ -454,10 +572,10 @@ export function EndpointRoutesSection({
         </div>
       ) : visibleRoutes.length === 0 ? (
         <div className="border border-border bg-surface-elevated p-8 text-center">
-          <h3 className="font-display text-base font-semibold text-foreground">
+          <h3 className="type-card-title text-foreground">
             No routes yet
           </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          <p className="type-supporting mx-auto mt-1 max-w-md">
             Add your first HTTP route to configure mock paths and response
             availability for this endpoint.
           </p>
@@ -478,7 +596,7 @@ export function EndpointRoutesSection({
             {visibleRoutes.map((route) => (
               <li
                 key={route.id}
-                className="space-y-3 border border-border bg-surface-elevated p-4"
+                className="space-y-3 border border-border bg-surface-elevated p-5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant="info">{route.method}</Badge>
@@ -487,11 +605,11 @@ export function EndpointRoutesSection({
                   </Badge>
                 </div>
 
-                <code className="block w-full break-all border border-border bg-background px-2.5 py-1.5 font-mono text-sm font-medium text-foreground">
+                <code className="type-code block w-full break-all text-foreground">
                   {route.path}
                 </code>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2 border-t border-border pt-3">
                   {renderRouteActions(route, "card")}
                 </div>
               </li>
@@ -504,19 +622,19 @@ export function EndpointRoutesSection({
               className="w-full border-collapse text-left text-sm"
             >
               <thead>
-                <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <th scope="col" className="whitespace-nowrap px-4 py-3 font-medium">
+                <tr className="border-b border-border bg-surface-elevated text-left">
+                  <th scope="col" className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">
                     Method
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                     Path
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-3 font-medium">
+                  <th scope="col" className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">
                     Status
                   </th>
                   <th
                     scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-right font-medium"
+                    className="type-technical-label px-3 py-3 text-right font-semibold whitespace-nowrap"
                   >
                     Actions
                   </th>
@@ -526,22 +644,22 @@ export function EndpointRoutesSection({
                 {visibleRoutes.map((route) => (
                   <tr
                     key={route.id}
-                    className="transition-colors hover:bg-surface-elevated/60"
+                    className="transition-colors hover:bg-surface-hover"
                   >
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-3 py-3.5">
                       <Badge variant="info">{route.method}</Badge>
                     </td>
-                    <td className="px-4 py-3">
-                      <code className="inline-block max-w-[160px] break-all border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground lg:max-w-[180px] xl:max-w-sm">
+                    <td className="px-3 py-3.5">
+                      <code className="type-code inline-block max-w-[160px] break-all text-foreground lg:max-w-[180px] xl:max-w-sm">
                         {route.path}
                       </code>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="px-3 py-3.5 whitespace-nowrap">
                       <Badge variant={route.isEnabled ? "success" : "outline"}>
                         {route.isEnabled ? "Enabled" : "Disabled"}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-3 py-3.5 text-right">
                       <div className="flex flex-wrap items-center justify-end gap-2 xl:flex-nowrap">
                         {renderRouteActions(route, "table")}
                       </div>
@@ -588,14 +706,6 @@ export function EndpointRoutesSection({
         onDeleted={handleRouteDeleted}
       />
       </section>
-
-      {selectedRoute && (
-        <RouteScenariosSection
-          projectId={projectId}
-          endpointId={endpointId}
-          route={selectedRoute}
-        />
-      )}
     </div>
   );
 }

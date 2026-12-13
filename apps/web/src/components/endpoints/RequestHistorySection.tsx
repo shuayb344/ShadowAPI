@@ -12,11 +12,15 @@ import {
   api,
   isApiError,
   type HistoryPagination,
+  type ListHistoryParams,
   type RequestHistoryRecord,
+  type RouteMethod,
   type ScenarioFailureType,
 } from "../../lib/api";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { Input } from "../ui/Input";
+import { Select } from "../ui/Select";
 import { formatEndpointTimestamp } from "./EndpointMetadataCard";
 
 export const HISTORY_PAGE_SIZE = 20;
@@ -34,6 +38,61 @@ interface HistoryListState {
   pagination: HistoryPagination | null;
   error: string | null;
   isLoading: boolean;
+}
+
+const HISTORY_METHODS: RouteMethod[] = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+];
+
+const HISTORY_FAILURE_TYPES: ScenarioFailureType[] = [
+  "http_error",
+  "timeout",
+  "connection_reset",
+];
+
+interface HistoryFilters {
+  httpMethod: RouteMethod | "";
+  failureType: ScenarioFailureType | "";
+  statusCodeInput: string;
+}
+
+const INITIAL_HISTORY_FILTERS: HistoryFilters = {
+  httpMethod: "",
+  failureType: "",
+  statusCodeInput: "",
+};
+
+function buildHistoryParams(
+  offset: number,
+  filters: HistoryFilters,
+): ListHistoryParams {
+  const params: ListHistoryParams = { limit: HISTORY_PAGE_SIZE, offset };
+  const trimmedStatus = filters.statusCodeInput.trim();
+  const statusCode =
+    trimmedStatus === "" ? undefined : Number.parseInt(trimmedStatus, 10);
+
+  if (filters.httpMethod !== "") {
+    params.httpMethod = filters.httpMethod;
+  }
+  if (filters.failureType !== "") {
+    params.failureType = filters.failureType;
+  }
+  if (
+    statusCode !== undefined &&
+    Number.isInteger(statusCode) &&
+    statusCode >= 100 &&
+    statusCode <= 599
+  ) {
+    params.statusCode = statusCode;
+  }
+
+  return params;
 }
 
 const INITIAL_HISTORY_STATE: HistoryListState = {
@@ -82,27 +141,42 @@ export function RequestHistorySection({
   const [historyState, setHistoryState] = useState<HistoryListState>(
     INITIAL_HISTORY_STATE,
   );
+  const [filters, setFilters] = useState<HistoryFilters>(
+    INITIAL_HISTORY_FILTERS,
+  );
+  const [statusCodeError, setStatusCodeError] = useState<string | null>(null);
 
   const isMountedRef = useRef(true);
   const activeTargetRef = useRef<{
     projectId: string | null;
     endpointId: string | null;
     offset: number;
-  }>({ projectId, endpointId, offset: 0 });
+    filtersKey: string;
+  }>({
+    projectId,
+    endpointId,
+    offset: 0,
+    filtersKey: "",
+  });
+  const filtersRef = useRef<HistoryFilters>(filters);
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestGenerationRef = useRef(0);
 
   useLayoutEffect(() => {
+    const filterKey = JSON.stringify(filters);
+    const isSameTarget =
+      activeTargetRef.current.projectId === projectId &&
+      activeTargetRef.current.endpointId === endpointId;
+    const areSameFilters = activeTargetRef.current.filtersKey === filterKey;
+
     activeTargetRef.current = {
       projectId,
       endpointId,
-      offset:
-        activeTargetRef.current.projectId === projectId &&
-        activeTargetRef.current.endpointId === endpointId
-          ? activeTargetRef.current.offset
-          : 0,
+      offset: isSameTarget && areSameFilters ? activeTargetRef.current.offset : 0,
+      filtersKey: filterKey,
     };
-  }, [projectId, endpointId]);
+    filtersRef.current = filters;
+  }, [projectId, endpointId, filters]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -116,16 +190,19 @@ export function RequestHistorySection({
       targetProjectId: string,
       targetEndpointId: string,
       targetOffset: number,
+      targetFilters?: HistoryFilters,
     ) => {
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
       const generation = ++requestGenerationRef.current;
 
+      const effectiveFilters = targetFilters ?? filtersRef.current;
       activeTargetRef.current = {
         projectId: targetProjectId,
         endpointId: targetEndpointId,
         offset: targetOffset,
+        filtersKey: JSON.stringify(effectiveFilters),
       };
 
       setHistoryState((prev) => ({
@@ -150,7 +227,7 @@ export function RequestHistorySection({
         const response = await api.history.list(
           targetProjectId,
           targetEndpointId,
-          { limit: HISTORY_PAGE_SIZE, offset: targetOffset },
+          buildHistoryParams(targetOffset, effectiveFilters),
           { signal: controller.signal },
         );
 
@@ -160,7 +237,9 @@ export function RequestHistorySection({
           requestGenerationRef.current !== generation ||
           activeTargetRef.current.projectId !== targetProjectId ||
           activeTargetRef.current.endpointId !== targetEndpointId ||
-          activeTargetRef.current.offset !== targetOffset
+          activeTargetRef.current.offset !== targetOffset ||
+          activeTargetRef.current.filtersKey !==
+            JSON.stringify(effectiveFilters)
         ) {
           return;
         }
@@ -182,6 +261,8 @@ export function RequestHistorySection({
           activeTargetRef.current.projectId !== targetProjectId ||
           activeTargetRef.current.endpointId !== targetEndpointId ||
           activeTargetRef.current.offset !== targetOffset ||
+          activeTargetRef.current.filtersKey !==
+            JSON.stringify(effectiveFilters) ||
           (err instanceof Error && err.name === "AbortError")
         ) {
           return;
@@ -229,12 +310,16 @@ export function RequestHistorySection({
         projectId: projectId ?? null,
         endpointId: endpointId ?? null,
         offset: 0,
+        filtersKey: JSON.stringify(INITIAL_HISTORY_FILTERS),
       };
       setHistoryState(INITIAL_HISTORY_STATE);
       return;
     }
 
-    void loadHistory(projectId, endpointId, 0);
+    setFilters(INITIAL_HISTORY_FILTERS);
+    setStatusCodeError(null);
+    filtersRef.current = INITIAL_HISTORY_FILTERS;
+    void loadHistory(projectId, endpointId, 0, INITIAL_HISTORY_FILTERS);
 
     return () => {
       abortControllerRef.current?.abort();
@@ -242,6 +327,44 @@ export function RequestHistorySection({
       requestGenerationRef.current += 1;
     };
   }, [projectId, endpointId, loadHistory]);
+
+  function handleApplyFilters() {
+    if (!projectId || !endpointId) {
+      return;
+    }
+
+    const trimmed = filters.statusCodeInput.trim();
+    if (trimmed !== "") {
+      const parsed = Number(trimmed);
+      if (
+        !Number.isInteger(parsed) ||
+        parsed < 100 ||
+        parsed > 599
+      ) {
+        setStatusCodeError("Enter a status code between 100 and 599.");
+        return;
+      }
+    }
+
+    setStatusCodeError(null);
+    void loadHistory(projectId, endpointId, 0, filters);
+  }
+
+  function handleClearFilters() {
+    if (!projectId || !endpointId) {
+      return;
+    }
+
+    setFilters(INITIAL_HISTORY_FILTERS);
+    setStatusCodeError(null);
+    filtersRef.current = INITIAL_HISTORY_FILTERS;
+    void loadHistory(projectId, endpointId, 0, INITIAL_HISTORY_FILTERS);
+  }
+
+  const hasActiveFilters =
+    filters.httpMethod !== "" ||
+    filters.failureType !== "" ||
+    filters.statusCodeInput.trim() !== "";
 
   if (!projectId || !endpointId) {
     return null;
@@ -267,20 +390,17 @@ export function RequestHistorySection({
   return (
     <section
       aria-labelledby="request-history-heading"
-      className="space-y-4 border border-border bg-surface p-6 clip-angular"
+      className="space-y-4 border border-border bg-surface p-5"
     >
-      <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
-            Observability
-          </p>
           <h2
             id="request-history-heading"
-            className="mt-1 font-display text-lg font-semibold text-foreground"
+            className="type-section-title text-foreground"
           >
             Request History
           </h2>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="type-supporting mt-1">
             Recent mock request metadata recorded for this endpoint.
           </p>
         </div>
@@ -292,6 +412,94 @@ export function RequestHistorySection({
         )}
       </div>
 
+      <div className="-mx-5 border-y border-border px-5 py-3">
+      <form
+        aria-label="Filter request history"
+        className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleApplyFilters();
+        }}
+      >
+        <div className="w-full sm:w-36">
+          <Select
+            label="Method"
+            name="historyMethodFilter"
+            value={filters.httpMethod}
+            onChange={(event) =>
+              setFilters((prev) => ({
+                ...prev,
+                httpMethod: event.target.value as RouteMethod | "",
+              }))
+            }
+          >
+            <option value="">All methods</option>
+            {HISTORY_METHODS.map((method) => (
+              <option key={method} value={method}>
+                {method}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="w-full sm:w-28">
+          <Input
+            label="Status code"
+            name="historyStatusFilter"
+            inputMode="numeric"
+            placeholder="e.g. 200"
+            value={filters.statusCodeInput}
+            error={statusCodeError ?? undefined}
+            onChange={(event) => {
+              setStatusCodeError(null);
+              setFilters((prev) => ({
+                ...prev,
+                statusCodeInput: event.target.value,
+              }));
+            }}
+          />
+        </div>
+
+        <div className="w-full sm:w-40">
+          <Select
+            label="Failure"
+            name="historyFailureFilter"
+            value={filters.failureType}
+            onChange={(event) =>
+              setFilters((prev) => ({
+                ...prev,
+                failureType: event.target.value as ScenarioFailureType | "",
+              }))
+            }
+          >
+            <option value="">All outcomes</option>
+            {HISTORY_FAILURE_TYPES.map((failureType) => (
+              <option key={failureType} value={failureType}>
+                {formatFailureType(failureType)}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+          <Button type="submit" variant="secondary" size="sm" className="h-9 whitespace-nowrap px-3 text-xs">
+            Apply Filters
+          </Button>
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 whitespace-nowrap px-3 text-xs"
+              onClick={handleClearFilters}
+            >
+              Clear Filters
+            </Button>
+          )}
+        </div>
+      </form>
+      </div>
+
       {showLoading ? (
         <div
           role="status"
@@ -300,7 +508,7 @@ export function RequestHistorySection({
           Loading request history...
         </div>
       ) : visibleError ? (
-        <div className="space-y-4 border border-error/40 bg-error/10 p-4">
+        <div className="space-y-4 border border-error-border bg-error-bg p-4">
           <p role="alert" className="text-sm text-error">
             {visibleError}
           </p>
@@ -318,10 +526,10 @@ export function RequestHistorySection({
         currentOffset > 0 ? (
           <div className="space-y-4 border border-border bg-surface-elevated p-6 text-center">
             <div>
-              <h3 className="font-display text-base font-semibold text-foreground">
+              <h3 className="type-card-title text-foreground">
                 No request history on this page
               </h3>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="type-supporting mt-1">
                 No records were returned for this page. Return to the previous
                 page or the first page to view remaining history.
               </p>
@@ -355,10 +563,10 @@ export function RequestHistorySection({
           </div>
         ) : (
           <div className="border border-border bg-surface-elevated p-6 text-center">
-            <h3 className="font-display text-base font-semibold text-foreground">
+            <h3 className="type-card-title text-foreground">
               No request history yet
             </h3>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="type-supporting mt-1">
               Requests sent to this mock endpoint will appear here.
             </p>
           </div>
@@ -368,27 +576,27 @@ export function RequestHistorySection({
           <div className="shadowapi-scrollbar overflow-x-auto border border-border">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <th className="whitespace-nowrap px-2.5 py-3 font-medium sm:px-4">
+                <tr className="border-b border-border bg-surface-elevated text-left">
+                  <th className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">
                     Method
                   </th>
-                  <th className="px-2.5 py-3 font-medium sm:px-4">Path</th>
-                  <th className="whitespace-nowrap px-2.5 py-3 font-medium sm:px-4">
+                  <th className="type-technical-label px-3 py-3 font-semibold">Path</th>
+                  <th className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">
                     Status
                   </th>
-                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium xl:table-cell xl:px-4">
+                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold xl:table-cell">
                     Match
                   </th>
-                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium xl:table-cell xl:px-4">
+                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold xl:table-cell">
                     Failure
                   </th>
-                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium md:table-cell md:px-4">
+                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold md:table-cell">
                     Duration
                   </th>
-                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium xl:table-cell xl:px-4">
+                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold xl:table-cell">
                     Delay
                   </th>
-                  <th className="hidden whitespace-nowrap px-3 py-3 font-medium sm:table-cell sm:px-4">
+                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold sm:table-cell">
                     Timestamp
                   </th>
                 </tr>
@@ -397,46 +605,46 @@ export function RequestHistorySection({
                 {visibleItems.map((record) => (
                   <tr
                     key={record.id}
-                    className="transition-colors hover:bg-surface-elevated/60"
+                    className="transition-colors hover:bg-surface-hover"
                   >
-                    <td className="px-2.5 py-3 whitespace-nowrap sm:px-4">
+                    <td className="px-3 py-3.5 whitespace-nowrap">
                       <Badge variant="info">{record.httpMethod}</Badge>
                     </td>
-                    <td className="px-2.5 py-3 sm:px-4">
-                      <code className="inline-block max-w-[115px] break-all font-mono text-xs text-foreground sm:max-w-[170px] xl:max-w-[260px]">
+                    <td className="px-3 py-3.5">
+                      <code className="type-code inline-block max-w-[115px] break-all text-foreground sm:max-w-[170px] xl:max-w-[260px]">
                         {record.path}
                       </code>
                     </td>
-                    <td className="px-2.5 py-3 whitespace-nowrap sm:px-4">
+                    <td className="px-3 py-3.5 whitespace-nowrap">
                       <Badge variant={statusBadgeVariant(record.statusCode)}>
                         {record.statusCode !== null
                           ? `HTTP ${record.statusCode}`
                           : "No response"}
                       </Badge>
                     </td>
-                    <td className="hidden px-3 py-3 whitespace-nowrap xl:table-cell xl:px-4">
+                    <td className="hidden px-3 py-3.5 whitespace-nowrap xl:table-cell">
                       <Badge variant={record.matched ? "success" : "outline"}>
                         {record.matched ? "Matched" : "Unmatched"}
                       </Badge>
                     </td>
-                    <td className="hidden px-3 py-3 whitespace-nowrap xl:table-cell xl:px-4">
+                    <td className="hidden px-3 py-3.5 whitespace-nowrap xl:table-cell">
                       {record.failureType ? (
                         <Badge variant="warning">
                           {formatFailureType(record.failureType)}
                         </Badge>
                       ) : (
-                        <span className="font-mono text-xs text-muted-foreground">
+                        <span className="type-code text-muted-foreground">
                           —
                         </span>
                       )}
                     </td>
-                    <td className="hidden px-3 py-3 whitespace-nowrap font-mono text-xs text-foreground md:table-cell md:px-4">
+                    <td className="type-code hidden px-3 py-3.5 whitespace-nowrap text-foreground md:table-cell">
                       {record.durationMs} ms
                     </td>
-                    <td className="hidden px-3 py-3 whitespace-nowrap font-mono text-xs text-muted-foreground xl:table-cell xl:px-4">
+                    <td className="type-code hidden px-3 py-3.5 whitespace-nowrap text-muted-foreground xl:table-cell">
                       {record.delayMs} ms
                     </td>
-                    <td className="hidden px-3 py-3 whitespace-nowrap font-mono text-xs text-muted-foreground sm:table-cell sm:px-4">
+                    <td className="type-code hidden px-3 py-3.5 whitespace-nowrap text-muted-foreground sm:table-cell">
                       {formatEndpointTimestamp(record.createdAt)}
                     </td>
                   </tr>
@@ -446,7 +654,7 @@ export function RequestHistorySection({
           </div>
 
           <div className="flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="font-mono text-xs text-muted-foreground">
+            <p className="type-code text-muted-foreground">
               Showing {currentOffset + 1}–{currentOffset + visibleItems.length}{" "}
               of {totalCount}
             </p>

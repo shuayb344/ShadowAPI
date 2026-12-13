@@ -67,6 +67,17 @@ describe("CorsRuleList", () => {
     render(<CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} />);
 
     const table = await screen.findByRole("table", { name: "CORS rules" });
+    expect(table.parentElement?.className).toContain("overflow-x-auto");
+    expect(table.className).toContain("w-full");
+    expect(table.className).toContain("table-fixed");
+    const cols = table.querySelectorAll("colgroup col");
+    expect(Array.from(cols).map((col) => col.className)).toEqual([
+      "w-[40%]",
+      "w-[25%]",
+      "w-[25%]",
+      "w-[10%]",
+    ]);
+
     const headers = within(table)
       .getAllByRole("columnheader")
       .map((header) => header.textContent);
@@ -78,7 +89,9 @@ describe("CorsRuleList", () => {
     expect(rows[1].textContent).toContain("Credentials");
     expect(rows[1].textContent).toContain("2026-12-01");
     expect(within(rows[1]).getByRole("button", { name: `Delete CORS rule for ${origin}` })).toBeDefined();
-    expect(screen.getByText(origin).className).toContain("truncate");
+    const originText = screen.getByText(origin);
+    expect(originText.className).toContain("truncate");
+    expect(originText.getAttribute("title")).toBe(origin);
   });
 
   it("refreshes immediately after a successful creation without a browser reload", async () => {

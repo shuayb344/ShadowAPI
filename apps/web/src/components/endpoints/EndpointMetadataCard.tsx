@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Check, Copy } from "lucide-react";
 
 import type { Endpoint } from "../../lib/api";
-import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
 
 export interface EndpointMetadataCardProps {
   endpoint: Endpoint;
@@ -67,85 +68,76 @@ export function EndpointMetadataCard({ endpoint }: EndpointMetadataCardProps) {
   return (
     <section
       aria-labelledby="endpoint-metadata-heading"
-      className="border border-border bg-surface p-6 clip-angular"
+      className="border border-border bg-surface p-5"
     >
-      <div className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
-            Identity & Routing
-          </p>
-          <h2
-            id="endpoint-metadata-heading"
-            className="mt-1 font-display text-lg font-semibold text-foreground"
-          >
-            Endpoint Metadata
-          </h2>
-        </div>
+      <div className="flex flex-col gap-2 border-b border-border pb-3 sm:flex-row sm:items-baseline sm:justify-between">
+        <h2
+          id="endpoint-metadata-heading"
+          className="type-section-title text-foreground"
+        >
+          Endpoint Metadata
+        </h2>
 
-        <p className="min-w-0 break-words font-mono text-xs text-muted-foreground sm:max-w-[55%] sm:text-right">
+        <p className="type-supporting min-w-0 break-words sm:max-w-[55%] sm:text-right">
           Mock path:{" "}
-          <code className="inline-block max-w-full break-all border border-border bg-background px-2 py-0.5 text-foreground">
+          <code className="type-code inline-block max-w-full break-all text-foreground">
             /mock/{endpoint.publicId}
           </code>
         </p>
       </div>
 
-      <dl className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="min-w-0 border border-border bg-surface-elevated p-4">
-          <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Public ID
-          </dt>
-          <dd className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <code className="max-w-full break-all border border-border bg-background px-2 py-1 font-mono text-xs text-foreground">
-              {endpoint.publicId}
-            </code>
-            <div className="flex items-center gap-2">
-              {copyState === "copied" && (
-                <span role="status" className="font-mono text-xs text-success">
-                  Copied
-                </span>
-              )}
-              {copyState === "failed" && (
-                <span role="status" className="font-mono text-xs text-error">
-                  Copy failed
-                </span>
-              )}
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-9 sm:h-8"
+      <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+          <dt className="type-technical-label">Public ID</dt>
+          <dd className="mt-1.5 flex min-w-0 flex-wrap items-center gap-3">
+            <span className="inline-flex w-fit min-w-0 max-w-full items-center gap-1 border border-border bg-surface-inset py-0 pl-2.5 pr-0.5">
+              <code className="type-code min-w-0 break-all text-foreground">
+                {endpoint.publicId}
+              </code>
+              <IconButton
+                tone="neutral"
+                className="h-7 w-7"
                 aria-label="Copy public ID"
+                title="Copy public ID"
                 onClick={() => void handleCopyPublicId()}
               >
-                Copy Public ID
-              </Button>
-            </div>
+                {copyState === "copied" ? (
+                  <Check className="h-[15px] w-[15px] text-success" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-[15px] w-[15px]" aria-hidden="true" />
+                )}
+              </IconButton>
+            </span>
+            {copyState === "copied" && (
+              <span role="status" className="text-xs font-medium text-success">
+                Copied
+              </span>
+            )}
+            {copyState === "failed" && (
+              <span role="status" className="text-xs font-medium text-error">
+                Copy failed
+              </span>
+            )}
           </dd>
         </div>
 
-        <div className="min-w-0 border border-border bg-surface-elevated p-4">
-          <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Endpoint ID
-          </dt>
-          <dd className="mt-2 break-all font-mono text-xs text-muted-foreground">
+        <div className="min-w-0 sm:col-span-2 lg:col-span-1">
+          <dt className="type-technical-label">Endpoint ID</dt>
+          <dd className="type-code mt-1.5 min-w-0 break-all text-muted-foreground">
             {endpoint.id}
           </dd>
         </div>
 
-        <div className="border border-border bg-surface-elevated p-4">
-          <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Created
-          </dt>
-          <dd className="mt-2 font-mono text-xs text-foreground">
+        <div className="min-w-0">
+          <dt className="type-technical-label">Created</dt>
+          <dd className="type-code mt-1.5 text-foreground">
             {formatEndpointTimestamp(endpoint.createdAt)}
           </dd>
         </div>
 
-        <div className="border border-border bg-surface-elevated p-4">
-          <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Updated
-          </dt>
-          <dd className="mt-2 font-mono text-xs text-foreground">
+        <div className="min-w-0">
+          <dt className="type-technical-label">Updated</dt>
+          <dd className="type-code mt-1.5 text-foreground">
             {formatEndpointTimestamp(endpoint.updatedAt)}
           </dd>
         </div>

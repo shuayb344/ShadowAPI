@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { useParams, useRouter } from "next/navigation";
 
 import { useProjectDialogs } from "../../../../components/shell/AppShell";
@@ -229,9 +236,11 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       expect(
         screen.getByRole("heading", { name: "Invalid endpoint ID" }),
       ).toBeDefined();
-      expect(
-        screen.getByRole("link", { name: "Back to Endpoints" }).getAttribute("href"),
-      ).toBe("/endpoints");
+      const backLinks = screen.getAllByRole("link", {
+        name: "Back to Endpoints",
+      });
+      expect(backLinks.length).toBeGreaterThanOrEqual(1);
+      expect(backLinks[0].getAttribute("href")).toBe("/endpoints");
       expect(api.endpoints.get).not.toHaveBeenCalled();
     });
 
@@ -329,14 +338,48 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       expect(screen.getByText(ENDPOINT_ONE.publicId)).toBeDefined();
       expect(screen.getByText(ENDPOINT_ONE.id)).toBeDefined();
       expect(screen.getByText(`/mock/${ENDPOINT_ONE.publicId}`)).toBeDefined();
+
+      // All four fields stay present, with the label above the value.
+      for (const label of ["Public ID", "Endpoint ID", "Created", "Updated"]) {
+        expect(screen.getByText(label)).toBeDefined();
+      }
+      const endpointIdValue = screen.getByText(ENDPOINT_ONE.id);
+      expect(endpointIdValue.className).toContain("break-all");
+      expect(endpointIdValue.parentElement?.className).toContain("sm:col-span-2");
+      expect(endpointIdValue.parentElement?.className).toContain("lg:col-span-1");
       expect(
         screen.getByRole("link", { name: /Back to Endpoints/i }).getAttribute("href"),
       ).toBe("/endpoints");
 
-      fireEvent.click(screen.getByRole("button", { name: "Copy public ID" }));
+      const copyBtn = screen.getByRole("button", { name: "Copy public ID" });
+      const metadataSection = screen
+        .getByRole("heading", { name: "Endpoint Metadata" })
+        .closest("section") as HTMLElement;
+      expect(copyBtn.querySelector("svg")).not.toBeNull();
+      // The public ID and its copy action read as one inset technical element.
+      expect(copyBtn.parentElement?.className).toContain("bg-surface-inset");
+      expect(copyBtn.parentElement?.className).toContain("border-border");
+      expect(copyBtn.parentElement?.className).toContain("w-fit");
+      expect(copyBtn.parentElement?.className).toContain("max-w-full");
+      expect(copyBtn.parentElement?.className).toContain("py-0");
+      expect(copyBtn.parentElement?.className).not.toContain("py-0.5");
+      // Metadata uses one responsive grid: 1 column, 2 columns, then 3.
+      const metadataGrid = copyBtn.closest("dl") as HTMLElement;
+      const publicIdCell = copyBtn.closest("dd")?.parentElement as HTMLElement;
+      expect(metadataGrid.className).toContain("grid");
+      expect(metadataGrid.className).toContain("gap-y-4");
+      expect(metadataGrid.className).toContain("sm:grid-cols-2");
+      expect(metadataGrid.className).toContain("lg:grid-cols-3");
+      expect(metadataGrid.className).not.toContain("divide-y");
+      expect(publicIdCell.className).toContain("sm:col-span-2");
+      expect(publicIdCell.className).toContain("lg:col-span-3");
+      expect(copyBtn.parentElement?.textContent).toContain(ENDPOINT_ONE.publicId);
+      fireEvent.click(copyBtn);
       expect(writeTextMock).toHaveBeenCalledWith(ENDPOINT_ONE.publicId);
       await waitFor(() => {
-        expect(screen.getByRole("status").textContent).toBe("Copied");
+        expect(within(metadataSection).getByRole("status").textContent).toBe(
+          "Copied",
+        );
       });
     });
 
@@ -358,8 +401,13 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Copy public ID" }));
+      const metadataSection = screen
+        .getByRole("heading", { name: "Endpoint Metadata" })
+        .closest("section") as HTMLElement;
       await waitFor(() => {
-        expect(screen.getByRole("status").textContent).toBe("Copy failed");
+        expect(within(metadataSection).getByRole("status").textContent).toBe(
+          "Copy failed",
+        );
       });
     });
 
@@ -387,12 +435,12 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       render(<EndpointDetailsPage />);
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "Disable" })).toBeDefined();
+        expect(screen.getByRole("switch", { name: /enabled/i })).toBeDefined();
         expect(screen.getByRole("heading", { name: "No routes yet" })).toBeDefined();
       });
 
       // Disable endpoint
-      fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+      fireEvent.click(screen.getByRole("switch", { name: /enabled/i }));
       await waitFor(() => {
         expect(api.endpoints.update).toHaveBeenCalledWith(
           PROJECT_ONE.id,
@@ -402,11 +450,11 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       });
       await waitFor(() => {
         expect(screen.getByText("Disabled", { selector: "span" })).toBeDefined();
-        expect(screen.getByRole("button", { name: "Enable" })).toBeDefined();
+        expect(screen.getByRole("switch", { name: /disabled/i })).toBeDefined();
       });
 
       // Toggle error preserves existing endpoint data
-      fireEvent.click(screen.getByRole("button", { name: "Enable" }));
+      fireEvent.click(screen.getByRole("switch", { name: /disabled/i }));
       await waitFor(() => {
         expect(screen.getByRole("alert").textContent).toBe(
           "Failed to toggle status",
@@ -418,16 +466,110 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       expect(screen.getByText("Disabled", { selector: "span" })).toBeDefined();
 
       // Duplicate toggle protection while pending
-      const enableBtn = screen.getByRole("button", { name: "Enable" });
+      const enableBtn = screen.getByRole("switch", { name: /disabled/i });
       fireEvent.click(enableBtn);
       fireEvent.click(enableBtn);
       expect(api.endpoints.update).toHaveBeenCalledTimes(3);
-      expect(screen.getByRole("status").textContent).toBe("Enabling...");
+      expect(enableBtn.hasAttribute("disabled")).toBe(true);
+      expect(enableBtn.getAttribute("aria-busy")).toBe("true");
+      expect(screen.queryByText(/Enabling\.\.\.|Disabling\.\.\./)).toBeNull();
 
       resolveEnable(reenabledEndpoint);
       await waitFor(() => {
         expect(screen.getByText("Enabled", { selector: "span" })).toBeDefined();
       });
+    });
+
+    it("keeps icon actions compact and moves the toggle pending state onto the switch", async () => {
+      let resolveToggle!: (endpoint: Endpoint) => void;
+
+      vi.mocked(api.endpoints.update).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveToggle = resolve;
+          }),
+      );
+
+      render(<EndpointDetailsPage />);
+
+      await waitFor(() => {
+        expect(screen.getByRole("switch", { name: /enabled/i })).toBeDefined();
+      });
+
+      const toggle = screen.getByRole("switch", { name: /enabled/i });
+      expect(toggle.className).toContain("h-5");
+      expect(toggle.className).toContain("w-9");
+      expect(toggle.className).not.toContain("w-14");
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      expect(toggle.querySelector("span")?.className).toContain("h-4");
+      expect(toggle.querySelector("span")?.className).toContain("w-4");
+
+      // The state control sits with the status badge, not with the actions.
+      const badge = screen.getByText("Enabled", { selector: "span" });
+      expect(toggle.parentElement).toBe(badge.parentElement);
+
+      // Test is a labelled secondary action, not another bare icon.
+      const testLink = screen.getByRole("link", {
+        name: `Test ${ENDPOINT_ONE.name}`,
+      });
+      expect(testLink.className).toContain("h-8");
+      expect(testLink.className).not.toContain("w-8");
+      expect(testLink.className).toContain("px-3");
+      expect(testLink.className).toContain("bg-primary");
+      expect(testLink.className).toContain("clip-angular-sm");
+      expect(testLink.getAttribute("title")).toBe("Test endpoint");
+      expect(testLink.querySelector("svg")).not.toBeNull();
+      expect(testLink.textContent).toContain("Test");
+
+      for (const actionName of ["Rename", "Delete"]) {
+        const actionBtn = screen.getByRole("button", {
+          name: new RegExp(`^${actionName} ${ENDPOINT_ONE.name}$`),
+        });
+        expect(actionBtn.className).toContain("h-8");
+        expect(actionBtn.className).toContain("w-8");
+        expect(actionBtn.className).toContain("hover:bg-");
+        expect(actionBtn.className).not.toContain("bg-surface-elevated");
+        expect(actionBtn.className).not.toContain("border-border-strong");
+        expect(actionBtn.querySelector("svg")).not.toBeNull();
+      }
+      const deleteBtn = screen.getByRole("button", {
+        name: `Delete ${ENDPOINT_ONE.name}`,
+      });
+      expect(deleteBtn.className).toContain("hover:text-destructive");
+      expect(deleteBtn.className.split(" ")).not.toContain("text-destructive");
+
+      // Rename and Delete share one secondary rail: icon, divider, icon.
+      const rail = deleteBtn.parentElement as HTMLElement;
+      expect(rail.className).toContain("border");
+      expect(rail.className).toContain("bg-surface");
+      expect(rail.children).toHaveLength(3);
+      expect(
+        screen.getByRole("button", { name: `Rename ${ENDPOINT_ONE.name}` })
+          .parentElement,
+      ).toBe(rail);
+
+      fireEvent.click(toggle);
+      await waitFor(() => {
+        expect(toggle.hasAttribute("disabled")).toBe(true);
+      });
+      expect(toggle.getAttribute("aria-busy")).toBe("true");
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      expect(screen.queryByText(/Enabling\.\.\./)).toBeNull();
+      expect(screen.queryByText(/Disabling\.\.\./)).toBeNull();
+
+      // The pending switch ignores a second click.
+      fireEvent.click(toggle);
+      expect(api.endpoints.update).toHaveBeenCalledTimes(1);
+
+      resolveToggle({ ...ENDPOINT_ONE, isEnabled: false });
+      await waitFor(() => {
+        expect(
+          screen
+            .getByRole("switch", { name: /disabled/i })
+            .getAttribute("aria-checked"),
+        ).toBe("false");
+      });
+      expect(screen.queryByText(/Enabling\.\.\.|Disabling\.\.\./)).toBeNull();
     });
 
     it("updates displayed endpoint after RenameEndpointDialog succeeds", async () => {
@@ -440,10 +582,10 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       render(<EndpointDetailsPage />);
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "Rename" })).toBeDefined();
+        expect(screen.getByRole("button", { name: /Rename/i })).toBeDefined();
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+      fireEvent.click(screen.getByRole("button", { name: /Rename/i }));
       expect(
         screen.getByRole("dialog", { name: "Rename Endpoint" }),
       ).toBeDefined();
@@ -466,10 +608,10 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       render(<EndpointDetailsPage />);
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "Delete" })).toBeDefined();
+        expect(screen.getByRole("button", { name: /Delete/i })).toBeDefined();
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      fireEvent.click(screen.getByRole("button", { name: /Delete/i }));
       expect(
         screen.getByRole("dialog", { name: "Delete Endpoint?" }),
       ).toBeDefined();
@@ -519,7 +661,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
         ).toBeDefined();
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+      fireEvent.click(screen.getByRole("button", { name: /Rename/i }));
       expect(
         screen.getByRole("dialog", { name: "Rename Endpoint" }),
       ).toBeDefined();
@@ -577,11 +719,11 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       const { rerender } = render(<EndpointDetailsPage />);
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "Disable" })).toBeDefined();
+        expect(screen.getByRole("switch", { name: /enabled/i })).toBeDefined();
         expect(screen.getByRole("heading", { name: "No routes yet" })).toBeDefined();
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+      fireEvent.click(screen.getByRole("switch", { name: /enabled/i }));
 
       // Switch to Project 2 while toggle is pending
       mockProjectState({ activeProject: PROJECT_TWO, activeProjectId: PROJECT_TWO.id });
@@ -645,11 +787,11 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       const { unmount } = render(<EndpointDetailsPage />);
 
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "Disable" })).toBeDefined();
+        expect(screen.getByRole("switch", { name: /enabled/i })).toBeDefined();
         expect(screen.getByRole("heading", { name: "No routes yet" })).toBeDefined();
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+      fireEvent.click(screen.getByRole("switch", { name: /enabled/i }));
       unmount();
 
       resolveToggle({ ...ENDPOINT_ONE, isEnabled: false });
@@ -791,7 +933,11 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
         expect(screen.getByRole("heading", { name: "API Keys" })).toBeDefined();
       });
       await waitFor(() => {
-        expect(screen.getByText("CI Key")).toBeDefined();
+        expect(
+          within(screen.getByRole("table", { name: "API keys" })).getByText(
+            "CI Key",
+          ),
+        ).toBeDefined();
       });
 
       const apiKeysHeading = screen.getByRole("heading", { name: "API Keys" });
@@ -803,6 +949,13 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       // Node.DOCUMENT_POSITION_FOLLOWING === 4
       expect(routesHeading.compareDocumentPosition(apiKeysHeading)).toBe(4);
       expect(apiKeysHeading.compareDocumentPosition(historyHeading)).toBe(4);
+
+      const accessHeading = screen.getByRole("heading", { name: "Access" });
+      expect(routesHeading.compareDocumentPosition(accessHeading)).toBe(4);
+      expect(accessHeading.compareDocumentPosition(apiKeysHeading)).toBe(4);
+      expect(
+        screen.getByText(/belong to this endpoint, not to your/),
+      ).toBeDefined();
 
       expect(api.apiKeys.list).toHaveBeenCalledWith(
         PROJECT_ONE.id,
@@ -854,29 +1007,47 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
       const heading = screen.getByRole("heading", { name: longEndpoint.name });
       expect(heading.className).toContain("break-words");
-      expect(heading.className).toContain("text-2xl");
-      expect(heading.className).toContain("font-bold");
-      expect(heading.className).toContain("sm:text-3xl");
+      expect(heading.className).toContain("type-page-title");
+      expect(heading.className).toContain("min-w-0");
       const statusBadge = screen.getByText("Enabled", { selector: "span" });
-      expect(heading.parentElement).toBe(statusBadge.parentElement);
+      const titleRow = heading.parentElement as HTMLElement;
+      expect(titleRow.className).toContain("flex-wrap");
+      expect(titleRow.textContent).toContain("Enabled");
       expect(statusBadge.className).toContain("shrink-0");
+      expect(screen.getByText("Enabled", { selector: "span" }).className).toContain(
+        "bg-success-bg",
+      );
+
+      const testLink = screen.getByRole("link", {
+        name: new RegExp(`Test ${longEndpoint.name}`),
+      });
+      expect(testLink.getAttribute("href")).toBe(
+        `/tester?endpointId=${longEndpoint.id}`,
+      );
+      expect(screen.getByRole("switch", { name: /enabled/i }).getAttribute("aria-checked")).toBe("true");
+      expect(screen.getByRole("group", { name: "Endpoint actions" })).toBeDefined();
 
       const publicIdCode = screen.getByText(longPublicId);
       expect(publicIdCode.className).toContain("break-all");
+      const longEndpointIdValue = screen.getByText(longEndpoint.id);
+      expect(longEndpointIdValue.className).toContain("break-all");
+      expect(longEndpointIdValue.parentElement?.className).toContain("min-w-0");
 
       const mockPathCode = screen.getByText(`/mock/${longPublicId}`);
       expect(mockPathCode.className).toContain("break-all");
 
-      for (const actionName of ["Disable", "Rename", "Delete"]) {
-        const actionBtn = screen.getByRole("button", { name: actionName });
-        expect(actionBtn.className).toContain("h-9");
-        expect(actionBtn.className).toContain("px-3");
-        expect(actionBtn.className).toContain("whitespace-nowrap");
-        expect(actionBtn.className).toContain("sm:h-8");
+      const toggle = screen.getByRole("switch", { name: /enabled/i });
+      expect(toggle.className).toContain("h-5");
+      expect(toggle.className).toContain("w-9");
+      for (const actionName of ["Rename", "Delete"]) {
+        const actionBtn = screen.getByRole("button", { name: new RegExp(actionName, "i") });
+        expect(actionBtn.className).toContain("h-8");
+        expect(actionBtn.className).toContain("w-8");
+        expect(actionBtn.querySelector("svg")).not.toBeNull();
       }
       expect(
-        screen.getByRole("button", { name: "Delete" }).className,
-      ).toContain("text-error");
+        screen.getByRole("button", { name: /Delete/i }).className,
+      ).toContain("hover:text-destructive");
     });
   });
 });

@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
+
 import { api, isApiError } from "../../lib/api";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
 import { CreateCorsRuleDialog } from "./CreateCorsRuleDialog";
 import { DeleteCorsRuleDialog } from "./DeleteCorsRuleDialog";
 
@@ -186,17 +189,16 @@ export function CorsRuleList({
   if (error && rules.length === 0) {
     return (
       <>
-        <section aria-labelledby="cors-rules-heading" className="space-y-4 border border-border bg-surface p-4 sm:p-6 clip-angular">
+        <section aria-labelledby="cors-rules-heading" className="space-y-4 mt-8 border-t border-border pt-8">
           <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-primary">CORS</p>
-              <h2 id="cors-rules-heading" className="mt-1 font-display text-lg font-semibold text-foreground">CORS Rules</h2>
+                <h3 id="cors-rules-heading" className="type-card-title text-foreground">CORS Rules</h3>
             </div>
             <Button variant="primary" size="sm" className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3" disabled={maxReached} onClick={() => setIsCreateDialogOpen(true)}>
               Add CORS Rule
             </Button>
           </div>
-          <div className="space-y-4 border border-error/40 bg-error/10 p-4">
+          <div className="space-y-4 border border-error-border bg-error-bg p-4">
             <p role="alert" className="text-sm text-error">{error}</p>
             <Button variant="secondary" size="sm" onClick={refreshRules}>Retry</Button>
           </div>
@@ -210,10 +212,9 @@ export function CorsRuleList({
   if (isLoading && rules.length === 0) {
     return (
       <>
-        <section aria-labelledby="cors-rules-heading" className="space-y-4 border border-border bg-surface p-4 sm:p-6 clip-angular">
+        <section aria-labelledby="cors-rules-heading" className="space-y-4 mt-8 border-t border-border pt-8">
           <div className="border-b border-border pb-4">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">CORS</p>
-            <h2 id="cors-rules-heading" className="mt-1 font-display text-lg font-semibold text-foreground">CORS Rules</h2>
+            <h3 id="cors-rules-heading" className="type-card-title text-foreground">CORS Rules</h3>
           </div>
           <div role="status" className="py-6 text-sm font-medium text-muted-foreground">Loading CORS rules...</div>
         </section>
@@ -226,20 +227,19 @@ export function CorsRuleList({
   if (rules.length === 0) {
     return (
       <>
-        <section aria-labelledby="cors-rules-heading" className="space-y-4 border border-border bg-surface p-4 sm:p-6 clip-angular">
+        <section aria-labelledby="cors-rules-heading" className="space-y-4 mt-8 border-t border-border pt-8">
           <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-primary">CORS</p>
-              <h2 id="cors-rules-heading" className="mt-1 font-display text-lg font-semibold text-foreground">CORS Rules</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">Allowed browser origins for cross-origin requests to this endpoint.</p>
+                <h3 id="cors-rules-heading" className="type-card-title text-foreground">CORS Rules</h3>
+              <p className="type-supporting mt-1">Allowed browser origins for cross-origin requests to this endpoint.</p>
             </div>
             <Button variant="primary" size="sm" className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3" disabled={maxReached} onClick={() => setIsCreateDialogOpen(true)}>
               Add CORS Rule
             </Button>
           </div>
           <div className="border border-border bg-surface-elevated p-8 text-center">
-            <h3 className="font-display text-base font-semibold text-foreground">{maxReached ? "Maximum of 50 CORS rules reached" : "No CORS rules yet"}</h3>
-            <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+            <h3 className="type-card-title text-foreground">{maxReached ? "Maximum of 50 CORS rules reached" : "No CORS rules yet"}</h3>
+            <p className="type-supporting mx-auto mt-1 max-w-md">
               {maxReached ? "Remove existing rules to add more." : "Add an allowed origin to permit browser requests from that site."}
             </p>
           </div>
@@ -252,12 +252,11 @@ export function CorsRuleList({
 
   return (
     <>
-      <section aria-labelledby="cors-rules-heading" className="space-y-4 border border-border bg-surface p-4 sm:p-6 clip-angular">
+      <section aria-labelledby="cors-rules-heading" className="space-y-4 mt-8 border-t border-border pt-8">
         <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">CORS</p>
-            <h2 id="cors-rules-heading" className="mt-1 font-display text-lg font-semibold text-foreground">CORS Rules</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Allowed browser origins for cross-origin requests to this endpoint.</p>
+            <h3 id="cors-rules-heading" className="type-card-title text-foreground">CORS Rules</h3>
+            <p className="type-supporting mt-1">Allowed browser origins for cross-origin requests to this endpoint.</p>
           </div>
           <Button variant="primary" size="sm" className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3" disabled={maxReached} onClick={() => setIsCreateDialogOpen(true)}>
             Add CORS Rule
@@ -265,43 +264,54 @@ export function CorsRuleList({
         </div>
 
         {error ? (
-          <div className="border border-error/40 bg-error/10 p-4">
+          <div className="border border-error-border bg-error-bg p-4">
             <p role="alert" className="text-sm text-error">{error}</p>
           </div>
         ) : null}
         {maxReached ? (
-          <p className="text-xs text-warning">Maximum of 50 CORS rules reached. Remove existing rules to add more.</p>
+          <p className="type-supporting mt-1 text-warning">Maximum of 50 CORS rules reached. Remove existing rules to add more.</p>
         ) : null}
 
-        <div className="overflow-x-auto border border-border">
-          <table className="w-full min-w-[36rem] border-collapse text-left" aria-label="CORS rules">
+        <div className="shadowapi-scrollbar overflow-x-auto border border-border">
+          <table className="w-full table-fixed border-collapse text-left text-sm" aria-label="CORS rules">
+            <colgroup>
+              <col className="w-[40%]" />
+              <col className="w-[25%]" />
+              <col className="w-[25%]" />
+              <col className="w-[10%]" />
+            </colgroup>
             <thead>
-              <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                <th scope="col" className="px-4 py-2 font-medium">Origin</th>
-                <th scope="col" className="px-4 py-2 font-medium">Credentials</th>
-                <th scope="col" className="px-4 py-2 font-medium whitespace-nowrap">Created</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">Actions</th>
+              <tr className="border-b border-border bg-surface-elevated text-left">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">Origin</th>
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">Credentials</th>
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">Created</th>
+                <th scope="col" className="type-technical-label px-3 py-3 text-right font-semibold whitespace-nowrap">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border bg-surface">
               {rules.map((rule) => (
-                <tr key={rule.id} className="align-middle">
-                  <td className="max-w-0 px-4 py-3 align-middle">
-                    <span className="block truncate font-mono text-sm text-foreground" title={rule.origin}>{rule.origin}</span>
+                <tr key={rule.id} className="align-middle transition-colors hover:bg-surface-hover">
+                  <td className="max-w-0 px-3 py-3.5 align-middle">
+                    <span className="type-code block truncate text-foreground" title={rule.origin}>{rule.origin}</span>
                   </td>
-                  <td className="px-4 py-3 align-middle whitespace-nowrap">
+                  <td className="px-3 py-3.5 align-middle whitespace-nowrap">
                     <Badge variant={rule.allowCredentials ? "success" : "outline"}>
                       {rule.allowCredentials ? "Credentials" : "No credentials"}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 align-middle text-sm whitespace-nowrap text-muted-foreground">
+                  <td className="type-code px-3 py-3.5 align-middle whitespace-nowrap text-muted-foreground">
                     <time dateTime={rule.createdAt}>{formatDate(rule.createdAt)}</time>
                   </td>
-                  <td className="px-4 py-3 align-middle">
+                  <td className="px-3 py-3.5 align-middle">
                     <div className="flex justify-end">
-                      <Button variant="destructive" size="sm" className="h-8 whitespace-nowrap" aria-label={`Delete CORS rule for ${rule.origin}`} onClick={() => setDeleteTarget(rule)}>
-                        Delete
-                      </Button>
+                      <IconButton
+                        tone="destructive"
+                        aria-label={`Delete CORS rule for ${rule.origin}`}
+                        title={`Delete ${rule.origin}`}
+                        onClick={() => setDeleteTarget(rule)}
+                      >
+                        <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
+                      </IconButton>
                     </div>
                   </td>
                 </tr>
