@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -19,7 +20,7 @@ import {
 } from "../../lib/api";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
-import { ConditionalScenarioDrawer } from "./ConditionalScenarioDrawer";
+import { ConditionalScenarioForm } from "./ConditionalScenarioForm";
 import { DefaultScenarioDrawer } from "./DefaultScenarioDrawer";
 import { DeleteScenarioDialog } from "./DeleteScenarioDialog";
 
@@ -109,8 +110,6 @@ export function RouteScenariosSection({
   );
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingDefaultScenario, setEditingDefaultScenario] =
-    useState<Scenario | null>(null);
-  const [editingConditionalScenario, setEditingConditionalScenario] =
     useState<Scenario | null>(null);
   const [deletingScenario, setDeletingScenario] = useState<Scenario | null>(
     null,
@@ -231,7 +230,6 @@ export function RouteScenariosSection({
     requestGenerationRef.current += 1;
     setIsCreateOpen(false);
     setEditingDefaultScenario(null);
-    setEditingConditionalScenario(null);
     setDeletingScenario(null);
 
     if (!projectId || !endpointId || !routeId) {
@@ -364,6 +362,7 @@ export function RouteScenariosSection({
             variant="primary"
             size="sm"
             className="h-10 px-4 whitespace-nowrap sm:h-8 sm:px-3"
+            aria-expanded={isCreateOpen}
             disabled={
               showLoading ||
               visibleError !== null ||
@@ -444,14 +443,12 @@ export function RouteScenariosSection({
                     </Button>
                   ) : (
                     <>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="h-9 px-3.5 whitespace-nowrap sm:h-8 sm:px-3"
-                        onClick={() => setEditingConditionalScenario(scenario)}
+                      <Link
+                        href={`/endpoints/${encodeURIComponent(endpointId)}/routes/${encodeURIComponent(route.id)}/scenarios/${encodeURIComponent(scenario.id)}`}
+                        className="inline-flex h-9 items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium whitespace-nowrap text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:h-8 sm:px-3"
                       >
                         Edit
-                      </Button>
+                      </Link>
                       <Button
                         variant="destructive"
                         size="sm"
@@ -496,6 +493,42 @@ export function RouteScenariosSection({
         </ul>
       )}
 
+      {isCreateOpen && (
+        <section
+          aria-labelledby="create-conditional-scenario-heading"
+          className="space-y-5 border border-border-strong bg-background p-4 sm:p-6"
+        >
+          <div className="space-y-1 border-b border-border pb-4">
+            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
+              New Conditional Scenario
+            </p>
+            <h3
+              id="create-conditional-scenario-heading"
+              className="font-display text-base font-semibold text-foreground"
+            >
+              Create Conditional Scenario
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Configure a priority-ordered conditional scenario and its matching
+              rules.
+            </p>
+          </div>
+
+          <ConditionalScenarioForm
+            mode="create"
+            projectId={projectId}
+            endpointId={endpointId}
+            routeId={route.id}
+            active={isCreateOpen}
+            onCancel={() => setIsCreateOpen(false)}
+            onCreated={(created) => {
+              setIsCreateOpen(false);
+              handleConditionalScenarioMutated(created);
+            }}
+          />
+        </section>
+      )}
+
       <DefaultScenarioDrawer
         projectId={projectId}
         endpointId={endpointId}
@@ -508,31 +541,6 @@ export function RouteScenariosSection({
           }
         }}
         onUpdated={handleScenarioUpdated}
-      />
-
-      <ConditionalScenarioDrawer
-        mode="create"
-        projectId={projectId}
-        endpointId={endpointId}
-        routeId={route.id}
-        open={isCreateOpen}
-        onOpenChange={setIsCreateOpen}
-        onCreated={handleConditionalScenarioMutated}
-      />
-
-      <ConditionalScenarioDrawer
-        mode="edit"
-        projectId={projectId}
-        endpointId={endpointId}
-        routeId={route.id}
-        scenario={editingConditionalScenario}
-        open={editingConditionalScenario !== null}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setEditingConditionalScenario(null);
-          }
-        }}
-        onUpdated={handleConditionalScenarioMutated}
       />
 
       <DeleteScenarioDialog

@@ -9,49 +9,34 @@ import {
   type FormEvent,
 } from "react";
 
-import {
-  api,
-  isApiError,
-  type Scenario,
-  type ScenarioFailureType,
-  type UpdateScenarioInput,
-} from "../../lib/api";
+import { api, isApiError, type Scenario } from "../../lib/api";
 import { Button } from "../ui/Button";
 import { Drawer } from "../ui/Drawer";
-import { Input } from "../ui/Input";
-import { Select } from "../ui/Select";
+import { ScenarioResponseFields } from "./ScenarioResponseFields";
+import {
+  MAX_RESPONSE_HEADERS_COUNT,
+  headersRecordToRows,
+  toFailureOptionValue,
+  validateDefaultScenarioForm,
+  type FailureOptionValue,
+  type HeaderRow,
+} from "./scenario-form";
 
-export const MAX_RESPONSE_BODY_BYTES = 1024 * 1024;
-export const MAX_RESPONSE_HEADERS_COUNT = 50;
-export const MAX_HEADER_NAME_BYTES = 256;
-export const MAX_HEADER_VALUE_BYTES = 8 * 1024;
-export const MAX_AGGREGATE_HEADER_BYTES = 256 * 1024;
-export const BODYLESS_STATUS_CODES = new Set([204, 205, 304]);
-
-const HTTP_HEADER_NAME_REGEX = /^[a-zA-Z0-9!#$%&'*+\-.^_`|~]+$/;
-const HTTP_HEADER_VALUE_REGEX = /^[\t\x20-\x7E\x80-\xFF]*$/;
-const PROHIBITED_RESPONSE_HEADERS = new Set([
-  "content-length",
-  "transfer-encoding",
-  "connection",
-  "keep-alive",
-  "proxy-connection",
-  "te",
-  "trailer",
-  "upgrade",
-]);
-
-const utf8Encoder = new TextEncoder();
-
-function utf8ByteLength(value: string): number {
-  return utf8Encoder.encode(value).length;
-}
-
-export interface HeaderRow {
-  id: number;
-  name: string;
-  value: string;
-}
+// Re-exported for backward compatibility. These helpers used to live in this module.
+export {
+  BODYLESS_STATUS_CODES,
+  MAX_AGGREGATE_HEADER_BYTES,
+  MAX_HEADER_NAME_BYTES,
+  MAX_HEADER_VALUE_BYTES,
+  MAX_RESPONSE_BODY_BYTES,
+  MAX_RESPONSE_HEADERS_COUNT,
+  headersRecordToRows,
+  toFailureOptionValue,
+  validateDefaultScenarioForm,
+  type DefaultScenarioValidationResult,
+  type FailureOptionValue,
+  type HeaderRow,
+} from "./scenario-form";
 
 export interface DefaultScenarioDrawerProps {
   projectId: string | null;
@@ -61,159 +46,6 @@ export interface DefaultScenarioDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUpdated?: (scenario: Scenario) => void;
-}
-
-type FailureOptionValue = "" | ScenarioFailureType;
-
-function toFailureOptionValue(
-  failureType: ScenarioFailureType | null | undefined,
-): FailureOptionValue {
-  return failureType ?? "";
-}
-
-function headersRecordToRows(
-  headers: Record<string, string> | null | undefined,
-  nextIdRef: { current: number },
-): HeaderRow[] {
-  if (!headers) {
-    return [];
-  }
-  return Object.entries(headers).map(([name, value]) => ({
-    id: ++nextIdRef.current,
-    name,
-    value,
-  }));
-}
-
-export interface DefaultScenarioValidationResult {
-  payload?: UpdateScenarioInput;
-  error?: string;
-}
-
-export function validateDefaultScenarioForm(params: {
-  statusCodeInput: string;
-  delayMsInput: string;
-  failureTypeInput: FailureOptionValue;
-  noBody: boolean;
-  responseBodyInput: string;
-  headerRows: HeaderRow[];
-}): DefaultScenarioValidationResult {
-  const trimmedStatus = params.statusCodeInput.trim();
-  const parsedStatus = Number(trimmedStatus);
-  if (
-    !trimmedStatus ||
-    !Number.isInteger(parsedStatus) ||
-    parsedStatus < 200 ||
-    parsedStatus > 599
-  ) {
-    return { error: "Status code must be an integer between 200 and 599" };
-  }
-
-  const trimmedDelay = params.delayMsInput.trim();
-  const parsedDelay = Number(trimmedDelay);
-  if (
-    !trimmedDelay ||
-    !Number.isInteger(parsedDelay) ||
-    parsedDelay < 0 ||
-    parsedDelay > 30000
-  ) {
-    return { error: "Delay must be an integer between 0 and 30000 ms" };
-  }
-
-  if (BODYLESS_STATUS_CODES.has(parsedStatus) && !params.noBody) {
-    return {
-      error: `Status code ${parsedStatus} cannot have a response body. Check "No response body (null)" to continue.`,
-    };
-  }
-
-  const responseBody = params.noBody ? null : params.responseBodyInput;
-  if (
-    responseBody !== null &&
-    utf8ByteLength(responseBody) > MAX_RESPONSE_BODY_BYTES
-  ) {
-    return { error: "Response body cannot exceed 1 MiB" };
-  }
-
-  if (params.headerRows.length > MAX_RESPONSE_HEADERS_COUNT) {
-    return {
-      error: `Response headers cannot exceed ${MAX_RESPONSE_HEADERS_COUNT} entries`,
-    };
-  }
-
-  let responseHeaders: Record<string, string> | null = null;
-  if (params.headerRows.length > 0) {
-    const seenNames = new Set<string>();
-    let totalHeaderBytes = 0;
-    const record: Record<string, string> = {};
-
-    for (const row of params.headerRows) {
-      if (!row.name.trim()) {
-        return { error: "Header name is required for all header rows" };
-      }
-
-      if (!HTTP_HEADER_NAME_REGEX.test(row.name)) {
-        return { error: `Invalid HTTP header name: "${row.name}"` };
-      }
-
-      const lowerName = row.name.toLowerCase();
-      if (PROHIBITED_RESPONSE_HEADERS.has(lowerName)) {
-        return { error: `HTTP header "${row.name}" is not allowed` };
-      }
-
-      if (seenNames.has(lowerName)) {
-        return {
-          error: `Duplicate HTTP header name (case-insensitive): "${row.name}"`,
-        };
-      }
-      seenNames.add(lowerName);
-
-      const nameBytes = utf8ByteLength(row.name);
-      if (nameBytes > MAX_HEADER_NAME_BYTES) {
-        return {
-          error: `HTTP header name "${row.name}" exceeds maximum size of 256 bytes`,
-        };
-      }
-
-      if (!HTTP_HEADER_VALUE_REGEX.test(row.value)) {
-        return {
-          error: `Invalid character in HTTP header "${row.name}" value`,
-        };
-      }
-
-      const valueBytes = utf8ByteLength(row.value);
-      if (valueBytes > MAX_HEADER_VALUE_BYTES) {
-        return {
-          error: `HTTP header "${row.name}" value exceeds maximum size of 8 KiB`,
-        };
-      }
-
-      totalHeaderBytes += nameBytes + valueBytes;
-      // Define as an ordinary own property so special keys like "__proto__" are preserved
-      Object.defineProperty(record, row.name, {
-        value: row.value,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-    }
-
-    if (totalHeaderBytes > MAX_AGGREGATE_HEADER_BYTES) {
-      return { error: "Aggregate response headers cannot exceed 256 KiB" };
-    }
-
-    responseHeaders = record;
-  }
-
-  return {
-    payload: {
-      statusCode: parsedStatus,
-      responseBody,
-      responseHeaders,
-      delayMs: parsedDelay,
-      failureType:
-        params.failureTypeInput === "" ? null : params.failureTypeInput,
-    },
-  };
 }
 
 export function DefaultScenarioDrawer({
@@ -226,8 +58,6 @@ export function DefaultScenarioDrawer({
   onUpdated,
 }: DefaultScenarioDrawerProps) {
   const formId = useId();
-  const bodyFieldId = useId();
-  const noBodyCheckboxId = useId();
 
   const isMountedRef = useRef(true);
   const isSubmittingRef = useRef(false);
@@ -470,7 +300,7 @@ export function DefaultScenarioDrawer({
         id={formId}
         noValidate
         onSubmit={handleSubmit}
-        className="space-y-5"
+        className="space-y-4"
       >
         {displayedError && (
           <div
@@ -481,188 +311,38 @@ export function DefaultScenarioDrawer({
           </div>
         )}
 
-        <div className="space-y-3">
-          <Select
-            label="Failure Behavior"
-            name="failureType"
-            value={failureTypeInput}
-            disabled={inputsDisabled}
-            onChange={(event) => {
-              setFailureTypeInput(event.target.value as FailureOptionValue);
-              if (validationError) setValidationError(null);
-            }}
-          >
-            <option value="">None</option>
-            <option value="http_error">HTTP Error</option>
-            <option value="timeout">Simulated Timeout</option>
-            <option value="connection_reset">Connection Reset</option>
-          </Select>
-
-          {failureTypeInput === "timeout" && (
-            <div className="border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
-              The runtime waits for its fixed simulated timeout and returns HTTP
-              504. Configured delay, status, headers, and body are ignored.
-            </div>
-          )}
-
-          {failureTypeInput === "connection_reset" && (
-            <div className="border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
-              The runtime drops the connection without an HTTP response.
-              Configured delay, status, headers, and body are ignored.
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input
-            label="HTTP Status Code"
-            name="statusCode"
-            type="number"
-            min={200}
-            max={599}
-            required
-            value={statusCodeInput}
-            disabled={inputsDisabled}
-            onChange={(event) => {
-              setStatusCodeInput(event.target.value);
-              if (validationError) setValidationError(null);
-            }}
-          />
-
-          <Input
-            label="Artificial Delay (ms)"
-            name="delayMs"
-            type="number"
-            min={0}
-            max={30000}
-            required
-            value={delayMsInput}
-            disabled={inputsDisabled}
-            onChange={(event) => {
-              setDelayMsInput(event.target.value);
-              if (validationError) setValidationError(null);
-            }}
-          />
-        </div>
-
-        <div className="space-y-3 border border-border bg-surface p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-medium text-foreground">
-                Response Headers
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Up to {MAX_RESPONSE_HEADERS_COUNT} headers. Prohibited
-                framing/hop-by-hop headers are rejected.
-              </p>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="h-9 shrink-0 sm:h-8"
-              disabled={
-                inputsDisabled || headerRows.length >= MAX_RESPONSE_HEADERS_COUNT
-              }
-              onClick={handleAddHeaderRow}
-            >
-              Add Header
-            </Button>
-          </div>
-
-          {headerRows.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              No response headers configured (sends null).
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {headerRows.map((row, index) => (
-                <div
-                  key={row.id}
-                  className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
-                >
-                  <Input
-                    label={`Header ${index + 1} Name`}
-                    placeholder="content-type"
-                    value={row.name}
-                    disabled={inputsDisabled}
-                    onChange={(event) =>
-                      handleUpdateHeaderRow(row.id, "name", event.target.value)
-                    }
-                  />
-                  <Input
-                    label={`Header ${index + 1} Value`}
-                    placeholder="application/json"
-                    value={row.value}
-                    disabled={inputsDisabled}
-                    onChange={(event) =>
-                      handleUpdateHeaderRow(row.id, "value", event.target.value)
-                    }
-                  />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-9 sm:h-8"
-                    disabled={inputsDisabled}
-                    aria-label={`Remove header ${index + 1}`}
-                    onClick={() => handleRemoveHeaderRow(row.id)}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-3 border border-border bg-surface p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor={bodyFieldId}
-              className="text-sm font-medium text-foreground"
-            >
-              Response Body
-            </label>
-
-            <label
-              htmlFor={noBodyCheckboxId}
-              className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground"
-            >
-              <input
-                id={noBodyCheckboxId}
-                type="checkbox"
-                checked={noBody}
-                disabled={inputsDisabled}
-                onChange={(event) => {
-                  setNoBody(event.target.checked);
-                  if (validationError) setValidationError(null);
-                }}
-                className="h-4 w-4 accent-primary"
-              />
-              No response body (null)
-            </label>
-          </div>
-
-          <textarea
-            id={bodyFieldId}
-            rows={7}
-            disabled={inputsDisabled || noBody}
-            value={responseBodyInput}
-            placeholder='{"ok": true}'
-            onChange={(event) => {
-              setResponseBodyInput(event.target.value);
-              if (validationError) setValidationError(null);
-            }}
-            className="w-full border border-border-strong bg-background px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground/70 transition-colors focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-          />
-
-          <p className="text-xs text-muted-foreground">
-            Maximum 1 MiB UTF-8. Status codes 204, 205, and 304 require{" "}
-            <span className="font-medium text-foreground">
-              No response body (null)
-            </span>
-            .
-          </p>
-        </div>
+        <ScenarioResponseFields
+          statusCodeInput={statusCodeInput}
+          delayMsInput={delayMsInput}
+          failureTypeInput={failureTypeInput}
+          noBody={noBody}
+          responseBodyInput={responseBodyInput}
+          headerRows={headerRows}
+          disabled={inputsDisabled}
+          onStatusCodeChange={(value) => {
+            setStatusCodeInput(value);
+            if (validationError) setValidationError(null);
+          }}
+          onDelayMsChange={(value) => {
+            setDelayMsInput(value);
+            if (validationError) setValidationError(null);
+          }}
+          onFailureTypeChange={(value) => {
+            setFailureTypeInput(value);
+            if (validationError) setValidationError(null);
+          }}
+          onNoBodyChange={(checked) => {
+            setNoBody(checked);
+            if (validationError) setValidationError(null);
+          }}
+          onResponseBodyChange={(value) => {
+            setResponseBodyInput(value);
+            if (validationError) setValidationError(null);
+          }}
+          onAddHeaderRow={handleAddHeaderRow}
+          onUpdateHeaderRow={handleUpdateHeaderRow}
+          onRemoveHeaderRow={handleRemoveHeaderRow}
+        />
       </form>
     </Drawer>
   );
