@@ -4,6 +4,7 @@ import {
   listApiKeys,
   revokeApiKey,
 } from "./api-keys";
+import { deleteAccount } from "./account";
 import { ApiError, isApiError } from "./client";
 import { createCorsRule, deleteCorsRule, listCorsRules } from "./cors";
 import {
@@ -39,6 +40,9 @@ import {
 import { executeTestMock } from "./test-mock";
 
 export const api = {
+  account: {
+    delete: deleteAccount,
+  },
   projects: {
     list: listProjects,
     get: getProject,

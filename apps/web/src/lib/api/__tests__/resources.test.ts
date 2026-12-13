@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../index";
+import { ApiError } from "../client";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -300,7 +301,6 @@ describe("API resource modules", () => {
       "/api/projects/proj-1/endpoints/ep-1/cors/cors-1",
     );
   });
-
   it("list operations follow pagination until the last page", async () => {
     const pageOne = {
       id: "proj-1",
@@ -374,5 +374,31 @@ describe("API resource modules", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       "/api/projects/proj-1/endpoints/ep-1/history?limit=20&offset=40&routeId=rt-1&statusCode=200&httpMethod=POST",
     );
+  });
+
+  it("account.delete sends DELETE /api/account with no body and accepts 204", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(api.account.delete()).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/account");
+    expect(init.method).toBe("DELETE");
+    expect(init.credentials).toBe("same-origin");
+    expect(init.body).toBeUndefined();
+  });
+
+  it("account.delete propagates HTTP errors as ApiError", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { error: "Unauthorized", message: "Authentication required" },
+        401,
+      ),
+    );
+    await expect(api.account.delete()).rejects.toMatchObject({
+      name: "ApiError",
+      status: 401,
+      message: "Authentication required",
+    });
+    expect(ApiError).toBeDefined();
   });
 });
