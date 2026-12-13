@@ -106,7 +106,7 @@ describe("RecentRequestsPanel", () => {
     expect(
       within(panel).getByRole("heading", { name: "Recent Requests" }),
     ).toBeDefined();
-    expect(within(panel).getByText("04")).toBeDefined();
+    expect(within(panel).queryByText("04")).toBeNull();
 
     const table = within(panel).getByRole("table", {
       name: "Recent requests sample",

@@ -102,9 +102,9 @@ function EndpointsIcon() {
 }
 
 /**
- * Renders Section 01 (Overview Statistics) on the authenticated dashboard:
+ * Renders the Overview Statistics section on the authenticated dashboard:
  * account-wide project count, monthly project quota usage, and active-project
- * endpoint breakdown aligned with the Stitch Terracotta design.
+ * endpoint breakdown.
  */
 export function DashboardOverviewStats({
   projectName,
@@ -129,23 +129,18 @@ export function DashboardOverviewStats({
   return (
     <section
       aria-labelledby="overview-stats-heading"
-      className="clip-angular-lg flex flex-col gap-6 border border-border bg-surface p-6 lg:p-7"
+      className="flex flex-col gap-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div className="flex items-center gap-3">
-          <span className="border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold tracking-[0.12em] text-primary">
-            01
-          </span>
-          <h2
-            id="overview-stats-heading"
-            className="font-display text-xl font-bold tracking-tight text-foreground"
-          >
-            Overview Statistics
-          </h2>
-        </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+        <h2
+          id="overview-stats-heading"
+          className="type-section-title text-foreground"
+        >
+          Overview Statistics
+        </h2>
 
         {projectName && (
-          <p className="font-mono text-xs text-muted-foreground">
+          <p className="type-technical-label text-muted-foreground">
             Scope: <span className="text-foreground">{projectName}</span>
           </p>
         )}
@@ -154,18 +149,18 @@ export function DashboardOverviewStats({
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
         <article
           aria-label="Projects"
-          className="flex min-h-[172px] flex-col justify-between gap-5 border border-border bg-surface-elevated p-5 sm:p-6"
+          className="flex flex-col justify-between gap-5 border border-border bg-surface p-5"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1.5">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+              <p className="type-technical-label text-muted-foreground">
                 Projects
               </p>
               <div className="flex items-baseline gap-2">
-                <span className="font-display text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                <span className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
                   {NUMBER_FORMATTER.format(projectCount)}
                 </span>
-                <span className="text-xs text-muted-foreground">
+                <span className="type-supporting">
                   {projectCount === 1
                     ? "project in your account"
                     : "projects in your account"}
@@ -178,7 +173,7 @@ export function DashboardOverviewStats({
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="default"
-              className="clip-angular-sm py-1 text-muted-foreground"
+              className="py-1 text-muted-foreground"
             >
               <span
                 aria-hidden="true"
@@ -191,16 +186,16 @@ export function DashboardOverviewStats({
 
         <article
           aria-label="Monthly Usage"
-          className="flex min-h-[172px] flex-col justify-between gap-5 border border-border bg-surface-elevated p-5 sm:p-6"
+          className="flex flex-col justify-between gap-5 border border-border bg-surface p-5"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1.5">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+              <p className="type-technical-label text-muted-foreground">
                 Monthly Usage
               </p>
               {usage && !usageLoading && !usageError && (
                 <div className="flex items-baseline gap-2">
-                  <span className="font-display text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                  <span className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
                     {NUMBER_FORMATTER.format(usage.requestCount)}
                   </span>
                   <span className="font-mono text-xs tabular-nums text-muted-foreground">
@@ -220,7 +215,7 @@ export function DashboardOverviewStats({
               Loading monthly usage...
             </div>
           ) : usageError ? (
-            <div className="space-y-3 border border-error/40 bg-error/10 p-3">
+            <div className="space-y-3 border border-error-border bg-error-bg p-3">
               <p role="alert" className="text-xs text-error">
                 {usageError}
               </p>
@@ -240,7 +235,7 @@ export function DashboardOverviewStats({
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(progressWidth * 10) / 10}
-                className="h-2 w-full overflow-hidden border border-border bg-background"
+                className="h-2 w-full overflow-hidden bg-surface-elevated"
               >
                 <div
                   className="h-full bg-primary transition-all duration-300"
@@ -249,17 +244,17 @@ export function DashboardOverviewStats({
               </div>
 
               <div className="flex flex-col gap-1 2xl:flex-row 2xl:flex-wrap 2xl:items-center 2xl:justify-between 2xl:gap-2">
-                <span className="text-xs text-muted-foreground">
+                <span className="type-supporting">
                   {NUMBER_FORMATTER.format(usage.remainingRequests)} remaining (
                   {formatPercentage(usage.percentUsed)})
                 </span>
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="type-code text-muted-foreground">
                   Resets {formatResetDateUtc(usage.periodEnd)}
                 </span>
               </div>
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p className="type-supporting">
               Select a project to inspect monthly request usage.
             </p>
           )}
@@ -267,19 +262,19 @@ export function DashboardOverviewStats({
 
         <article
           aria-label="Endpoint Statistics"
-          className="flex min-h-[172px] flex-col justify-between gap-5 border border-border bg-surface-elevated p-5 sm:p-6 md:col-span-2 xl:col-span-1"
+          className="flex flex-col justify-between gap-5 border border-border bg-surface p-5"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1.5">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+              <p className="type-technical-label text-muted-foreground">
                 Endpoints
               </p>
               {!endpointsLoading && !endpointsError && (
                 <div className="flex items-baseline gap-2">
-                  <span className="font-display text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                  <span className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
                     {NUMBER_FORMATTER.format(totalEndpoints)}
                   </span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="type-supporting">
                     {totalEndpoints === 1
                       ? "endpoint in this project"
                       : "endpoints in this project"}
@@ -298,7 +293,7 @@ export function DashboardOverviewStats({
               Loading endpoints...
             </div>
           ) : endpointsError ? (
-            <div className="space-y-3 border border-error/40 bg-error/10 p-3">
+            <div className="space-y-3 border border-error-border bg-error-bg p-3">
               <p role="alert" className="text-xs text-error">
                 {endpointsError}
               </p>
@@ -312,7 +307,7 @@ export function DashboardOverviewStats({
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="success" className="clip-angular-sm py-1">
+              <Badge variant="success" className="py-1">
                 <span
                   aria-hidden="true"
                   className="h-1.5 w-1.5 rounded-full bg-success"
@@ -321,7 +316,7 @@ export function DashboardOverviewStats({
               </Badge>
               <Badge
                 variant="default"
-                className="clip-angular-sm py-1 text-muted-foreground"
+                className="py-1 text-muted-foreground"
               >
                 <span
                   aria-hidden="true"

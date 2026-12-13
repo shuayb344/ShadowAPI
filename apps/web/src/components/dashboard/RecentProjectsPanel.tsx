@@ -89,8 +89,8 @@ export function selectRecentProjects(
 }
 
 /**
- * Renders Section 02 (Recent Projects) on the dashboard overview, showing up
- * to five projects sorted by latest timestamp while keeping the active project
+ * Renders Recent Projects on the dashboard overview, showing up to five
+ * projects sorted by latest timestamp while keeping the active project
  * visible and allowing accessible project switching via ProjectProvider.
  */
 export function RecentProjectsPanel({
@@ -108,27 +108,22 @@ export function RecentProjectsPanel({
   return (
     <section
       aria-labelledby="recent-projects-heading"
-      className="xl:col-span-5 2xl:col-span-4 clip-angular-lg flex flex-col gap-6 border border-border bg-surface p-6 lg:p-7"
+      className="min-w-0 border border-border bg-surface p-5 xl:col-span-5 2xl:col-span-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div className="flex items-center gap-3">
-          <span className="border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold tracking-[0.12em] text-primary">
-            02
-          </span>
-          <h2
-            id="recent-projects-heading"
-            className="font-display text-xl font-bold tracking-tight text-foreground"
-          >
-            Recent Projects
-          </h2>
-        </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+        <h2
+          id="recent-projects-heading"
+          className="type-section-title text-foreground"
+        >
+          Recent Projects
+        </h2>
 
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="type-technical-label text-muted-foreground">
           {NUMBER_FORMATTER.format(projects.length)} total
         </span>
       </div>
 
-      <ul className="flex flex-col gap-2.5">
+      <ul className="mt-4 divide-y divide-border border-t border-border">
         {recentProjects.map((project) => {
           const isActive = project.id === activeProjectId;
           const updatedLabel = `Updated ${formatUpdatedDateUtc(project)}`;
@@ -151,8 +146,8 @@ export function RecentProjectsPanel({
                 }}
                 className={
                   isActive
-                    ? "flex w-full items-start justify-between gap-3 border border-primary bg-surface-elevated px-4 py-3.5 text-left transition-colors"
-                    : "flex w-full cursor-pointer items-start justify-between gap-3 border border-border bg-background px-4 py-3.5 text-left transition-colors hover:border-border-strong hover:bg-surface-elevated"
+                    ? "flex w-full items-start justify-between gap-3 bg-surface-elevated px-2 py-3.5 text-left transition-colors"
+                    : "flex w-full cursor-pointer items-start justify-between gap-3 px-2 py-3.5 text-left transition-colors hover:bg-surface-hover"
                 }
               >
                 <div className="flex min-w-0 items-start gap-2.5">
@@ -170,14 +165,14 @@ export function RecentProjectsPanel({
                     >
                       {project.name}
                     </span>
-                    <span className="font-mono text-[11px] text-muted-foreground">
+                    <span className="text-[13px] leading-[1.375rem] text-muted-foreground">
                       {metadataText}
                     </span>
                   </div>
                 </div>
 
                 <span
-                  className={`shrink-0 font-mono text-[11px] uppercase tracking-wider ${
+                  className={`shrink-0 text-xs font-medium tracking-wider ${
                     isActive
                       ? "font-medium text-primary"
                       : "text-muted-foreground"

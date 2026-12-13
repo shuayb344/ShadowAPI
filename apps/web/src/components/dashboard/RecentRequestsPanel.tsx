@@ -63,9 +63,9 @@ function statusBadgeVariant(
 }
 
 /**
- * Renders Section 04 (Recent Requests) on the dashboard overview as a recent
- * sample of mock request metadata for the active project. It is presentational:
- * the dashboard page loads, merges, and orders the records.
+ * Renders Recent Requests on the dashboard overview as a recent sample of
+ * mock request metadata for the active project. It is presentational: the
+ * dashboard page loads, merges, and orders the records.
  */
 export function RecentRequestsPanel({
   projectId,
@@ -86,29 +86,24 @@ export function RecentRequestsPanel({
   return (
     <section
       aria-labelledby="recent-requests-heading"
-      className="clip-angular-lg flex flex-col gap-6 border border-border bg-surface p-6 lg:p-7"
+      className="min-w-0 border border-border bg-surface p-5"
     >
-      <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold tracking-[0.12em] text-primary">
-            04
-          </span>
-          <h2
-            id="recent-requests-heading"
-            className="font-display text-xl font-bold tracking-tight text-foreground"
-          >
-            Recent Requests
-          </h2>
-        </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
+        <h2
+          id="recent-requests-heading"
+          className="type-section-title text-foreground"
+        >
+          Recent Requests
+        </h2>
 
         <div className="flex flex-wrap items-center gap-3">
-          <span className="font-mono text-xs text-muted-foreground">
+          <span className="type-technical-label text-muted-foreground">
             Newest {MAX_RECENT_REQUESTS} from up to{" "}
             {MAX_RECENT_REQUESTS_ENDPOINTS} recently created endpoints
           </span>
           <Link
             href="/endpoints"
-            className="font-mono text-xs font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+            className="text-xs font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
           >
             View endpoints
           </Link>
@@ -116,11 +111,11 @@ export function RecentRequestsPanel({
       </div>
 
       {!projectId ? (
-        <div className="border border-border bg-surface-elevated p-6 text-center">
-          <h3 className="font-display text-base font-semibold text-foreground">
+        <div className="py-6 text-center">
+          <h3 className="type-card-title text-foreground">
             No project selected
           </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          <p className="type-supporting mx-auto mt-1 max-w-md">
             Select a project to review its recent mock requests.
           </p>
         </div>
@@ -132,7 +127,7 @@ export function RecentRequestsPanel({
           Loading recent requests...
         </div>
       ) : error ? (
-        <div className="space-y-4 border border-error/40 bg-error/10 p-4">
+        <div className="mt-4 space-y-4 border border-error-border bg-error-bg p-4">
           <p role="alert" className="text-sm text-error">
             {error}
           </p>
@@ -141,21 +136,21 @@ export function RecentRequestsPanel({
           </Button>
         </div>
       ) : endpointsUnavailable ? (
-        <div className="border border-border bg-surface-elevated p-6 text-center">
-          <h3 className="font-display text-base font-semibold text-foreground">
+        <div className="py-6 text-center">
+          <h3 className="type-card-title text-foreground">
             Endpoint data unavailable
           </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          <p className="type-supporting mx-auto mt-1 max-w-md">
             Recent requests appear after the endpoint list loads. Use the
             Endpoints section to retry.
           </p>
         </div>
       ) : !hasEndpoints ? (
-        <div className="border border-border bg-surface-elevated p-6 text-center">
-          <h3 className="font-display text-base font-semibold text-foreground">
+        <div className="py-6 text-center">
+          <h3 className="type-card-title text-foreground">
             No endpoints yet
           </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          <p className="type-supporting mx-auto mt-1 max-w-md">
             Create an endpoint in{" "}
             <span className="font-medium text-foreground">
               {projectName ?? "this project"}
@@ -164,50 +159,50 @@ export function RecentRequestsPanel({
           </p>
         </div>
       ) : visibleRecords.length === 0 ? (
-        <div className="border border-border bg-surface-elevated p-6 text-center">
-          <h3 className="font-display text-base font-semibold text-foreground">
+        <div className="py-6 text-center">
+          <h3 className="type-card-title text-foreground">
             No recent requests yet
           </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          <p className="type-supporting mx-auto mt-1 max-w-md">
             Requests sent to this project&apos;s mock endpoints will appear
             here.
           </p>
           <div className="mt-4">
             <Link
               href="/tester"
-              className="inline-flex h-8 items-center justify-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:border-primary/70 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="inline-flex h-8 items-center justify-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover"
             >
               Test Request
             </Link>
           </div>
         </div>
       ) : (
-        <div className="shadowapi-scrollbar overflow-x-auto border border-border">
+        <div className="shadowapi-scrollbar mt-4 w-full overflow-x-auto">
           <table
             aria-label="Recent requests sample"
             className="w-full min-w-[720px] border-collapse text-left text-sm"
           >
             <thead>
-              <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+              <tr className="border-b border-border bg-surface-elevated text-left">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Endpoint
                 </th>
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Method
                 </th>
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Path
                 </th>
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Status
                 </th>
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Failure
                 </th>
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Duration
                 </th>
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Timestamp
                 </th>
               </tr>
@@ -216,28 +211,28 @@ export function RecentRequestsPanel({
               {visibleRecords.map((record) => (
                 <tr
                   key={record.id}
-                  className="transition-colors hover:bg-surface-elevated/60"
+                  className="transition-colors hover:bg-surface-hover"
                 >
-                  <td className="px-3 py-3.5 font-medium text-foreground 2xl:px-4">
+                  <td className="px-3 py-3.5 font-medium text-foreground">
                     {endpointNames.get(record.endpointId) ??
                       UNKNOWN_ENDPOINT_NAME}
                   </td>
-                  <td className="px-3 py-3.5 whitespace-nowrap 2xl:px-4">
+                  <td className="px-3 py-3.5 whitespace-nowrap">
                     <Badge variant="info">{record.httpMethod}</Badge>
                   </td>
-                  <td className="px-3 py-3.5 2xl:px-4">
-                    <code className="inline-block max-w-[220px] break-all font-mono text-xs text-foreground">
+                  <td className="px-3 py-3.5">
+                    <code className="type-code inline-block max-w-[220px] break-all text-foreground">
                       {record.path}
                     </code>
                   </td>
-                  <td className="px-3 py-3.5 whitespace-nowrap 2xl:px-4">
+                  <td className="px-3 py-3.5 whitespace-nowrap">
                     <Badge variant={statusBadgeVariant(record.statusCode)}>
                       {record.statusCode !== null
                         ? `HTTP ${record.statusCode}`
                         : "No response"}
                     </Badge>
                   </td>
-                  <td className="px-3 py-3.5 whitespace-nowrap 2xl:px-4">
+                  <td className="px-3 py-3.5 whitespace-nowrap">
                     {record.failureType ? (
                       <Badge variant="warning">
                         {formatFailureType(record.failureType)}
@@ -248,10 +243,10 @@ export function RecentRequestsPanel({
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-3.5 whitespace-nowrap font-mono text-xs text-foreground 2xl:px-4">
+                  <td className="type-code px-3 py-3.5 text-foreground whitespace-nowrap">
                     {record.durationMs} ms
                   </td>
-                  <td className="px-3 py-3.5 whitespace-nowrap font-mono text-xs text-muted-foreground 2xl:px-4">
+                  <td className="type-code px-3 py-3.5 text-muted-foreground whitespace-nowrap">
                     {formatEndpointTimestamp(record.createdAt)}
                   </td>
                 </tr>

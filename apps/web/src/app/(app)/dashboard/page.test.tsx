@@ -522,12 +522,12 @@ describe("DashboardPage", () => {
       within(heroQuickActions).getByRole("button", { name: "Create Endpoint" }),
     ).toBeDefined();
 
-    // Test Request navigates to /tester with focus-visible styling and without Coming soon indication
+    // Test Request navigates to /tester without Coming soon indication
     const testRequestLink = within(heroQuickActions).getByRole("link", {
       name: "Test Request",
     });
     expect(testRequestLink.getAttribute("href")).toBe("/tester");
-    expect(testRequestLink.className).toContain("focus-visible:outline-primary");
+    expect(testRequestLink.className).not.toContain("hover:border-primary/70");
     expect(screen.queryByText("Coming soon")).toBeNull();
 
     // Create Project opens shared project dialog

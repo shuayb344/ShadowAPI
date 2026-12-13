@@ -567,17 +567,12 @@ export default function DashboardPage() {
   const user = session?.user;
 
   return (
-    <div className="space-y-8">
-      <section className="clip-angular border border-border bg-surface p-6 sm:p-7 lg:p-8">
+    <div className="space-y-6">
+      <section className="border-b border-border pb-6">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-              Overview
-            </p>
-            <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-              Dashboard
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <h1 className="type-page-title text-foreground">Dashboard</h1>
+            <p className="type-supporting mt-2">
               Welcome back
               {user ? (
                 <>
@@ -621,7 +616,7 @@ export default function DashboardPage() {
 
               <Link
                 href="/tester"
-                className="inline-flex h-8 w-full items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:border-primary/70 hover:bg-surface active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:w-auto"
+                className="inline-flex h-8 w-full items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover sm:w-auto"
               >
                 <TerminalIcon />
                 <span>Test Request</span>
@@ -632,16 +627,16 @@ export default function DashboardPage() {
       </section>
 
       {isProjectsLoading && projects.length === 0 ? (
-        <section className="border border-border bg-surface p-6 clip-angular">
+        <section>
           <div
             role="status"
-            className="text-sm font-medium text-muted-foreground"
+            className="py-2 text-sm font-medium text-muted-foreground"
           >
             Loading projects...
           </div>
         </section>
       ) : projectsError && projects.length === 0 ? (
-        <section className="space-y-4 border border-error/40 bg-error/10 p-6 clip-angular">
+        <section className="space-y-4 border border-error-border bg-error-bg p-4">
           <p role="alert" className="text-sm text-error">
             {projectsError}
           </p>
@@ -671,7 +666,7 @@ export default function DashboardPage() {
             onRetryEndpoints={handleRetryEndpoints}
           />
 
-          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12 2xl:gap-8">
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
             <RecentProjectsPanel
               projects={projects}
               activeProjectId={activeProjectId}

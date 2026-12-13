@@ -62,9 +62,9 @@ function CheckIcon() {
 }
 
 /**
- * Renders Section 03 (Endpoints) on the dashboard overview, showing up to six
- * endpoints for the active project with inline Public ID copy controls and
- * deep links to Routes and Request History sections.
+ * Renders Endpoints on the dashboard overview, showing up to six endpoints
+ * for the active project with inline Public ID copy controls and deep links
+ * to Routes and Request History sections.
  */
 export function DashboardEndpointsPanel({
   projectId,
@@ -162,31 +162,26 @@ export function DashboardEndpointsPanel({
   return (
     <section
       aria-labelledby="dashboard-endpoints-heading"
-      className="xl:col-span-7 2xl:col-span-8 min-w-0 clip-angular-lg flex flex-col gap-6 border border-border bg-surface p-6 lg:p-7"
+      className="min-w-0 border border-border bg-surface p-5 xl:col-span-7 2xl:col-span-8"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div className="flex items-center gap-3">
-          <span className="border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold tracking-[0.12em] text-primary">
-            03
-          </span>
-          <h2
-            id="dashboard-endpoints-heading"
-            className="font-display text-xl font-bold tracking-tight text-foreground"
-          >
-            Endpoints
-          </h2>
-        </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+        <h2
+          id="dashboard-endpoints-heading"
+          className="type-section-title text-foreground"
+        >
+          Endpoints
+        </h2>
 
         {!isLoading && !error && (
           <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-muted-foreground">
+            <span className="type-technical-label text-muted-foreground">
               Showing {NUMBER_FORMATTER.format(visibleEndpoints.length)} of{" "}
               {NUMBER_FORMATTER.format(endpoints.length)}
             </span>
             {hasMoreEndpoints && (
               <Link
                 href="/endpoints"
-                className="font-mono text-xs font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+                className="text-xs font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
               >
                 View all
               </Link>
@@ -203,7 +198,7 @@ export function DashboardEndpointsPanel({
           Loading endpoints summary...
         </div>
       ) : error ? (
-        <div className="space-y-4 border border-error/40 bg-error/10 p-4">
+        <div className="mt-4 space-y-4 border border-error-border bg-error-bg p-4">
           <p role="alert" className="text-sm text-error">
             {error}
           </p>
@@ -212,11 +207,11 @@ export function DashboardEndpointsPanel({
           </Button>
         </div>
       ) : visibleEndpoints.length === 0 ? (
-        <div className="border border-border bg-surface-elevated p-8 text-center">
-          <h3 className="font-display text-base font-semibold text-foreground">
+        <div className="py-6 text-center">
+          <h3 className="type-card-title text-foreground">
             No endpoints yet
           </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          <p className="type-supporting mx-auto mt-1 max-w-md">
             Create an endpoint in{" "}
             <span className="font-medium text-foreground">
               {projectName ?? "this project"}
@@ -235,25 +230,25 @@ export function DashboardEndpointsPanel({
           </div>
         </div>
       ) : (
-        <div className="w-full overflow-x-auto border border-border">
+        <div className="shadowapi-scrollbar mt-4 w-full overflow-x-auto">
           <table
             aria-label="Endpoints summary"
             className="w-full min-w-[480px] border-collapse text-left text-sm"
           >
             <thead>
-              <tr className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+              <tr className="border-b border-border bg-surface-elevated text-left">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Endpoint Name
                 </th>
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Public ID
                 </th>
-                <th scope="col" className="px-3 py-3.5 font-medium 2xl:px-4">
+                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
                   Status
                 </th>
                 <th
                   scope="col"
-                  className="px-3 py-3.5 text-right font-medium 2xl:px-4"
+                  className="type-technical-label px-3 py-3 text-right font-semibold"
                 >
                   Quick Actions
                 </th>
@@ -271,15 +266,15 @@ export function DashboardEndpointsPanel({
                 return (
                   <tr
                     key={endpoint.id}
-                    className="transition-colors hover:bg-surface-elevated/60"
+                    className="transition-colors hover:bg-surface-hover"
                   >
-                    <td className="px-3 py-3.5 font-medium text-foreground 2xl:px-4">
+                    <td className="px-3 py-3.5 font-medium text-foreground">
                       {endpoint.name}
                     </td>
 
-                    <td className="px-3 py-3.5 2xl:px-4">
+                    <td className="px-3 py-3.5">
                       <div className="inline-flex items-center gap-2">
-                        <div className="inline-flex items-center gap-1.5 border border-border bg-background px-2 py-1 font-mono text-xs text-foreground">
+                        <div className="inline-flex items-center gap-1.5 bg-surface-inset px-2 py-1 text-xs text-foreground">
                           <code>{endpoint.publicId}</code>
                           <button
                             type="button"
@@ -287,7 +282,7 @@ export function DashboardEndpointsPanel({
                             onClick={() =>
                               void handleCopyPublicId(endpoint.publicId)
                             }
-                            className="cursor-pointer text-muted-foreground transition-colors hover:text-primary focus-visible:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="cursor-pointer p-0.5 text-muted-foreground transition-colors hover:text-primary"
                           >
                             {isCopied ? <CheckIcon /> : <CopyIcon />}
                           </button>
@@ -295,7 +290,7 @@ export function DashboardEndpointsPanel({
                         {isCopied && (
                           <span
                             role="status"
-                            className="font-mono text-xs text-success"
+                            className="text-xs font-medium text-success"
                           >
                             Copied
                           </span>
@@ -303,7 +298,7 @@ export function DashboardEndpointsPanel({
                         {isCopyFailed && (
                           <span
                             role="status"
-                            className="font-mono text-xs text-error"
+                            className="text-xs font-medium text-error"
                           >
                             Copy failed
                           </span>
@@ -311,26 +306,25 @@ export function DashboardEndpointsPanel({
                       </div>
                     </td>
 
-                    <td className="px-3 py-3.5 2xl:px-4">
+                    <td className="px-3 py-3.5">
                       <Badge
                         variant={endpoint.isEnabled ? "success" : "outline"}
-                        className="clip-angular-sm"
                       >
                         {endpoint.isEnabled ? "Enabled" : "Disabled"}
                       </Badge>
                     </td>
 
-                    <td className="px-3 py-3.5 text-right 2xl:px-4">
+                    <td className="px-3 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
                         <Link
                           href={`/endpoints/${endpoint.id}#endpoint-routes-heading`}
-                          className="inline-flex h-8 items-center border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                          className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
                         >
                           Routes
                         </Link>
                         <Link
                           href={`/endpoints/${endpoint.id}#request-history-heading`}
-                          className="inline-flex h-8 items-center border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                          className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
                         >
                           History
                         </Link>
