@@ -4,6 +4,17 @@ const BETTER_AUTH_URL_ENV = "BETTER_AUTH_URL";
 const BETTER_AUTH_SECRET_ENV = "BETTER_AUTH_SECRET";
 const GOOGLE_CLIENT_ID_ENV = "GOOGLE_CLIENT_ID";
 const GOOGLE_CLIENT_SECRET_ENV = "GOOGLE_CLIENT_SECRET";
+const FRONTEND_URL_ENV = "FRONTEND_URL";
+const MCP_RESOURCE_URL_ENV = "MCP_RESOURCE_URL";
+const API_RESOURCE_URL_ENV = "API_RESOURCE_URL";
+const AUTH_COOKIE_DOMAIN_ENV = "AUTH_COOKIE_DOMAIN";
+const MCP_ACCESS_TOKEN_EXPIRES_IN_ENV = "MCP_ACCESS_TOKEN_EXPIRES_IN";
+
+export const DEFAULT_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 600;
+export const MIN_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 300;
+export const MAX_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 900;
+export const DELEGATED_API_ACCESS_TOKEN_TTL_SECONDS = 60;
+const DEFAULT_DEV_MCP_RESOURCE_URL = "http://localhost:3002";
 
 const MIN_AUTH_SECRET_BYTES = 32;
 const AUTH_SECRET_PLACEHOLDERS = new Set([
@@ -16,13 +27,30 @@ export interface GoogleCredentials {
   clientSecret: string;
 }
 
+export interface OAuthConfig {
+  /** Absolute frontend origin used for login/consent redirects and trustedOrigins. */
+  frontendUrl: string;
+  /** Canonical MCP protected resource identifier (RFC 8707 / RFC 9728). */
+  mcpResourceUrl: string;
+  /** Canonical REST API resource identifier (RFC 8707). */
+  apiResourceUrl: string;
+  /** Optional cross-subdomain cookie domain (e.g. `.shadowapi.com`). */
+  cookieDomain: string | null;
+  /** MCP access token lifetime in seconds (300..900, default 600). */
+  mcpAccessTokenExpiresIn: number;
+  /** Delegated API access token lifetime in seconds (fixed 60). */
+  apiAccessTokenExpiresIn: number;
+}
+
 export interface AuthConfig {
-  /** Absolute frontend origin used as Better Auth's `baseURL`. */
+  /** Absolute authorization server / API origin used as Better Auth's `baseURL`. */
   baseUrl: string;
   /** Private signing/encryption secret. Never logged or included in errors. */
   secret: string;
   /** `null` when Google sign-in is not configured. */
   google: GoogleCredentials | null;
+  /** OAuth 2.1, MCP, and cross-subdomain cookie settings. */
+  oauth?: OAuthConfig;
 }
 
 function readRequiredValue(name: string, env: NodeJS.ProcessEnv): string {
@@ -79,43 +107,174 @@ function readSecret(env: NodeJS.ProcessEnv): string {
   return raw;
 }
 
-function readBaseUrl(env: NodeJS.ProcessEnv, mode: NodeEnv): string {
-  const value = readRequiredValue(BETTER_AUTH_URL_ENV, env);
+function isLoopbackHostname(hostname: string): boolean {
+  if (hostname === "localhost" || hostname === "[::1]") {
+    return true;
+  }
+  const parts = hostname.split(".");
+  return (
+    parts.length === 4 &&
+    parts[0] === "127" &&
+    parts.every((part) => /^\d+$/.test(part) && Number(part) <= 255)
+  );
+}
 
+function validateOriginUrl(
+  envName: string,
+  value: string,
+  mode: NodeEnv,
+  options: { allowLoopbackHttpOnly?: boolean } = {},
+): string {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`${BETTER_AUTH_URL_ENV} must be a valid absolute URL`);
+    throw new Error(`${envName} must be a valid absolute URL`);
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error(`${BETTER_AUTH_URL_ENV} must use the http or https protocol`);
+    throw new Error(`${envName} must use the http or https protocol`);
   }
 
   if (mode === "production" && url.protocol !== "https:") {
-    throw new Error(`${BETTER_AUTH_URL_ENV} must use https in production`);
+    throw new Error(`${envName} must use https in production`);
   }
 
-  if (url.username || url.password) {
-    throw new Error(`${BETTER_AUTH_URL_ENV} must not include credentials`);
-  }
-
-  if (url.pathname !== "/") {
-    throw new Error(`${BETTER_AUTH_URL_ENV} must be an origin without a path`);
-  }
-
-  if (url.search) {
+  if (
+    options.allowLoopbackHttpOnly &&
+    url.protocol === "http:" &&
+    !isLoopbackHostname(url.hostname)
+  ) {
     throw new Error(
-      `${BETTER_AUTH_URL_ENV} must not include a query string`,
+      `${envName} must use https (http is allowed only for localhost/loopback hosts)`,
     );
   }
 
+  if (url.username || url.password) {
+    throw new Error(`${envName} must not include credentials`);
+  }
+
+  if (url.pathname !== "/") {
+    throw new Error(`${envName} must be an origin without a path`);
+  }
+
+  if (url.search) {
+    throw new Error(`${envName} must not include a query string`);
+  }
+
   if (url.hash) {
-    throw new Error(`${BETTER_AUTH_URL_ENV} must not include a fragment`);
+    throw new Error(`${envName} must not include a fragment`);
   }
 
   return url.origin;
+}
+
+function readBaseUrl(env: NodeJS.ProcessEnv, mode: NodeEnv): string {
+  const value = readRequiredValue(BETTER_AUTH_URL_ENV, env);
+  return validateOriginUrl(BETTER_AUTH_URL_ENV, value, mode);
+}
+
+function readOAuthOrigin(
+  envName: string,
+  env: NodeJS.ProcessEnv,
+  mode: NodeEnv,
+  fallback: string,
+  options: { allowLoopbackHttpOnly?: boolean } = {},
+): string {
+  const raw = readOptionalValue(envName, env);
+  if (!raw) {
+    if (mode === "production") {
+      throw new Error(`${envName} is not set`);
+    }
+    return fallback;
+  }
+
+  return validateOriginUrl(envName, raw, mode, options);
+}
+
+function readAuthCookieDomain(
+  env: NodeJS.ProcessEnv,
+  mode: NodeEnv,
+): string | null {
+  const raw = readOptionalValue(AUTH_COOKIE_DOMAIN_ENV, env);
+  if (!raw) {
+    return null;
+  }
+
+  if (
+    /\s/.test(raw) ||
+    raw.includes("://") ||
+    raw.includes("/") ||
+    raw.includes(":")
+  ) {
+    throw new Error(
+      `${AUTH_COOKIE_DOMAIN_ENV} must be a bare domain name without protocol, port, or path`,
+    );
+  }
+
+  const trimmedLeadingDot = raw.startsWith(".") ? raw.slice(1) : raw;
+  if (
+    trimmedLeadingDot.length === 0 ||
+    trimmedLeadingDot.endsWith(".") ||
+    trimmedLeadingDot.includes("..") ||
+    !trimmedLeadingDot.includes(".")
+  ) {
+    throw new Error(
+      `${AUTH_COOKIE_DOMAIN_ENV} must be a valid domain (e.g. .shadowapi.com)`,
+    );
+  }
+
+  if (
+    mode === "production" &&
+    (trimmedLeadingDot === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(trimmedLeadingDot))
+  ) {
+    throw new Error(
+      `${AUTH_COOKIE_DOMAIN_ENV} must not be localhost or an IP address in production`,
+    );
+  }
+
+  return raw.toLowerCase();
+}
+
+function isHostWithinCookieDomain(
+  hostname: string,
+  cookieDomain: string,
+): boolean {
+  const normalizedHost = hostname.toLowerCase();
+  const normalizedDomain = cookieDomain.startsWith(".")
+    ? cookieDomain.slice(1).toLowerCase()
+    : cookieDomain.toLowerCase();
+
+  return (
+    normalizedHost === normalizedDomain ||
+    normalizedHost.endsWith(`.${normalizedDomain}`)
+  );
+}
+
+function readMcpAccessTokenExpiresIn(env: NodeJS.ProcessEnv): number {
+  const raw = readOptionalValue(MCP_ACCESS_TOKEN_EXPIRES_IN_ENV, env);
+  if (!raw) {
+    return DEFAULT_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS;
+  }
+
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(
+      `${MCP_ACCESS_TOKEN_EXPIRES_IN_ENV} must be an integer between ${MIN_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS} and ${MAX_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS}`,
+    );
+  }
+
+  const parsed = Number(raw);
+  if (
+    !Number.isSafeInteger(parsed) ||
+    parsed < MIN_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS ||
+    parsed > MAX_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS
+  ) {
+    throw new Error(
+      `${MCP_ACCESS_TOKEN_EXPIRES_IN_ENV} must be an integer between ${MIN_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS} and ${MAX_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS}`,
+    );
+  }
+
+  return parsed;
 }
 
 /**
@@ -156,10 +315,43 @@ export function getAuthConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): AuthConfig {
   const mode = getNodeEnv(env);
+  const baseUrl = readBaseUrl(env, mode);
+  const secret = readSecret(env);
+  const google = readGoogleCredentials(env);
+  const frontendUrl = readOAuthOrigin(FRONTEND_URL_ENV, env, mode, baseUrl);
+  const cookieDomain = readAuthCookieDomain(env, mode);
+
+  if (cookieDomain !== null) {
+    const baseHostname = new URL(baseUrl).hostname;
+    const frontendHostname = new URL(frontendUrl).hostname;
+
+    if (
+      !isHostWithinCookieDomain(baseHostname, cookieDomain) ||
+      !isHostWithinCookieDomain(frontendHostname, cookieDomain)
+    ) {
+      throw new Error(
+        `${AUTH_COOKIE_DOMAIN_ENV} must be a parent domain of both ${BETTER_AUTH_URL_ENV} and ${FRONTEND_URL_ENV}`,
+      );
+    }
+  }
 
   return {
-    baseUrl: readBaseUrl(env, mode),
-    secret: readSecret(env),
-    google: readGoogleCredentials(env),
+    baseUrl,
+    secret,
+    google,
+    oauth: {
+      frontendUrl,
+      mcpResourceUrl: readOAuthOrigin(
+        MCP_RESOURCE_URL_ENV,
+        env,
+        mode,
+        DEFAULT_DEV_MCP_RESOURCE_URL,
+        { allowLoopbackHttpOnly: true },
+      ),
+      apiResourceUrl: readOAuthOrigin(API_RESOURCE_URL_ENV, env, mode, baseUrl),
+      cookieDomain,
+      mcpAccessTokenExpiresIn: readMcpAccessTokenExpiresIn(env),
+      apiAccessTokenExpiresIn: DELEGATED_API_ACCESS_TOKEN_TTL_SECONDS,
+    },
   };
 }

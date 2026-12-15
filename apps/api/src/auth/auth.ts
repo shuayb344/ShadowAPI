@@ -1,12 +1,51 @@
 import { betterAuth } from "better-auth";
+import { jwt } from "better-auth/plugins";
 import {
   drizzleAdapter,
   type DB as DrizzleAdapterDB,
 } from "@better-auth/drizzle-adapter";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 
 import type { Database } from "../db/client.js";
 import { VERIFIED_CLIENT_IP_HEADER } from "./client-ip-signature.js";
-import type { AuthConfig, GoogleCredentials } from "./config.js";
+import {
+  DELEGATED_API_ACCESS_TOKEN_TTL_SECONDS,
+  DEFAULT_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
+  type AuthConfig,
+  type GoogleCredentials,
+  type OAuthConfig,
+} from "./config.js";
+
+/**
+ * Approved ShadowAPI OAuth 2.1 resource scopes (excludes `openid` and
+ * `offline_access` per approved architecture).
+ */
+export const SHADOWAPI_OAUTH_SCOPES = [
+  "projects:read",
+  "projects:write",
+  "endpoints:read",
+  "endpoints:write",
+  "routes:read",
+  "routes:write",
+  "scenarios:read",
+  "scenarios:write",
+  "history:read",
+] as const;
+
+function resolveOAuthConfig(config: AuthConfig): OAuthConfig {
+  return (
+    config.oauth ?? {
+      frontendUrl: config.baseUrl,
+      mcpResourceUrl: "http://localhost:3002",
+      apiResourceUrl: config.baseUrl,
+      cookieDomain: null,
+      mcpAccessTokenExpiresIn: DEFAULT_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
+      apiAccessTokenExpiresIn: DELEGATED_API_ACCESS_TOKEN_TTL_SECONDS,
+    }
+  );
+}
 
 /**
  * Builds a Better Auth instance backed by the supplied Drizzle database.
@@ -29,9 +68,16 @@ import type { AuthConfig, GoogleCredentials } from "./config.js";
  * performs no database I/O.
  */
 export function createAuth(db: Database, config: AuthConfig) {
+  const oauth = resolveOAuthConfig(config);
+  const trustedOrigins = Array.from(
+    new Set([config.baseUrl, oauth.frontendUrl]),
+  );
+
   return betterAuth({
     secret: config.secret,
     baseURL: config.baseUrl,
+    trustedOrigins,
+    disabledPaths: ["/token"],
     database: drizzleAdapter(db as unknown as DrizzleAdapterDB, {
       provider: "pg",
       schemaName: "auth",
@@ -46,6 +92,14 @@ export function createAuth(db: Database, config: AuthConfig) {
       ipAddress: {
         ipAddressHeaders: [VERIFIED_CLIENT_IP_HEADER],
       },
+      ...(oauth.cookieDomain
+        ? {
+            crossSubDomainCookies: {
+              enabled: true,
+              domain: oauth.cookieDomain,
+            },
+          }
+        : {}),
     },
     // Replaced by category-based Express rate limiting ahead of toNodeHandler.
     rateLimit: {
@@ -54,6 +108,45 @@ export function createAuth(db: Database, config: AuthConfig) {
     telemetry: {
       enabled: false,
     },
+    plugins: [
+      jwt({
+        disableSettingJwtHeader: true,
+        jwks: {
+          keyPairConfig: {
+            alg: "EdDSA",
+            crv: "Ed25519",
+          },
+        },
+        jwt: {
+          issuer: config.baseUrl,
+        },
+      }),
+      mcp({
+        loginPage: `${oauth.frontendUrl}/sign-in`,
+        consentPage: `${oauth.frontendUrl}/consent`,
+        resource: oauth.mcpResourceUrl,
+        resources: [
+          {
+            identifier: oauth.mcpResourceUrl,
+            name: "ShadowAPI MCP",
+            accessTokenTtl: oauth.mcpAccessTokenExpiresIn,
+          },
+          {
+            identifier: oauth.apiResourceUrl,
+            name: "ShadowAPI REST API",
+            accessTokenTtl: oauth.apiAccessTokenExpiresIn,
+          },
+        ],
+        accessTokenExpiresIn: oauth.mcpAccessTokenExpiresIn,
+        scopes: [...SHADOWAPI_OAUTH_SCOPES],
+        allowDynamicClientRegistration: false,
+        allowUnauthenticatedClientRegistration: false,
+      }),
+      cimd({
+        fetchClientMetadataResource,
+        metadataProfile: "mcp-2026-07-28",
+      }),
+    ],
     ...(config.google ? { socialProviders: toSocialProviders(config.google) } : {}),
   });
 }

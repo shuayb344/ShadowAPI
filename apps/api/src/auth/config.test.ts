@@ -22,6 +22,14 @@ describe("getAuthConfig", () => {
       baseUrl: "http://localhost:3000",
       secret: VALID_SECRET,
       google: null,
+      oauth: {
+        frontendUrl: "http://localhost:3000",
+        mcpResourceUrl: "http://localhost:3002",
+        apiResourceUrl: "http://localhost:3000",
+        cookieDomain: null,
+        mcpAccessTokenExpiresIn: 600,
+        apiAccessTokenExpiresIn: 60,
+      },
     });
   });
 
@@ -280,20 +288,185 @@ describe("getAuthConfig", () => {
   });
 
   it("accepts an HTTPS origin in production", () => {
-    expect(
+    const config = getAuthConfig(
+      env({
+        ...validEnv,
+        NODE_ENV: "production",
+        BETTER_AUTH_URL: "https://api.example.com",
+        FRONTEND_URL: "https://app.example.com",
+        MCP_RESOURCE_URL: "https://mcp.example.com",
+        API_RESOURCE_URL: "https://api.example.com",
+        AUTH_COOKIE_DOMAIN: ".example.com",
+      }),
+    );
+    expect(config.baseUrl).toBe("https://api.example.com");
+    expect(config.oauth).toEqual({
+      frontendUrl: "https://app.example.com",
+      mcpResourceUrl: "https://mcp.example.com",
+      apiResourceUrl: "https://api.example.com",
+      cookieDomain: ".example.com",
+      mcpAccessTokenExpiresIn: 600,
+      apiAccessTokenExpiresIn: 60,
+    });
+  });
+
+  it("requires FRONTEND_URL, MCP_RESOURCE_URL, and API_RESOURCE_URL in production", () => {
+    const baseProd = {
+      ...validEnv,
+      NODE_ENV: "production",
+      BETTER_AUTH_URL: "https://api.example.com",
+      FRONTEND_URL: "https://app.example.com",
+      MCP_RESOURCE_URL: "https://mcp.example.com",
+      API_RESOURCE_URL: "https://api.example.com",
+    };
+
+    for (const missingKey of [
+      "FRONTEND_URL",
+      "MCP_RESOURCE_URL",
+      "API_RESOURCE_URL",
+    ] as const) {
+      const copy = { ...baseProd };
+      delete copy[missingKey];
+      expect(() => getAuthConfig(env(copy))).toThrow(
+        new RegExp(`${missingKey} is not set`),
+      );
+    }
+  });
+
+  it("rejects non-loopback HTTP MCP_RESOURCE_URL and invalid AUTH_COOKIE_DOMAIN", () => {
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          MCP_RESOURCE_URL: "http://mcp.example.com",
+        }),
+      ),
+    ).toThrow(/MCP_RESOURCE_URL must use https/);
+
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          AUTH_COOKIE_DOMAIN: "https://shadowapi.com",
+        }),
+      ),
+    ).toThrow(/AUTH_COOKIE_DOMAIN must be a bare domain/);
+
+    expect(() =>
       getAuthConfig(
         env({
           ...validEnv,
           NODE_ENV: "production",
-          BETTER_AUTH_URL: "https://shadowapi.example.com",
+          BETTER_AUTH_URL: "https://api.example.com",
+          FRONTEND_URL: "https://app.example.com",
+          MCP_RESOURCE_URL: "https://mcp.example.com",
+          API_RESOURCE_URL: "https://api.example.com",
+          AUTH_COOKIE_DOMAIN: "127.0.0.1",
         }),
-      ).baseUrl,
-    ).toBe("https://shadowapi.example.com");
+      ),
+    ).toThrow(/AUTH_COOKIE_DOMAIN must not be localhost or an IP address/);
+  });
+
+  it("validates MCP_ACCESS_TOKEN_EXPIRES_IN bounds (300..900)", () => {
+    expect(
+      getAuthConfig(env({ ...validEnv, MCP_ACCESS_TOKEN_EXPIRES_IN: "900" }))
+        .oauth?.mcpAccessTokenExpiresIn,
+    ).toBe(900);
+
+    for (const invalid of ["299", "901", "abc"]) {
+      expect(() =>
+        getAuthConfig(env({ ...validEnv, MCP_ACCESS_TOKEN_EXPIRES_IN: invalid })),
+      ).toThrow(/MCP_ACCESS_TOKEN_EXPIRES_IN must be an integer between 300 and 900/);
+    }
   });
 
   it("does not require a database connection", () => {
     // This module reads only the provided environment object; passing one
     // explicitly proves no process environment or connection is involved.
     expect(getAuthConfig(env(validEnv)).baseUrl).toBe("http://localhost:3000");
+  });
+
+  it("validates AUTH_COOKIE_DOMAIN as a true parent domain of both BETTER_AUTH_URL and FRONTEND_URL", () => {
+    const validWithLeadingDot = getAuthConfig(
+      env({
+        ...validEnv,
+        NODE_ENV: "production",
+        BETTER_AUTH_URL: "https://api.shadowapi.com",
+        FRONTEND_URL: "https://app.shadowapi.com",
+        MCP_RESOURCE_URL: "https://mcp.shadowapi.com",
+        API_RESOURCE_URL: "https://api.shadowapi.com",
+        AUTH_COOKIE_DOMAIN: ".SHADOWAPI.COM",
+      }),
+    );
+    expect(validWithLeadingDot.oauth?.cookieDomain).toBe(".shadowapi.com");
+
+    const validWithoutLeadingDot = getAuthConfig(
+      env({
+        ...validEnv,
+        BETTER_AUTH_URL: "https://api.shadowapi.com",
+        FRONTEND_URL: "https://shadowapi.com",
+        AUTH_COOKIE_DOMAIN: "shadowapi.com",
+      }),
+    );
+    expect(validWithoutLeadingDot.oauth?.cookieDomain).toBe("shadowapi.com");
+
+    // Unrelated domain
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          BETTER_AUTH_URL: "https://api.shadowapi.com",
+          FRONTEND_URL: "https://app.shadowapi.com",
+          AUTH_COOKIE_DOMAIN: ".other.com",
+        }),
+      ),
+    ).toThrow(/AUTH_COOKIE_DOMAIN must be a parent domain of both/);
+
+    // Matches only BETTER_AUTH_URL, not FRONTEND_URL
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          BETTER_AUTH_URL: "https://api.shadowapi.com",
+          FRONTEND_URL: "https://app.other.com",
+          AUTH_COOKIE_DOMAIN: ".shadowapi.com",
+        }),
+      ),
+    ).toThrow(/AUTH_COOKIE_DOMAIN must be a parent domain of both/);
+
+    // Matches only FRONTEND_URL, not BETTER_AUTH_URL
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          BETTER_AUTH_URL: "https://api.other.com",
+          FRONTEND_URL: "https://app.shadowapi.com",
+          AUTH_COOKIE_DOMAIN: ".shadowapi.com",
+        }),
+      ),
+    ).toThrow(/AUTH_COOKIE_DOMAIN must be a parent domain of both/);
+
+    // Rejects lookalike / suffix-spoofing hostnames
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          BETTER_AUTH_URL: "https://shadowapi.com.attacker.example",
+          FRONTEND_URL: "https://app.shadowapi.com",
+          AUTH_COOKIE_DOMAIN: ".shadowapi.com",
+        }),
+      ),
+    ).toThrow(/AUTH_COOKIE_DOMAIN must be a parent domain of both/);
+
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          BETTER_AUTH_URL: "https://evilshadowapi.com",
+          FRONTEND_URL: "https://app.shadowapi.com",
+          AUTH_COOKIE_DOMAIN: "shadowapi.com",
+        }),
+      ),
+    ).toThrow(/AUTH_COOKIE_DOMAIN must be a parent domain of both/);
   });
 });

@@ -369,4 +369,114 @@ describeWithDatabase("Better Auth PostgreSQL Integration", () => {
       .where(eq(session.token, registrationToken!));
     expect(localSession?.ipAddress).toBe("127.0.0.1");
   });
+
+  it("serves OAuth authorization server metadata on root /.well-known/oauth-authorization-server (GET, HEAD, 405 on POST)", async () => {
+    const getRes = await request(app).get(
+      "/.well-known/oauth-authorization-server",
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers["content-type"]).toContain("application/json");
+    expect(getRes.body.issuer).toBe("http://localhost:3000");
+    expect(getRes.body.authorization_endpoint).toBe(
+      "http://localhost:3000/api/auth/oauth2/authorize",
+    );
+    expect(getRes.body.token_endpoint).toBe(
+      "http://localhost:3000/api/auth/oauth2/token",
+    );
+    expect(getRes.body.revocation_endpoint).toBe(
+      "http://localhost:3000/api/auth/oauth2/revoke",
+    );
+    expect(getRes.body.introspection_endpoint).toBe(
+      "http://localhost:3000/api/auth/oauth2/introspect",
+    );
+    expect(getRes.body.jwks_uri).toBe(
+      "http://localhost:3000/api/auth/jwks",
+    );
+    expect(getRes.body.client_id_metadata_document_supported).toBe(true);
+    expect(getRes.body.registration_endpoint).toBeUndefined();
+
+    const headRes = await request(app).head(
+      "/.well-known/oauth-authorization-server",
+    );
+    expect(headRes.status).toBe(200);
+
+    const postRes = await request(app).post(
+      "/.well-known/oauth-authorization-server",
+    );
+    expect(postRes.status).toBe(405);
+  });
+
+  it("exposes EdDSA/Ed25519 JWKS at /api/auth/jwks and disables /api/auth/token", async () => {
+    const jwksRes = await request(app).get("/api/auth/jwks");
+    expect(jwksRes.status).toBe(200);
+    expect(Array.isArray(jwksRes.body.keys)).toBe(true);
+    expect(jwksRes.body.keys.length).toBeGreaterThanOrEqual(1);
+    expect(jwksRes.body.keys[0]).toMatchObject({
+      alg: "EdDSA",
+      crv: "Ed25519",
+      kty: "OKP",
+    });
+    expect(typeof jwksRes.body.keys[0].kid).toBe("string");
+
+    // Disabled /api/auth/token must not mint session JWTs
+    const tokenRes = await request(app)
+      .get("/api/auth/token")
+      .set("Cookie", signInCookieHeader);
+    expect(tokenRes.status).toBe(404);
+  });
+
+  it("keeps POST /api/auth/oauth2/token active with OAuth error responses despite disabledPaths: ['/token']", async () => {
+    const res = await request(app)
+      .post("/api/auth/oauth2/token")
+      .type("form")
+      .send({ grant_type: "unsupported_test_grant" });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({
+      error: "unsupported_grant_type",
+    });
+  });
+
+  it("enforces production IP gate on /api/auth/oauth2/consent while keeping root discovery accessible and ignoring spoofed X-Forwarded-For", async () => {
+    const prodAuth = createAuth(connection.db, {
+      baseUrl: "http://localhost:3000",
+      secret: "test-auth-secret-for-integration-tests-only-32chars",
+      google: null,
+    });
+
+    const prodApp = createApp({
+      auth: prodAuth,
+      trustProxy: false,
+      authProxyClientIp: {
+        requireSignedProxyIp: true,
+        secret: "production-ip-signing-secret-at-least-32-bytes!!",
+      },
+    });
+
+    // 1. Browser-proxied consent route requires HMAC headers in production
+    const consentRes = await request(prodApp)
+      .post("/api/auth/oauth2/consent")
+      .send({ accept: true });
+    expect(consentRes.status).toBe(403);
+    expect(consentRes.body).toEqual({
+      error: "Forbidden",
+      message: "Client IP verification failed",
+    });
+
+    // 2. Root OAuth discovery remains accessible without HMAC headers
+    const discoveryRes1 = await request(prodApp)
+      .get("/.well-known/oauth-authorization-server")
+      .set("X-Forwarded-For", "198.51.100.77");
+    expect(discoveryRes1.status).toBe(200);
+    const remaining1 = Number(discoveryRes1.headers["ratelimit-remaining"]);
+
+    // 3. Spoofed X-Forwarded-For does not create a separate IP bucket when trustProxy is false
+    const discoveryRes2 = await request(prodApp)
+      .get("/.well-known/oauth-authorization-server")
+      .set("X-Forwarded-For", "203.0.113.99");
+    expect(discoveryRes2.status).toBe(200);
+    const remaining2 = Number(discoveryRes2.headers["ratelimit-remaining"]);
+
+    expect(remaining2).toBe(remaining1 - 1);
+  });
 });

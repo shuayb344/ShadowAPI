@@ -473,4 +473,81 @@ describe("createAuthClientIpMiddleware", () => {
     });
     expect(logs[1]).not.toHaveProperty("requestId");
   });
+
+  it("exempts narrow public OAuth/JWKS/discovery routes in production while keeping consent and sign-in HMAC-protected", () => {
+    const middleware = createAuthClientIpMiddleware({
+      requireSignedProxyIp: true,
+      secret: SECRET_CURRENT,
+    });
+
+    for (const publicPath of [
+      "/api/auth/oauth2/authorize",
+      "/api/auth/oauth2/token",
+      "/api/auth/oauth2/revoke",
+      "/api/auth/oauth2/introspect",
+      "/api/auth/jwks",
+      "/api/auth/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-authorization-server",
+    ]) {
+      const req = createMockRequest({
+        method: "GET",
+        originalUrl: publicPath,
+        remoteAddress: "198.51.100.20",
+      });
+      const { res, state } = createMockResponse();
+      const next = vi.fn();
+
+      middleware(req, res, next);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(state.statusCode).toBe(200);
+      expect(req.headers[VERIFIED_CLIENT_IP_HEADER]).toBe("198.51.100.20");
+    }
+
+    for (const protectedPath of [
+      "/api/auth/oauth2/consent",
+      "/api/auth/oauth2/continue",
+      "/api/auth/sign-in/email",
+      "/api/auth/get-session",
+    ]) {
+      const req = createMockRequest({
+        method: "POST",
+        originalUrl: protectedPath,
+      });
+      const { res, state } = createMockResponse();
+      const next = vi.fn();
+
+      middleware(req, res, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(state.statusCode).toBe(403);
+    }
+  });
+
+  it("fails closed through HMAC verification on path-traversal, percent-encoded, and extra-segment variations", () => {
+    const middleware = createAuthClientIpMiddleware({
+      requireSignedProxyIp: true,
+      secret: SECRET_CURRENT,
+    });
+
+    for (const trickyPath of [
+      "/api/auth/oauth2/../sign-in/email",
+      "/api/auth/oauth2/%74oken",
+      "/api/auth/oauth2/token/extra",
+    ]) {
+      const req = createMockRequest({
+        method: "POST",
+        originalUrl: trickyPath,
+        url: trickyPath,
+      });
+      const { res, state } = createMockResponse();
+      const next = vi.fn();
+
+      middleware(req, res, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(state.statusCode).toBe(403);
+      expect(state.body).toEqual({
+        error: "Forbidden",
+        message: "Client IP verification failed",
+      });
+    }
+  });
 });

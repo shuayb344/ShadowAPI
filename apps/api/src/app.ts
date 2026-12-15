@@ -122,11 +122,27 @@ export function createApp(options: AppOptions): Express {
 
   // 4. Better Auth handler must be mounted before any body-parsing middleware
   // so the raw request stream is not consumed beforehand.
+  // Root OAuth 2.1 Authorization Server Metadata (RFC 8414) delegates
+  // directly to Better Auth's `handleIssuerMetadataRequest` without
+  // duplicating or manually constructing metadata.
+  const authClientIpMiddleware = createAuthClientIpMiddleware(
+    options.authProxyClientIp,
+  );
+  const authRateLimiter = createAuthRateLimiter(options.authRateLimit);
+  const authNodeHandler = toNodeHandler(options.auth);
+
+  app.all(
+    "/.well-known/oauth-authorization-server",
+    authClientIpMiddleware,
+    authRateLimiter,
+    authNodeHandler,
+  );
+
   app.all(
     "/api/auth/*splat",
-    createAuthClientIpMiddleware(options.authProxyClientIp),
-    createAuthRateLimiter(options.authRateLimit),
-    toNodeHandler(options.auth),
+    authClientIpMiddleware,
+    authRateLimiter,
+    authNodeHandler,
   );
 
   // 5. Liveness and readiness probes (always exempt from /mock rate limiting)

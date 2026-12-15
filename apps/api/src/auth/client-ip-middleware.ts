@@ -18,6 +18,34 @@ const DEFAULT_LOG_THROTTLE_WINDOW_MS = 10_000;
 const MAX_LOG_METHOD_LENGTH = 16;
 const MAX_LOG_PATH_LENGTH = 128;
 
+/**
+ * Exact public OAuth 2.1, JWKS, and discovery paths contacted directly by
+ * external MCP clients or browsers without going through the Next.js Vercel
+ * auth proxy. Browser-proxied routes (including `/api/auth/oauth2/consent`,
+ * `/api/auth/sign-in/*`, and `/api/auth/get-session`) are deliberately excluded
+ * and continue requiring HMAC-signed client-IP headers in production.
+ */
+const PUBLIC_OAUTH_EXACT_PATHS = new Set([
+  "/api/auth/oauth2/authorize",
+  "/api/auth/oauth2/token",
+  "/api/auth/oauth2/revoke",
+  "/api/auth/oauth2/introspect",
+  "/api/auth/jwks",
+  "/api/auth/.well-known/oauth-authorization-server",
+  "/api/auth/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+]);
+
+export function isPublicOAuthPath(pathname: string): boolean {
+  const collapsed = pathname.replace(/\/+/g, "/");
+  const normalized =
+    collapsed.length > 1 && collapsed.endsWith("/")
+      ? collapsed.slice(0, -1)
+      : collapsed;
+  return PUBLIC_OAUTH_EXACT_PATHS.has(normalized.toLowerCase());
+}
+
 export interface AuthProxyIpRejectedLog {
   event: "auth_proxy_ip_rejected";
   reason: VerifyClientIpFailureReason;
@@ -220,13 +248,30 @@ export function createAuthClientIpMiddleware(
       return;
     }
 
+    const pathname = extractCanonicalPathname(req);
+
+    if (isPublicOAuthPath(pathname)) {
+      stripAuthProxyIpHeaders(req);
+      const rawIp =
+        typeof req.ip === "string" && req.ip.length > 0
+          ? req.ip
+          : req.socket?.remoteAddress;
+      const canonicalIp =
+        typeof rawIp === "string" ? canonicalizeIpAddress(rawIp) : null;
+
+      if (canonicalIp) {
+        req.headers[VERIFIED_CLIENT_IP_HEADER] = canonicalIp;
+      }
+      next();
+      return;
+    }
+
     const ipHeader = readRequestHeader(req, CLIENT_IP_HEADER);
     const timestampHeader = readRequestHeader(req, CLIENT_IP_TIMESTAMP_HEADER);
     const signatureHeader = readRequestHeader(req, CLIENT_IP_SIGNATURE_HEADER);
 
     stripAuthProxyIpHeaders(req);
 
-    const pathname = extractCanonicalPathname(req);
     const currentTimeMs = now();
 
     const verification = verifyClientIpSignature({
