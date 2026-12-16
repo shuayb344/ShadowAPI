@@ -8,6 +8,11 @@ import { BrandMark } from "../../components/BrandMark";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { signIn, useSession } from "../../lib/auth-client";
+import {
+  buildAuthSwitchHref,
+  hasSignedOAuthQuery,
+  resolvePostAuthRedirect,
+} from "../../lib/oauth-continuation";
 
 const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -38,12 +43,21 @@ export default function SignInPage() {
     };
   }, []);
 
+  const isOAuthFlow =
+    typeof window !== "undefined" &&
+    hasSignedOAuthQuery(window.location.search);
+
   useEffect(() => {
-    if (!isSessionPending && session?.user && !hasRedirectedRef.current) {
+    if (
+      !isOAuthFlow &&
+      !isSessionPending &&
+      session?.user &&
+      !hasRedirectedRef.current
+    ) {
       hasRedirectedRef.current = true;
       router.replace("/dashboard");
     }
-  }, [isSessionPending, session, router]);
+  }, [isOAuthFlow, isSessionPending, session, router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,6 +108,20 @@ export default function SignInPage() {
         return;
       }
 
+      const search =
+        typeof window !== "undefined" ? window.location.search : "";
+      const next = resolvePostAuthRedirect(response.data, search);
+      if (next.kind === "oauth") {
+        window.location.assign(next.url);
+        return;
+      }
+      if (next.kind === "missing_continuation") {
+        setError(
+          "Unable to continue OAuth authorization. Please restart from the application.",
+        );
+        return;
+      }
+
       router.push("/dashboard");
     } catch {
       if (!isMountedRef.current || requestIdRef.current !== requestId) {
@@ -126,7 +154,7 @@ export default function SignInPage() {
     );
   }
 
-  if (session?.user) {
+  if (!isOAuthFlow && session?.user) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8">
         <div className="w-full max-w-md border border-border bg-surface p-8 text-center clip-angular">
@@ -294,7 +322,10 @@ export default function SignInPage() {
         <p className="border-t border-border pt-4 text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
           <Link
-            href="/sign-up"
+            href={buildAuthSwitchHref(
+              "/sign-up",
+              typeof window !== "undefined" ? window.location.search : "",
+            )}
             className="font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
           >
             Sign up

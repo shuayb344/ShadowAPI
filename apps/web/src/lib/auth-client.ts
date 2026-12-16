@@ -1,3 +1,4 @@
+import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { createAuthClient } from "better-auth/react";
 
 /**
@@ -8,12 +9,13 @@ import { createAuthClient } from "better-auth/react";
  * and are forwarded to the Express API through the Next.js proxy route at
  * `apps/web/src/app/api/auth/[...path]/route.ts` per ADR-004.
  *
- * `changePassword` and `listAccounts` are real Better Auth actions backed by
- * the server's `emailAndPassword` configuration and account records. The
- * server only registers the Google provider when Google credentials exist,
- * and `listAccounts` reports what is actually linked for the signed-in user.
+ * `oauthProviderClient()` preserves signed `oauth_query` parameters from the
+ * browser URL on authentication POST requests so OAuth login/signup flows
+ * continue cleanly via Better Auth's redirect response.
  */
-export const authClient = createAuthClient();
+export const authClient = createAuthClient({
+  plugins: [oauthProviderClient()],
+});
 
 export const {
   signIn,

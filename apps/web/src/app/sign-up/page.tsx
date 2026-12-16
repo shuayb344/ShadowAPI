@@ -8,6 +8,11 @@ import { BrandMark } from "../../components/BrandMark";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { signUp, useSession } from "../../lib/auth-client";
+import {
+  buildAuthSwitchHref,
+  hasSignedOAuthQuery,
+  resolvePostAuthRedirect,
+} from "../../lib/oauth-continuation";
 
 const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_SIGNUP_PASSWORD_LENGTH = 8;
@@ -42,12 +47,21 @@ export default function SignUpPage() {
     };
   }, []);
 
+  const isOAuthFlow =
+    typeof window !== "undefined" &&
+    hasSignedOAuthQuery(window.location.search);
+
   useEffect(() => {
-    if (!isSessionPending && session?.user && !hasRedirectedRef.current) {
+    if (
+      !isOAuthFlow &&
+      !isSessionPending &&
+      session?.user &&
+      !hasRedirectedRef.current
+    ) {
       hasRedirectedRef.current = true;
       router.replace("/dashboard");
     }
-  }, [isSessionPending, session, router]);
+  }, [isOAuthFlow, isSessionPending, session, router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,6 +120,20 @@ export default function SignUpPage() {
         return;
       }
 
+      const search =
+        typeof window !== "undefined" ? window.location.search : "";
+      const next = resolvePostAuthRedirect(response.data, search);
+      if (next.kind === "oauth") {
+        window.location.assign(next.url);
+        return;
+      }
+      if (next.kind === "missing_continuation") {
+        setError(
+          "Unable to continue OAuth authorization. Please restart from the application.",
+        );
+        return;
+      }
+
       router.push("/dashboard");
     } catch {
       if (!isMountedRef.current || requestIdRef.current !== requestId) {
@@ -124,7 +152,7 @@ export default function SignUpPage() {
 
   const statusMessage = isSessionPending
     ? "Checking session..."
-    : session?.user
+    : !isOAuthFlow && session?.user
       ? "Redirecting to dashboard..."
       : null;
 
@@ -325,7 +353,10 @@ export default function SignUpPage() {
         <p className="border-t border-border pt-4 text-center text-sm text-muted-foreground">
           Already have an account?{" "}
           <Link
-            href="/sign-in"
+            href={buildAuthSwitchHref(
+              "/sign-in",
+              typeof window !== "undefined" ? window.location.search : "",
+            )}
             className="font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
           >
             Sign in

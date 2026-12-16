@@ -686,4 +686,112 @@ describe("SignUpPage", () => {
       consoleErrorSpy.mockRestore();
     }
   });
+
+  describe("OAuth continuation", () => {
+    const SIGNED_SEARCH =
+      "?client_id=https%3A%2F%2Fclient.example.com%2Fcimd.json&redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2Fcb&exp=1900000000&ba_param=client_id&ba_param=redirect_uri&sig=synthetic-sig";
+    let originalLocation: Location;
+
+    beforeEach(() => {
+      originalLocation = window.location;
+    });
+
+    afterEach(() => {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: originalLocation,
+      });
+    });
+
+    function stubLocation(search: string) {
+      const assignMock = vi.fn();
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: {
+          ...originalLocation,
+          origin: "https://app.shadowapi.com",
+          search,
+          assign: assignMock,
+        },
+      });
+      return assignMock;
+    }
+
+    it("follows response.data.url with window.location.assign() and preserves query on Sign in link", async () => {
+      const assignMock = stubLocation(SIGNED_SEARCH);
+      const consentUrl =
+        "https://app.shadowapi.com/consent?client_id=test&sig=next-sig";
+      vi.mocked(signUp.email).mockResolvedValueOnce({
+        data: { redirect: true, url: consentUrl },
+        error: null,
+      } as never);
+
+      render(<SignUpPage />);
+
+      expect(
+        screen.getByRole("link", { name: "Sign in" }).getAttribute("href"),
+      ).toBe(`/sign-in${SIGNED_SEARCH}`);
+
+      fireEvent.change(screen.getByLabelText(/^Name/), {
+        target: { value: "Jane Doe" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Email/), {
+        target: { value: "jane@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password/), {
+        target: { value: "Password123!" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+
+      await waitFor(() => {
+        expect(assignMock).toHaveBeenCalledWith(consentUrl);
+      });
+      expect(pushMock).not.toHaveBeenCalled();
+    });
+
+    it("fails safely without redirecting when signed OAuth query is present but continuation redirect is missing", async () => {
+      const assignMock = stubLocation(SIGNED_SEARCH);
+      vi.mocked(signUp.email).mockResolvedValueOnce({
+        data: { user: { id: "user_1" } },
+        error: null,
+      } as never);
+
+      render(<SignUpPage />);
+
+      fireEvent.change(screen.getByLabelText(/^Name/), {
+        target: { value: "Jane Doe" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Email/), {
+        target: { value: "jane@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password/), {
+        target: { value: "Password123!" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert").textContent).toContain(
+          "Unable to continue OAuth authorization",
+        );
+      });
+      expect(assignMock).not.toHaveBeenCalled();
+      expect(pushMock).not.toHaveBeenCalled();
+    });
+
+    it("does not auto-redirect an existing session to /dashboard when signed OAuth flow is active", () => {
+      stubLocation(SIGNED_SEARCH);
+      vi.mocked(useSession).mockReturnValue({
+        data: { user: { id: "user_1" }, session: { id: "sess_1" } },
+        isPending: false,
+        error: null,
+        isRefetching: false,
+        refetch: vi.fn(),
+      } as never);
+
+      render(<SignUpPage />);
+
+      expect(replaceMock).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Sign up" })).toBeDefined();
+    });
+  });
 });
