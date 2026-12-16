@@ -2,13 +2,15 @@ import { eq } from "drizzle-orm";
 import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
-import { requireAuth } from "../auth/middleware.js";
+import { requireAuth, requireSessionOnly } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { user } from "../db/schema.js";
 
 export interface AccountRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional shared authentication middleware configured by createApp(). */
+  authMiddleware?: RequestHandler;
   /** Optional authenticated per-user rate limiter, mounted after auth. */
   rateLimit?: RequestHandler;
 }
@@ -22,11 +24,13 @@ export interface AccountRouterOptions {
 export function createAccountRouter({
   db,
   auth,
+  authMiddleware,
   rateLimit,
 }: AccountRouterOptions): Router {
   const router = Router();
 
-  router.use(requireAuth(auth));
+  router.use(authMiddleware ?? requireAuth(auth, { db }));
+  router.use(requireSessionOnly());
 
   if (rateLimit) {
     router.use(rateLimit);

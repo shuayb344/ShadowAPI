@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
-import { requireAuth } from "../auth/middleware.js";
+import { createMethodScopeGuard, requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { projects, user } from "../db/schema.js";
 import {
@@ -25,6 +25,8 @@ import {
 export interface ProjectsRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional shared authentication middleware configured by createApp(). */
+  authMiddleware?: RequestHandler;
   /** Optional authenticated per-user rate limiter, mounted after auth. */
   rateLimit?: RequestHandler;
   /** Creation caps; defaults to the approved production values. */
@@ -40,12 +42,19 @@ export interface ProjectsRouterOptions {
 export function createProjectsRouter({
   db,
   auth,
+  authMiddleware,
   rateLimit,
   limits = DEFAULT_RESOURCE_LIMITS,
 }: ProjectsRouterOptions): Router {
   const router = Router();
 
-  router.use(requireAuth(auth));
+  router.use(authMiddleware ?? requireAuth(auth, { db }));
+  router.use(
+    createMethodScopeGuard({
+      read: "projects:read",
+      write: "projects:write",
+    }),
+  );
 
   if (rateLimit) {
     router.use(rateLimit);

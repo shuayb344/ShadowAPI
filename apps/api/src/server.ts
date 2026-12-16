@@ -55,6 +55,7 @@ try {
   const auth = createAuth(database.db, authConfig);
   app = createApp({
     auth,
+    authConfig,
     db: database.db,
     historyTracker,
     trustProxy: resolveTrustProxySetting(trustProxyHops),

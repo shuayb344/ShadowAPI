@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
-import { requireAuth } from "../auth/middleware.js";
+import { requireAuth, requireSessionOnly } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { apiKeys, endpoints, projects } from "../db/schema.js";
 import {
@@ -29,6 +29,8 @@ import {
 export interface ApiKeysRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional shared authentication middleware configured by createApp(). */
+  authMiddleware?: RequestHandler;
   /** Optional authenticated per-user rate limiter, mounted after auth. */
   rateLimit?: RequestHandler;
   /** Creation caps; defaults to the approved production values. */
@@ -42,12 +44,14 @@ export interface ApiKeysRouterOptions {
 export function createApiKeysRouter({
   db,
   auth,
+  authMiddleware,
   rateLimit,
   limits = DEFAULT_RESOURCE_LIMITS,
 }: ApiKeysRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
-  router.use(requireAuth(auth));
+  router.use(authMiddleware ?? requireAuth(auth, { db }));
+  router.use(requireSessionOnly());
 
   if (rateLimit) {
     router.use(rateLimit);

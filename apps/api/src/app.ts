@@ -2,6 +2,8 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { toNodeHandler } from "better-auth/node";
 
 import type { Auth } from "./auth/auth.js";
+import type { AuthConfig } from "./auth/config.js";
+import { requireAuth } from "./auth/middleware.js";
 import {
   createAuthRateLimiter,
   type AuthRateLimitOptions,
@@ -55,6 +57,13 @@ import {
 
 export interface AppOptions {
   auth: Auth;
+  /** Optional auth configuration used to derive delegated JWT issuer/audience. */
+  authConfig?: Pick<AuthConfig, "baseUrl" | "oauth">;
+  /** Optional explicit override for delegated JWT issuer and audience. */
+  delegatedAuth?: {
+    issuer: string;
+    audience: string;
+  };
   db?: Database;
   generateEndpointPublicId?: () => string;
   mockDispatchHandler?: MockDispatchHandler;
@@ -175,7 +184,26 @@ export function createApp(options: AppOptions): Express {
   const managementRateLimiter = options.db
     ? createManagementRateLimiter(options.managementRateLimit)
     : null;
+  const authBaseUrl = (
+    options.auth as { options?: { baseURL?: string } }
+  ).options?.baseURL;
+  const delegatedIssuer =
+    options.delegatedAuth?.issuer ??
+    options.authConfig?.baseUrl ??
+    authBaseUrl;
+  const delegatedAudience =
+    options.delegatedAuth?.audience ??
+    options.authConfig?.oauth?.apiResourceUrl ??
+    delegatedIssuer;
+  const authMiddleware = options.db
+    ? requireAuth(options.auth, {
+        db: options.db,
+        issuer: delegatedIssuer,
+        audience: delegatedAudience,
+      })
+    : undefined;
   const managementOptions = {
+    authMiddleware,
     rateLimit: managementRateLimiter ?? undefined,
     limits: options.resourceLimits ?? DEFAULT_RESOURCE_LIMITS,
   };

@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
-import { requireAuth } from "../auth/middleware.js";
+import { createMethodScopeGuard, requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { endpoints, projects } from "../db/schema.js";
 import {
@@ -66,6 +66,8 @@ export function defaultGenerateEndpointPublicId(): string {
 export interface EndpointsRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional shared authentication middleware configured by createApp(). */
+  authMiddleware?: RequestHandler;
   generatePublicId?: () => string;
   /** Optional authenticated per-user rate limiter, mounted after auth. */
   rateLimit?: RequestHandler;
@@ -82,13 +84,20 @@ export interface EndpointsRouterOptions {
 export function createEndpointsRouter({
   db,
   auth,
+  authMiddleware,
   generatePublicId = defaultGenerateEndpointPublicId,
   rateLimit,
   limits = DEFAULT_RESOURCE_LIMITS,
 }: EndpointsRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
-  router.use(requireAuth(auth));
+  router.use(authMiddleware ?? requireAuth(auth, { db }));
+  router.use(
+    createMethodScopeGuard({
+      read: "endpoints:read",
+      write: "endpoints:write",
+    }),
+  );
 
   if (rateLimit) {
     router.use(rateLimit);

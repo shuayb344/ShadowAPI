@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
-import { requireAuth } from "../auth/middleware.js";
+import { requireAuth, requireScope } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { endpoints, projects } from "../db/schema.js";
 import { historyParamsSchema, historyQuerySchema } from "./history.schema.js";
@@ -11,6 +11,8 @@ import { getEndpointHistory } from "./history.service.js";
 export interface HistoryRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional shared authentication middleware configured by createApp(). */
+  authMiddleware?: RequestHandler;
   /** Optional authenticated per-user rate limiter, mounted after auth. */
   rateLimit?: RequestHandler;
 }
@@ -22,11 +24,13 @@ export interface HistoryRouterOptions {
 export function createHistoryRouter({
   db,
   auth,
+  authMiddleware,
   rateLimit,
 }: HistoryRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
-  router.use(requireAuth(auth));
+  router.use(authMiddleware ?? requireAuth(auth, { db }));
+  router.use(requireScope("history:read"));
 
   if (rateLimit) {
     router.use(rateLimit);

@@ -2,7 +2,7 @@ import express, { Router, type RequestHandler } from "express";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { Auth } from "../auth/auth.js";
-import { requireAuth } from "../auth/middleware.js";
+import { createMethodScopeGuard, requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import {
   endpoints,
@@ -52,6 +52,8 @@ export function isScenarioNameUniqueViolation(error: unknown): boolean {
 export interface ScenariosRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional shared authentication middleware configured by createApp(). */
+  authMiddleware?: RequestHandler;
   /** Optional authenticated per-user rate limiter, mounted after auth. */
   rateLimit?: RequestHandler;
 }
@@ -63,13 +65,21 @@ export interface ScenariosRouterOptions {
 export function createScenariosRouter({
   db,
   auth,
+  authMiddleware,
   rateLimit,
 }: ScenariosRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
-  // Authentication runs before the 8 MiB parser so an unauthenticated request
-  // is rejected with 401 without allocating or parsing its body (ADR-027).
-  router.use(requireAuth(auth));
+  // Authentication and authorization run before rate limiting and the 8 MiB
+  // parser so unauthenticated/unauthorized requests are rejected without
+  // allocating or parsing the body (ADR-027).
+  router.use(authMiddleware ?? requireAuth(auth, { db }));
+  router.use(
+    createMethodScopeGuard({
+      read: "scenarios:read",
+      write: "scenarios:write",
+    }),
+  );
 
   if (rateLimit) {
     router.use(rateLimit);

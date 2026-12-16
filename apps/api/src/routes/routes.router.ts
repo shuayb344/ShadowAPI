@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Router, type RequestHandler } from "express";
 
 import type { Auth } from "../auth/auth.js";
-import { requireAuth } from "../auth/middleware.js";
+import { createMethodScopeGuard, requireAuth } from "../auth/middleware.js";
 import type { Database } from "../db/client.js";
 import { endpoints, projects, routes, scenarios } from "../db/schema.js";
 import {
@@ -56,6 +56,8 @@ export function isRouteUniqueViolation(error: unknown): boolean {
 export interface RoutesRouterOptions {
   db: Database;
   auth: Auth;
+  /** Optional shared authentication middleware configured by createApp(). */
+  authMiddleware?: RequestHandler;
   /** Optional authenticated per-user rate limiter, mounted after auth. */
   rateLimit?: RequestHandler;
   /** Creation caps; defaults to the approved production values. */
@@ -69,12 +71,19 @@ export interface RoutesRouterOptions {
 export function createRoutesRouter({
   db,
   auth,
+  authMiddleware,
   rateLimit,
   limits = DEFAULT_RESOURCE_LIMITS,
 }: RoutesRouterOptions): Router {
   const router = Router({ mergeParams: true });
 
-  router.use(requireAuth(auth));
+  router.use(authMiddleware ?? requireAuth(auth, { db }));
+  router.use(
+    createMethodScopeGuard({
+      read: "routes:read",
+      write: "routes:write",
+    }),
+  );
 
   if (rateLimit) {
     router.use(rateLimit);
