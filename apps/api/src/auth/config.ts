@@ -9,7 +9,10 @@ const MCP_RESOURCE_URL_ENV = "MCP_RESOURCE_URL";
 const API_RESOURCE_URL_ENV = "API_RESOURCE_URL";
 const AUTH_COOKIE_DOMAIN_ENV = "AUTH_COOKIE_DOMAIN";
 const MCP_ACCESS_TOKEN_EXPIRES_IN_ENV = "MCP_ACCESS_TOKEN_EXPIRES_IN";
+const MCP_SERVICE_CLIENT_ID_ENV = "MCP_SERVICE_CLIENT_ID";
+const MCP_SERVICE_CLIENT_SECRET_ENV = "MCP_SERVICE_CLIENT_SECRET";
 
+export const DEFAULT_MCP_SERVICE_CLIENT_ID = "shadowapi-mcp-service";
 export const DEFAULT_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 600;
 export const MIN_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 300;
 export const MAX_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 900;
@@ -21,6 +24,8 @@ const AUTH_SECRET_PLACEHOLDERS = new Set([
   "replace-with-a-random-secret",
   "better-auth-secret-12345678901234567890",
 ]);
+const MAX_MCP_SERVICE_CLIENT_ID_LENGTH = 128;
+const MCP_SERVICE_CLIENT_ID_REGEX = /^[A-Za-z0-9._-]+$/;
 
 export interface GoogleCredentials {
   clientId: string;
@@ -53,6 +58,13 @@ export interface AuthConfig {
   oauth?: OAuthConfig;
 }
 
+export interface McpServiceClientConfig {
+  /** Dedicated confidential OAuth client ID for the `apps/mcp` service. */
+  clientId: string;
+  /** Plaintext client secret used only to hash/verify against `oauth_client`. */
+  clientSecret: string;
+}
+
 function readRequiredValue(name: string, env: NodeJS.ProcessEnv): string {
   const value = env[name]?.trim();
 
@@ -79,32 +91,37 @@ function readOptionalValue(
  * this value, so it must be the frontend's public origin: a bare http/https
  * origin with no credentials, path, query string, or fragment.
  */
-function readSecret(env: NodeJS.ProcessEnv): string {
-  const raw = env[BETTER_AUTH_SECRET_ENV];
-
+function validateSecretValue(
+  envName: string,
+  raw: string | undefined,
+): string {
   if (raw === undefined || raw.trim() === "") {
-    throw new Error(`${BETTER_AUTH_SECRET_ENV} is not set`);
+    throw new Error(`${envName} is not set`);
   }
 
   if (raw !== raw.trim()) {
     throw new Error(
-      `${BETTER_AUTH_SECRET_ENV} must not have leading or trailing whitespace`,
+      `${envName} must not have leading or trailing whitespace`,
     );
   }
 
   if (AUTH_SECRET_PLACEHOLDERS.has(raw.toLowerCase())) {
     throw new Error(
-      `${BETTER_AUTH_SECRET_ENV} must not use an example placeholder`,
+      `${envName} must not use an example placeholder`,
     );
   }
 
   if (Buffer.byteLength(raw, "utf8") < MIN_AUTH_SECRET_BYTES) {
     throw new Error(
-      `${BETTER_AUTH_SECRET_ENV} must be at least ${MIN_AUTH_SECRET_BYTES} UTF-8 bytes`,
+      `${envName} must be at least ${MIN_AUTH_SECRET_BYTES} UTF-8 bytes`,
     );
   }
 
   return raw;
+}
+
+function readSecret(env: NodeJS.ProcessEnv): string {
+  return validateSecretValue(BETTER_AUTH_SECRET_ENV, env[BETTER_AUTH_SECRET_ENV]);
 }
 
 function isLoopbackHostname(hostname: string): boolean {
@@ -353,5 +370,67 @@ export function getAuthConfig(
       mcpAccessTokenExpiresIn: readMcpAccessTokenExpiresIn(env),
       apiAccessTokenExpiresIn: DELEGATED_API_ACCESS_TOKEN_TTL_SECONDS,
     },
+  };
+}
+
+/**
+ * Reads and validates the dedicated confidential MCP service client configuration.
+ *
+ * Rules:
+ * - In development/test, when both `MCP_SERVICE_CLIENT_ID` and
+ *   `MCP_SERVICE_CLIENT_SECRET` are unset, returns `null` (skip provisioning).
+ * - In production, both variables are mandatory.
+ * - Setting only one of the two variables fails configuration immediately.
+ * - Never logs or echoes the configured secret in error messages.
+ */
+export function getMcpServiceClientConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): McpServiceClientConfig | null {
+  const mode = getNodeEnv(env);
+  const rawClientId = env[MCP_SERVICE_CLIENT_ID_ENV];
+  const rawClientSecret = env[MCP_SERVICE_CLIENT_SECRET_ENV];
+
+  const hasClientId = rawClientId !== undefined && rawClientId.trim() !== "";
+  const hasClientSecret =
+    rawClientSecret !== undefined && rawClientSecret.trim() !== "";
+
+  if (!hasClientId && !hasClientSecret) {
+    if (mode === "production") {
+      throw new Error(
+        `${MCP_SERVICE_CLIENT_ID_ENV} and ${MCP_SERVICE_CLIENT_SECRET_ENV} are required in production`,
+      );
+    }
+    return null;
+  }
+
+  if (!hasClientId || !hasClientSecret) {
+    throw new Error(
+      `${MCP_SERVICE_CLIENT_ID_ENV} and ${MCP_SERVICE_CLIENT_SECRET_ENV} must be set together`,
+    );
+  }
+
+  if (rawClientId !== rawClientId.trim()) {
+    throw new Error(
+      `${MCP_SERVICE_CLIENT_ID_ENV} must not have leading or trailing whitespace`,
+    );
+  }
+
+  if (
+    rawClientId.length > MAX_MCP_SERVICE_CLIENT_ID_LENGTH ||
+    !MCP_SERVICE_CLIENT_ID_REGEX.test(rawClientId)
+  ) {
+    throw new Error(
+      `${MCP_SERVICE_CLIENT_ID_ENV} must be 1-${MAX_MCP_SERVICE_CLIENT_ID_LENGTH} characters matching [A-Za-z0-9._-]+`,
+    );
+  }
+
+  const clientSecret = validateSecretValue(
+    MCP_SERVICE_CLIENT_SECRET_ENV,
+    rawClientSecret,
+  );
+
+  return {
+    clientId: rawClientId,
+    clientSecret,
   };
 }

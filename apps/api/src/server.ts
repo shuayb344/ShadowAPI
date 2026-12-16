@@ -1,6 +1,7 @@
 import { createApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";
-import { getAuthConfig } from "./auth/config.js";
+import { getAuthConfig, getMcpServiceClientConfig } from "./auth/config.js";
+import { provisionMcpServiceClient } from "./auth/service-client.js";
 import { createDatabaseConnection } from "./db/client.js";
 import { getDatabaseConfig } from "./db/config.js";
 import { createDatabaseReadinessCheck } from "./health/readiness.js";
@@ -41,6 +42,7 @@ const authProxyClientIpConfig = getAuthProxyClientIpConfig();
 // Auth configuration is validated first so a missing or malformed secret or
 // base URL throws before creating the database pool.
 const authConfig = getAuthConfig();
+const mcpServiceClientConfig = getMcpServiceClientConfig();
 
 // One pool per process, shared by Drizzle and Better Auth. The URL, TLS policy,
 // timeouts and pool size are validated here, before the pool exists, so a failed
@@ -53,6 +55,15 @@ const historyTracker = createPendingHistoryTracker();
 let app: ReturnType<typeof createApp>;
 try {
   const auth = createAuth(database.db, authConfig);
+  if (mcpServiceClientConfig) {
+    await provisionMcpServiceClient({
+      auth,
+      db: database.db,
+      config: mcpServiceClientConfig,
+      apiResourceUrl: authConfig.oauth!.apiResourceUrl,
+      mcpResourceUrl: authConfig.oauth!.mcpResourceUrl,
+    });
+  }
   app = createApp({
     auth,
     authConfig,

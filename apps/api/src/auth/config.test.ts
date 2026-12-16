@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { getAuthConfig } from "./config.js";
+import {
+  DEFAULT_MCP_SERVICE_CLIENT_ID,
+  getAuthConfig,
+  getMcpServiceClientConfig,
+} from "./config.js";
 
 const VALID_SECRET = "0123456789abcdef0123456789abcdef";
 
@@ -468,5 +472,118 @@ describe("getAuthConfig", () => {
         }),
       ),
     ).toThrow(/AUTH_COOKIE_DOMAIN must be a parent domain of both/);
+  });
+});
+
+describe("getMcpServiceClientConfig", () => {
+  it("returns null in development and test when both variables are unset", () => {
+    expect(getMcpServiceClientConfig({ NODE_ENV: "development" })).toBeNull();
+    expect(getMcpServiceClientConfig({ NODE_ENV: "test" })).toBeNull();
+  });
+
+  it("requires both variables in production", () => {
+    expect(() =>
+      getMcpServiceClientConfig({ NODE_ENV: "production" }),
+    ).toThrow(/MCP_SERVICE_CLIENT_ID and MCP_SERVICE_CLIENT_SECRET are required in production/);
+  });
+
+  it("throws when only one variable is configured", () => {
+    expect(() =>
+      getMcpServiceClientConfig({
+        NODE_ENV: "development",
+        MCP_SERVICE_CLIENT_ID: DEFAULT_MCP_SERVICE_CLIENT_ID,
+      }),
+    ).toThrow(/MCP_SERVICE_CLIENT_ID and MCP_SERVICE_CLIENT_SECRET must be set together/);
+
+    expect(() =>
+      getMcpServiceClientConfig({
+        NODE_ENV: "test",
+        MCP_SERVICE_CLIENT_SECRET: VALID_SECRET,
+      }),
+    ).toThrow(/MCP_SERVICE_CLIENT_ID and MCP_SERVICE_CLIENT_SECRET must be set together/);
+  });
+
+  it("returns validated configuration when both variables are set", () => {
+    expect(
+      getMcpServiceClientConfig({
+        NODE_ENV: "production",
+        MCP_SERVICE_CLIENT_ID: DEFAULT_MCP_SERVICE_CLIENT_ID,
+        MCP_SERVICE_CLIENT_SECRET: VALID_SECRET,
+      }),
+    ).toEqual({
+      clientId: DEFAULT_MCP_SERVICE_CLIENT_ID,
+      clientSecret: VALID_SECRET,
+    });
+  });
+
+  it("rejects placeholder, short, or whitespace-padded secrets without echoing the secret", () => {
+    const shortSecret = "too-short-secret";
+    expect(() =>
+      getMcpServiceClientConfig({
+        NODE_ENV: "development",
+        MCP_SERVICE_CLIENT_ID: DEFAULT_MCP_SERVICE_CLIENT_ID,
+        MCP_SERVICE_CLIENT_SECRET: shortSecret,
+      }),
+    ).toThrow(/MCP_SERVICE_CLIENT_SECRET must be at least 32 UTF-8 bytes/);
+
+    expect(() =>
+      getMcpServiceClientConfig({
+        NODE_ENV: "development",
+        MCP_SERVICE_CLIENT_ID: DEFAULT_MCP_SERVICE_CLIENT_ID,
+        MCP_SERVICE_CLIENT_SECRET: "replace-with-a-random-secret",
+      }),
+    ).toThrow(/MCP_SERVICE_CLIENT_SECRET must not use an example placeholder/);
+
+    expect(() =>
+      getMcpServiceClientConfig({
+        NODE_ENV: "development",
+        MCP_SERVICE_CLIENT_ID: DEFAULT_MCP_SERVICE_CLIENT_ID,
+        MCP_SERVICE_CLIENT_SECRET: ` ${VALID_SECRET} `,
+      }),
+    ).toThrow(/MCP_SERVICE_CLIENT_SECRET must not have leading or trailing whitespace/);
+  });
+
+  it("accepts valid clientId identifiers and rejects invalid formats", () => {
+    for (const validId of [
+      DEFAULT_MCP_SERVICE_CLIENT_ID,
+      "mcp.service_01-prod",
+      "A",
+    ]) {
+      expect(
+        getMcpServiceClientConfig({
+          NODE_ENV: "development",
+          MCP_SERVICE_CLIENT_ID: validId,
+          MCP_SERVICE_CLIENT_SECRET: VALID_SECRET,
+        }),
+      ).toEqual({
+        clientId: validId,
+        clientSecret: VALID_SECRET,
+      });
+    }
+
+    for (const emptyId of ["", "   "]) {
+      expect(() =>
+        getMcpServiceClientConfig({
+          NODE_ENV: "development",
+          MCP_SERVICE_CLIENT_ID: emptyId,
+          MCP_SERVICE_CLIENT_SECRET: VALID_SECRET,
+        }),
+      ).toThrow(/MCP_SERVICE_CLIENT_ID and MCP_SERVICE_CLIENT_SECRET must be set together/);
+    }
+
+    for (const invalidId of [
+      "bad client id",
+      "client:with:colon",
+      "https://mcp.example.com/client.json",
+      "a".repeat(129),
+    ]) {
+      expect(() =>
+        getMcpServiceClientConfig({
+          NODE_ENV: "development",
+          MCP_SERVICE_CLIENT_ID: invalidId,
+          MCP_SERVICE_CLIENT_SECRET: VALID_SECRET,
+        }),
+      ).toThrow(/MCP_SERVICE_CLIENT_ID must be 1-128 characters matching \[A-Za-z0-9._-\]\+/);
+    }
   });
 });
