@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "dev:api": "npm run dev --workspace @shadowapi/api",
+    "dev:mcp": "npm run dev --workspace @shadowapi/mcp",
     "dev:web": "npm run dev --workspace @shadowapi/web",
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces --if-present",
