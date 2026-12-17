@@ -12,6 +12,18 @@ const MCP_ACCESS_TOKEN_EXPIRES_IN_ENV = "MCP_ACCESS_TOKEN_EXPIRES_IN";
 const MCP_SERVICE_CLIENT_ID_ENV = "MCP_SERVICE_CLIENT_ID";
 const MCP_SERVICE_CLIENT_SECRET_ENV = "MCP_SERVICE_CLIENT_SECRET";
 
+export const SHADOWAPI_OAUTH_SCOPES = [
+  "projects:read",
+  "projects:write",
+  "endpoints:read",
+  "endpoints:write",
+  "routes:read",
+  "routes:write",
+  "scenarios:read",
+  "scenarios:write",
+  "history:read",
+] as const;
+
 export const DEFAULT_MCP_SERVICE_CLIENT_ID = "shadowapi-mcp-service";
 export const DEFAULT_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 600;
 export const MIN_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 300;

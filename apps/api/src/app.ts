@@ -13,6 +13,11 @@ import {
   sanitizeVerifiedClientIpHeader,
   type AuthClientIpMiddlewareOptions,
 } from "./auth/client-ip-middleware.js";
+import { createOAuthTokenBodyLimitMiddleware } from "./auth/oauth-token-body-limit.middleware.js";
+import {
+  createOAuthTokenRateLimiter,
+  type OAuthTokenRateLimitOptions,
+} from "./auth/oauth-token-rate-limit.middleware.js";
 import { createAccountRouter } from "./account/account.router.js";
 import { createApiKeysRouter } from "./api-keys/api-keys.router.js";
 import { createCorsRouter } from "./cors/cors.router.js";
@@ -86,6 +91,10 @@ export interface AppOptions {
   authProxyClientIp?: AuthClientIpMiddlewareOptions;
   /** Optional configuration overrides for `/api/auth/*` rate limiting. */
   authRateLimit?: AuthRateLimitOptions;
+  /** Optional configuration overrides for `POST /api/auth/oauth2/token` Layer A rate limiting. */
+  oauthTokenRateLimit?: OAuthTokenRateLimitOptions;
+  /** Optional override for `POST /api/auth/oauth2/token` max body bytes (default 16 KiB). */
+  oauthTokenMaxBodyBytes?: number;
   /**
    * Database readiness probe used by `GET /ready`. It resolves when the
    * database answers and rejects otherwise. When it is omitted (for example in
@@ -138,12 +147,26 @@ export function createApp(options: AppOptions): Express {
     options.authProxyClientIp,
   );
   const authRateLimiter = createAuthRateLimiter(options.authRateLimit);
+  const oauthTokenRateLimiter = createOAuthTokenRateLimiter(
+    options.oauthTokenRateLimit,
+  );
+  const oauthTokenBodyLimit = createOAuthTokenBodyLimitMiddleware(
+    options.oauthTokenMaxBodyBytes,
+  );
   const authNodeHandler = toNodeHandler(options.auth);
 
   app.all(
     "/.well-known/oauth-authorization-server",
     authClientIpMiddleware,
     authRateLimiter,
+    authNodeHandler,
+  );
+
+  app.post(
+    "/api/auth/oauth2/token",
+    authClientIpMiddleware,
+    oauthTokenRateLimiter,
+    oauthTokenBodyLimit,
     authNodeHandler,
   );
 

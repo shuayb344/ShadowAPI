@@ -42,6 +42,13 @@ export const MAX_MANAGEMENT_RATE_LIMIT_MAX = 100_000;
 const MANAGEMENT_RATE_LIMIT_MAX_ERROR_MESSAGE =
   "MANAGEMENT_RATE_LIMIT_MAX must be an integer between 1 and 100000";
 
+export const DEFAULT_AUTH_TOKEN_RATE_LIMIT_WINDOW_MS = 60_000;
+export const DEFAULT_AUTH_TOKEN_RATE_LIMIT_MAX = 1_200;
+export const DEFAULT_TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_WINDOW_MS = 60_000;
+export const DEFAULT_TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX = 1_200;
+export const DEFAULT_TOKEN_EXCHANGE_USER_RATE_LIMIT_WINDOW_MS = 60_000;
+export const DEFAULT_TOKEN_EXCHANGE_USER_RATE_LIMIT_MAX = 600;
+
 export type NodeEnv = "development" | "test" | "production";
 
 export type TrustProxySetting = false | number;
@@ -240,6 +247,12 @@ export function getMockRateLimitConfig(
  * Defaults to 600 requests per 60-second window per authenticated user. Both
  * values are validated before the database pool or HTTP server exists.
  */
+export interface TokenExchangeRateLimitConfig {
+  tokenEndpoint: { windowMs: number; maxRequests: number };
+  client: { windowMs: number; maxRequests: number };
+  user: { windowMs: number; maxRequests: number };
+}
+
 export function getManagementRateLimitConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): ManagementRateLimitConfig {
@@ -262,6 +275,67 @@ export function getManagementRateLimitConfig(
   );
 
   return { windowMs, maxRequests };
+}
+
+export function getTokenExchangeRateLimitConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): TokenExchangeRateLimitConfig {
+  return {
+    tokenEndpoint: {
+      windowMs: readBoundedIntEnv(
+        env,
+        "AUTH_TOKEN_RATE_LIMIT_WINDOW_MS",
+        DEFAULT_AUTH_TOKEN_RATE_LIMIT_WINDOW_MS,
+        MIN_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+        MAX_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+        "AUTH_TOKEN_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000",
+      ),
+      maxRequests: readBoundedIntEnv(
+        env,
+        "AUTH_TOKEN_RATE_LIMIT_MAX",
+        DEFAULT_AUTH_TOKEN_RATE_LIMIT_MAX,
+        MIN_MANAGEMENT_RATE_LIMIT_MAX,
+        MAX_MANAGEMENT_RATE_LIMIT_MAX,
+        "AUTH_TOKEN_RATE_LIMIT_MAX must be an integer between 1 and 100000",
+      ),
+    },
+    client: {
+      windowMs: readBoundedIntEnv(
+        env,
+        "TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_WINDOW_MS",
+        DEFAULT_TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_WINDOW_MS,
+        MIN_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+        MAX_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+        "TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000",
+      ),
+      maxRequests: readBoundedIntEnv(
+        env,
+        "TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX",
+        DEFAULT_TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX,
+        MIN_MANAGEMENT_RATE_LIMIT_MAX,
+        MAX_MANAGEMENT_RATE_LIMIT_MAX,
+        "TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX must be an integer between 1 and 100000",
+      ),
+    },
+    user: {
+      windowMs: readBoundedIntEnv(
+        env,
+        "TOKEN_EXCHANGE_USER_RATE_LIMIT_WINDOW_MS",
+        DEFAULT_TOKEN_EXCHANGE_USER_RATE_LIMIT_WINDOW_MS,
+        MIN_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+        MAX_MANAGEMENT_RATE_LIMIT_WINDOW_MS,
+        "TOKEN_EXCHANGE_USER_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000",
+      ),
+      maxRequests: readBoundedIntEnv(
+        env,
+        "TOKEN_EXCHANGE_USER_RATE_LIMIT_MAX",
+        DEFAULT_TOKEN_EXCHANGE_USER_RATE_LIMIT_MAX,
+        MIN_MANAGEMENT_RATE_LIMIT_MAX,
+        MAX_MANAGEMENT_RATE_LIMIT_MAX,
+        "TOKEN_EXCHANGE_USER_RATE_LIMIT_MAX must be an integer between 1 and 100000",
+      ),
+    },
+  };
 }
 
 /**

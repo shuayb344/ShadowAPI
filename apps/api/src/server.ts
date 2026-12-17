@@ -17,6 +17,7 @@ import {
   getMockRateLimitConfig,
   getNodeEnv,
   getPort,
+  getTokenExchangeRateLimitConfig,
   getTrustProxyHops,
   resolveTrustProxySetting,
 } from "./server-config.js";
@@ -37,6 +38,7 @@ const port = getPort();
 const trustProxyHops = getTrustProxyHops();
 const mockRateLimitConfig = getMockRateLimitConfig();
 const managementRateLimitConfig = getManagementRateLimitConfig();
+const tokenExchangeRateLimitConfig = getTokenExchangeRateLimitConfig();
 const authProxyClientIpConfig = getAuthProxyClientIpConfig();
 
 // Auth configuration is validated first so a missing or malformed secret or
@@ -54,7 +56,13 @@ const historyTracker = createPendingHistoryTracker();
 
 let app: ReturnType<typeof createApp>;
 try {
-  const auth = createAuth(database.db, authConfig);
+  const auth = createAuth(database.db, authConfig, {
+    mcpServiceClientId: mcpServiceClientConfig?.clientId,
+    tokenExchangeRateLimit: {
+      client: tokenExchangeRateLimitConfig.client,
+      user: tokenExchangeRateLimitConfig.user,
+    },
+  });
   if (mcpServiceClientConfig) {
     await provisionMcpServiceClient({
       auth,
@@ -72,6 +80,7 @@ try {
     trustProxy: resolveTrustProxySetting(trustProxyHops),
     mockRateLimit: mockRateLimitConfig,
     managementRateLimit: managementRateLimitConfig,
+    oauthTokenRateLimit: tokenExchangeRateLimitConfig.tokenEndpoint,
     authProxyClientIp: authProxyClientIpConfig,
     readinessProbe: createDatabaseReadinessCheck(database.pool),
   });

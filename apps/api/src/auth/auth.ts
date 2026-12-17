@@ -9,30 +9,23 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 
 import type { Database } from "../db/client.js";
+import type { RateLimitOptions } from "../rate-limit/rate-limit.types.js";
 import { VERIFIED_CLIENT_IP_HEADER } from "./client-ip-signature.js";
 import {
   DELEGATED_API_ACCESS_TOKEN_TTL_SECONDS,
   DEFAULT_MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
+  SHADOWAPI_OAUTH_SCOPES,
   type AuthConfig,
   type GoogleCredentials,
   type OAuthConfig,
 } from "./config.js";
+import { createTokenExchangeExtension } from "./token-exchange.js";
 
 /**
  * Approved ShadowAPI OAuth 2.1 resource scopes (excludes `openid` and
  * `offline_access` per approved architecture).
  */
-export const SHADOWAPI_OAUTH_SCOPES = [
-  "projects:read",
-  "projects:write",
-  "endpoints:read",
-  "endpoints:write",
-  "routes:read",
-  "routes:write",
-  "scenarios:read",
-  "scenarios:write",
-  "history:read",
-] as const;
+export { SHADOWAPI_OAUTH_SCOPES };
 
 function resolveOAuthConfig(config: AuthConfig): OAuthConfig {
   return (
@@ -67,7 +60,21 @@ function resolveOAuthConfig(config: AuthConfig): OAuthConfig {
  * an authentication request is actually handled. Constructing the instance
  * performs no database I/O.
  */
-export function createAuth(db: Database, config: AuthConfig) {
+export interface CreateAuthOptions {
+  /** Dedicated confidential MCP service client ID allowed to perform RFC 8693 exchanges. */
+  mcpServiceClientId?: string;
+  /** Optional Layer B (client) and Layer C (user) rate limits for token exchange. */
+  tokenExchangeRateLimit?: {
+    client?: RateLimitOptions;
+    user?: RateLimitOptions;
+  };
+}
+
+export function createAuth(
+  db: Database,
+  config: AuthConfig,
+  options: CreateAuthOptions = {},
+) {
   const oauth = resolveOAuthConfig(config);
   const trustedOrigins = Array.from(
     new Set([config.baseUrl, oauth.frontendUrl]),
@@ -141,6 +148,15 @@ export function createAuth(db: Database, config: AuthConfig) {
         scopes: [...SHADOWAPI_OAUTH_SCOPES],
         allowDynamicClientRegistration: false,
         allowUnauthenticatedClientRegistration: false,
+        extensions: [
+          createTokenExchangeExtension({
+            db,
+            oauth,
+            issuer: config.baseUrl,
+            allowedClientId: options.mcpServiceClientId,
+            rateLimit: options.tokenExchangeRateLimit,
+          }),
+        ],
       }),
       cimd({
         fetchClientMetadataResource,
