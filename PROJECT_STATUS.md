@@ -1567,4 +1567,8 @@ Architecture / technical:
    - **C2.2.5 (ADR-028, Docs & CI):** Documented `ADR-028` in `DECISIONS.md`, developer guide in `apps/mcp/README.md`, and `@shadowapi/mcp` CI job in `.github/workflows/ci.yml`.
    - **Verified evidence:** Full MCP suite (`7` files, `76` tests), full API suite (`68` files, `1,989` tests, including `4` MCP E2E tests), MCP typecheck + build, API typecheck, Web typecheck, and independent security reviews approved through C2.2.4. Production deployment and live browser-to-MCP smoke testing remain Phase 7 work.
 
+4. **Phase 7 — Production Readiness & Deployment (In Progress):**
+   - **Phase 7.4.2 (Neon Database Connection Strategy Audit):** Complete. Strategy A (`ADR-029`) approved: use Neon's direct PostgreSQL connection endpoint (`DATABASE_URL` with `sslmode=verify-full`, `DATABASE_POOL_MAX=10`) for both initial single-instance API runtime and migrations, with no application code changes required.
+   - **Remaining Neon & staging items:** Neon infrastructure has **not** yet been provisioned, migration execution against Neon has **not** yet been verified, and runtime connection and cold-start behavior still require staging verification.
+
 Each task requires approval before implementation begins.

@@ -1363,6 +1363,31 @@ deployment (Phase 7).
 
 ---
 
+## ADR-029 — Neon PostgreSQL direct connection strategy for initial single-instance deployment
+
+- **Status:** Accepted (strategy approved for initial single-instance Render API deployment; Neon provisioning and staging verification pending)
+- **Context:** ShadowAPI uses `DATABASE_URL` for both the `apps/api` runtime `pg.Pool` (`apps/api/src/db/client.ts`) and the `db:migrate` CLI runner (`apps/api/src/db/migrate.ts`). Neon provides both a direct PostgreSQL endpoint and a PgBouncer transaction-mode pooled endpoint (`-pooler`).
+- **Decision:** Use Neon's **direct** PostgreSQL connection endpoint for both API runtime and database migrations during the initial single-instance production deployment (Strategy A).
+  - **Configuration:**
+    - `DATABASE_URL` is used by both runtime and migrations (no separate `DIRECT_DATABASE_URL` variable is introduced).
+    - Non-local `DATABASE_URL` values must include `sslmode=verify-full` (and must not enable `uselibpqcompat=true`).
+    - Initial API deployment uses `DATABASE_POOL_MAX=10` (default).
+    - Migrations must always target the direct Neon endpoint, never the `-pooler` endpoint.
+- **Rationale:**
+  - `pg.Pool` sends `statement_timeout`, `idle_in_transaction_session_timeout`, and `application_name` as PostgreSQL startup parameters, which are natively supported on direct connections.
+  - Runtime transaction-level advisory locks (`pg_try_advisory_xact_lock`, `pg_advisory_xact_lock`) work as designed inside `db.transaction()`.
+  - Migration execution (`db:migrate`) uses session-level advisory locks (`pg_try_advisory_lock` / `pg_advisory_unlock`) that require backend-session affinity, and signal cancellation uses `pg_terminate_backend`.
+  - Direct connections avoid PgBouncer transaction-pooling startup-parameter compatibility uncertainty for an initial single-instance deployment.
+- **Alternatives considered:**
+  - **Strategy B (Pooled runtime connections with direct migration connections):** Deferred until connection scaling requirements justify it and compatibility with existing `pg.Pool` startup parameters has been verified in staging. (Pooled runtime compatibility is currently unverified, not proven incompatible.)
+- **Reconsideration conditions:** Revisit pooled runtime connections when:
+  - Multiple API instances are introduced.
+  - Connection consumption approaches the Neon compute limit.
+  - Staging tests establish compatibility with existing PostgreSQL startup parameters (`statement_timeout`, `idle_in_transaction_session_timeout`, `application_name`).
+- **Consequences:** Single-instance Render API and `db:migrate` share one straightforward direct `DATABASE_URL` contract with zero application code changes. Neon provisioning, live migration execution, and cold-start behavior remain to be verified in staging.
+
+---
+
 ## Decision status summary
 
 | ADR | Topic | Status |
@@ -1395,3 +1420,4 @@ deployment (Phase 7).
 | 026 | Structured logging, request IDs, and redaction | Accepted — implemented and locally verified; deployment unverified |
 | 027 | HTTP timeouts, management rate limiting, pagination, creation caps, and database timeout classification | Accepted — implemented and locally verified; deployment unverified |
 | 028 | Remote MCP service, OAuth 2.1 + RFC 8693 token exchange, and REST-only tool boundary | Accepted — implemented and locally verified through C2.2.4; hosted deployment unverified |
+| 029 | Neon PostgreSQL direct connection strategy for initial single-instance deployment | Accepted — Strategy A approved for initial single-instance deployment; Neon provisioning and staging verification pending |
