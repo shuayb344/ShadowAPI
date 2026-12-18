@@ -37,6 +37,16 @@ describe("getMcpConfig", () => {
       oauthJwksUrl: "http://127.0.0.1:3001/api/auth/jwks",
       oauthTokenEndpoint: "http://127.0.0.1:3001/api/auth/oauth2/token",
       serviceClient: null,
+      trustProxyHops: 0,
+      maxBodyBytes: 4_194_304,
+      ipRateLimit: {
+        windowMs: 60_000,
+        maxRequests: 120,
+      },
+      userRateLimit: {
+        windowMs: 60_000,
+        maxRequests: 300,
+      },
     });
     expect(Object.isFrozen(config)).toBe(true);
   });
@@ -57,6 +67,16 @@ describe("getMcpConfig", () => {
       serviceClient: {
         clientId: "shadowapi-mcp-service",
         clientSecret: VALID_SECRET,
+      },
+      trustProxyHops: 0,
+      maxBodyBytes: 4_194_304,
+      ipRateLimit: {
+        windowMs: 60_000,
+        maxRequests: 120,
+      },
+      userRateLimit: {
+        windowMs: 60_000,
+        maxRequests: 300,
       },
     });
     expect(Object.isFrozen(config)).toBe(true);

@@ -24,7 +24,31 @@ import {
   McpInvalidTokenError,
   McpJwksUnavailableError,
 } from "./auth/verifier.js";
-import type { McpConfig } from "./config.js";
+import {
+  DEFAULT_MCP_IP_RATE_LIMIT_MAX,
+  DEFAULT_MCP_IP_RATE_LIMIT_WINDOW_MS,
+  DEFAULT_MCP_MAX_BODY_BYTES,
+  DEFAULT_MCP_USER_RATE_LIMIT_MAX,
+  DEFAULT_MCP_USER_RATE_LIMIT_WINDOW_MS,
+  DEFAULT_TRUST_PROXY_HOPS,
+  resolveTrustProxySetting,
+  type McpConfig,
+} from "./config.js";
+import {
+  applyHttpServerTimeouts,
+  type HttpServerTimeoutSettings,
+} from "./http/server-timeouts.js";
+import { createLogger, type Logger } from "./logging/logger.js";
+import { toSafeErrorMessage, toSafeErrorName } from "./logging/redaction.js";
+import {
+  createRequestIdMiddleware,
+  getRequestId,
+} from "./logging/request-id.middleware.js";
+import { createRequestLogMiddleware } from "./logging/request-log.middleware.js";
+import {
+  createIpRateLimiter,
+  createUserRateLimiter,
+} from "./rate-limit/rate-limit.middleware.js";
 import { registerAllShadowApiTools, type ToolRuntimeDeps } from "./tools/index.js";
 
 export const MCP_SERVICE_NAME = "shadowapi-mcp";
@@ -38,10 +62,17 @@ export interface CreateMcpAppOptions {
   verifier?: OAuthTokenVerifier;
   /** Optional `McpServer` factory override for testing transport/auth propagation. */
   createMcpServer?: () => McpServer;
+  /** Optional structured logger override. */
+  logger?: Logger;
+  /** Optional IP rate limit overrides (primarily for deterministic tests). */
+  ipRateLimit?: { enabled?: boolean; windowMs?: number; maxRequests?: number; now?: () => number };
+  /** Optional per-user rate limit overrides (primarily for deterministic tests). */
+  userRateLimit?: { enabled?: boolean; windowMs?: number; maxRequests?: number; now?: () => number };
 }
 
 export interface StartMcpServerOptions extends CreateMcpAppOptions {
   host?: string;
+  httpTimeouts?: Partial<HttpServerTimeoutSettings>;
 }
 
 export interface ShutdownMcpServerOptions {
@@ -116,13 +147,64 @@ export function createMcpApp(
   const app = express();
   app.disable("x-powered-by");
 
+  const logger =
+    options.logger ?? createLogger({ level: config.logLevel });
+  const trustProxy = resolveTrustProxySetting(
+    config.trustProxyHops ?? DEFAULT_TRUST_PROXY_HOPS,
+  );
+  app.set("trust proxy", trustProxy);
+
+  app.use(createRequestIdMiddleware());
+  app.use(createRequestLogMiddleware(logger));
+
+  // Health endpoint is exempt from rate limiting.
   app.get("/health", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
     res.status(200).json({
       status: "ok",
       service: MCP_SERVICE_NAME,
     });
   });
 
+  const ipLimitWindowMs =
+    options.ipRateLimit?.windowMs ??
+    config.ipRateLimit?.windowMs ??
+    DEFAULT_MCP_IP_RATE_LIMIT_WINDOW_MS;
+  const ipLimitMax =
+    options.ipRateLimit?.maxRequests ??
+    config.ipRateLimit?.maxRequests ??
+    DEFAULT_MCP_IP_RATE_LIMIT_MAX;
+
+  // Separate pre-auth IP buckets for public metadata vs MCP endpoint.
+  const metadataIpLimiter = createIpRateLimiter({
+    enabled: options.ipRateLimit?.enabled,
+    windowMs: ipLimitWindowMs,
+    maxRequests: ipLimitMax,
+    now: options.ipRateLimit?.now,
+  });
+  const mcpIpLimiter = createIpRateLimiter({
+    enabled: options.ipRateLimit?.enabled,
+    windowMs: ipLimitWindowMs,
+    maxRequests: ipLimitMax,
+    now: options.ipRateLimit?.now,
+  });
+  const mcpUserLimiter = createUserRateLimiter({
+    enabled: options.userRateLimit?.enabled,
+    windowMs:
+      options.userRateLimit?.windowMs ??
+      config.userRateLimit?.windowMs ??
+      DEFAULT_MCP_USER_RATE_LIMIT_WINDOW_MS,
+    maxRequests:
+      options.userRateLimit?.maxRequests ??
+      config.userRateLimit?.maxRequests ??
+      DEFAULT_MCP_USER_RATE_LIMIT_MAX,
+    now: options.userRateLimit?.now,
+  });
+
+  app.use(
+    "/.well-known/oauth-protected-resource",
+    metadataIpLimiter,
+  );
   app.use(createProtectedResourceMetadataRouter(config));
 
   const verifier = options.verifier ?? createMcpTokenVerifier(config);
@@ -131,14 +213,18 @@ export function createMcpApp(
   const createServer =
     options.createMcpServer ?? (() => createDefaultMcpServer(defaultToolDeps));
   const authMiddleware = createMcpBearerAuthMiddleware(config, verifier);
+  const maxRequestBodySize = config.maxBodyBytes ?? DEFAULT_MCP_MAX_BODY_BYTES;
 
   app.all(
     MCP_ENDPOINT_PATH,
+    mcpIpLimiter,
     authMiddleware,
+    mcpUserLimiter,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       const mcpServer = createServer();
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
+        maxRequestBodySize,
       });
 
       let cleanedUp = false;
@@ -173,7 +259,12 @@ export function createMcpApp(
   });
 
   app.use(
-    (err: unknown, _req: Request, res: Response, next: NextFunction): void => {
+    (err: unknown, req: Request, res: Response, next: NextFunction): void => {
+      logger.error("request_failed", {
+        requestId: getRequestId(req),
+        errorName: toSafeErrorName(err),
+        message: toSafeErrorMessage(err),
+      });
       if (res.headersSent) {
         next(err);
         return;
@@ -197,6 +288,7 @@ export async function startMcpServer(
 ): Promise<Server> {
   const app = createMcpApp(config, options);
   const server = http.createServer(app);
+  applyHttpServerTimeouts(server, options.httpTimeouts);
 
   return new Promise<Server>((resolve, reject) => {
     const onError = (error: Error) => {

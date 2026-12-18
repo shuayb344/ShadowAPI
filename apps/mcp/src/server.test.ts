@@ -580,4 +580,209 @@ describe("MCP HTTP server", () => {
       expect(stuckServer.listening).toBe(false);
     });
   });
+
+  describe("production HTTP hardening", () => {
+    it("configures explicit Node HTTP server timeouts on startMcpServer", async () => {
+      const config = createTestConfig({ oauthJwksUrl: jwksUrl });
+      const server = await startMcpServer(config, { host: "127.0.0.1" });
+      serversToClean.add(server);
+
+      expect(server.headersTimeout).toBe(10_000);
+      expect(server.requestTimeout).toBe(30_000);
+      expect(server.keepAliveTimeout).toBe(5_000);
+    });
+
+    it("rejects unauthenticated oversized POST /mcp with 401 before body parsing, and rejects authenticated oversized POST /mcp with 413", async () => {
+      const config = createTestConfig({
+        oauthJwksUrl: jwksUrl,
+        maxBodyBytes: 1_024,
+      });
+      const server = await startMcpServer(config, { host: "127.0.0.1" });
+      serversToClean.add(server);
+
+      const largeBody = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: { padding: "x".repeat(2_048) },
+      });
+
+      const unauthRes = await fetch(`${getServerUrl(server)}${MCP_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: largeBody,
+      });
+      expect(unauthRes.status).toBe(401);
+
+      const token = await signTestJwt(primaryKey, buildValidClaims());
+      const authRes = await fetch(`${getServerUrl(server)}${MCP_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: largeBody,
+      });
+      expect(authRes.status).toBe(413);
+    });
+
+    it("enforces separate pre-auth IP rate limits on /mcp and metadata while exempting /health", async () => {
+      const config = createTestConfig({
+        oauthJwksUrl: jwksUrl,
+        trustProxyHops: 1,
+      });
+      const server = await startMcpServer(config, {
+        host: "127.0.0.1",
+        ipRateLimit: { windowMs: 60_000, maxRequests: 2 },
+      });
+      serversToClean.add(server);
+      const baseUrl = getServerUrl(server);
+
+      for (let i = 0; i < 2; i += 1) {
+        const res = await fetch(`${baseUrl}${MCP_ENDPOINT_PATH}`, {
+          method: "POST",
+          headers: { "x-forwarded-for": "198.51.100.50" },
+        });
+        expect(res.status).toBe(401);
+        expect(res.headers.get("ratelimit-limit")).toBe("2");
+      }
+
+      const limitedMcp = await fetch(`${baseUrl}${MCP_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "x-forwarded-for": "198.51.100.50" },
+      });
+      expect(limitedMcp.status).toBe(429);
+      expect(limitedMcp.headers.get("retry-after")).toBeTruthy();
+
+      // Metadata bucket is independent from /mcp bucket for the same IP
+      const metadataRes = await fetch(`${baseUrl}${PROTECTED_RESOURCE_METADATA_PATH}`, {
+        headers: { "x-forwarded-for": "198.51.100.50" },
+      });
+      expect(metadataRes.status).toBe(200);
+
+      // Health endpoint is exempt from rate limiting
+      for (let i = 0; i < 5; i += 1) {
+        const healthRes = await fetch(`${baseUrl}/health`, {
+          headers: { "x-forwarded-for": "198.51.100.50" },
+        });
+        expect(healthRes.status).toBe(200);
+      }
+    });
+
+    it("enforces post-auth per-user rate limit keyed by verified sub", async () => {
+      const config = createTestConfig({ oauthJwksUrl: jwksUrl });
+      const server = await startMcpServer(config, {
+        host: "127.0.0.1",
+        ipRateLimit: { enabled: false },
+        userRateLimit: { windowMs: 60_000, maxRequests: 1 },
+      });
+      serversToClean.add(server);
+
+      const user1Token = await signTestJwt(primaryKey, buildValidClaims());
+      const user2Token = await signTestJwt(
+        primaryKey,
+        buildValidClaims({ sub: "22222222-2222-4333-8444-555555555555" }),
+      );
+
+      const first = await fetch(`${getServerUrl(server)}${MCP_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${user1Token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(first.status).toBe(200);
+
+      const second = await fetch(`${getServerUrl(server)}${MCP_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${user1Token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      });
+      expect(second.status).toBe(429);
+
+      const otherUser = await fetch(`${getServerUrl(server)}${MCP_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${user2Token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" }),
+      });
+      expect(otherUser.status).toBe(200);
+    });
+
+    it("propagates inbound X-Request-Id through tool execution to token exchange and REST API calls", async () => {
+      const seenTokenExchangeRequestIds: string[] = [];
+      const seenApiRequestIds: string[] = [];
+
+      const mockApiServer = http.createServer((req, res) => {
+        const reqId = req.headers["x-request-id"];
+        if (req.url === "/api/auth/oauth2/token") {
+          seenTokenExchangeRequestIds.push(String(reqId));
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              access_token: "delegated-api-jwt",
+              token_type: "Bearer",
+              expires_in: 60,
+              scope: "projects:read",
+            }),
+          );
+          return;
+        }
+        seenApiRequestIds.push(String(reqId));
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            projects: [],
+            pagination: { limit: 25, offset: 0, total: 0, hasMore: false },
+          }),
+        );
+      });
+      serversToClean.add(mockApiServer);
+      await new Promise<void>((resolve) => {
+        mockApiServer.listen(0, "127.0.0.1", resolve);
+      });
+      const apiPort = (mockApiServer.address() as AddressInfo).port;
+
+      const config = createTestConfig({
+        oauthJwksUrl: jwksUrl,
+        apiBaseUrl: `http://127.0.0.1:${apiPort}`,
+        oauthTokenEndpoint: `http://127.0.0.1:${apiPort}/api/auth/oauth2/token`,
+      });
+      const server = await startMcpServer(config, { host: "127.0.0.1" });
+      serversToClean.add(server);
+
+      const token = await signTestJwt(primaryKey, buildValidClaims());
+      const res = await fetch(`${getServerUrl(server)}${MCP_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "x-request-id": "corr-id-end-to-end-99",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "list_projects", arguments: {} },
+        }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-request-id")).toBe("corr-id-end-to-end-99");
+      await parseMcpResponseBody(res);
+      expect(seenTokenExchangeRequestIds).toEqual(["corr-id-end-to-end-99"]);
+      expect(seenApiRequestIds).toEqual(["corr-id-end-to-end-99"]);
+    });
+  });
 });

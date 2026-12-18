@@ -1,4 +1,6 @@
-import { getMcpConfig, type LogLevel } from "./config.js";
+import { getMcpConfig } from "./config.js";
+import { createLogger, type Logger } from "./logging/logger.js";
+import { toSafeErrorMessage, toSafeErrorName } from "./logging/redaction.js";
 import {
   MCP_SERVICE_NAME,
   shutdownMcpServer,
@@ -7,78 +9,39 @@ import {
 
 export { MCP_SERVICE_NAME };
 
-const LOG_LEVEL_RANK: Record<LogLevel, number> = {
-  debug: 10,
-  info: 20,
-  warn: 30,
-  error: 40,
-};
-
-function writeLog(
-  minLevel: LogLevel,
-  level: LogLevel,
-  event: string,
-  fields?: Record<string, unknown>,
-): void {
-  if (LOG_LEVEL_RANK[level] < LOG_LEVEL_RANK[minLevel]) {
-    return;
-  }
-  const line = JSON.stringify({
-    time: new Date().toISOString(),
-    level,
-    service: MCP_SERVICE_NAME,
-    event,
-    ...fields,
-  });
-  if (level === "error") {
-    console.error(line);
-  } else {
-    console.log(line);
-  }
-}
-
-function toSafeErrorFields(error: unknown): Record<string, string> {
-  if (error instanceof Error) {
-    return {
-      errorName: error.name,
-      message: error.message,
-    };
-  }
-  return {
-    errorName: "UnknownError",
-    message: "Unexpected startup error",
-  };
-}
-
 async function main(): Promise<void> {
-  let logLevel: LogLevel = "info";
+  let logger: Logger = createLogger({ level: "info" });
 
   try {
     const config = getMcpConfig();
-    logLevel = config.logLevel;
+    logger = createLogger({ level: config.logLevel });
 
-    const server = await startMcpServer(config);
+    const server = await startMcpServer(config, { logger });
     const address = server.address();
     const listeningPort =
       address !== null && typeof address === "object"
         ? address.port
         : config.port;
 
-    writeLog(logLevel, "info", "mcp_server_listening", {
+    logger.info("mcp_server_listening", {
       port: listeningPort,
+      headersTimeoutMs: server.headersTimeout,
+      requestTimeoutMs: server.requestTimeout,
+      keepAliveTimeoutMs: server.keepAliveTimeout,
     });
 
     const handleSignal = (signal: NodeJS.Signals) => {
-      writeLog(logLevel, "info", "mcp_server_shutdown_started", { signal });
+      logger.info("mcp_server_shutdown_started", { signal });
       void shutdownMcpServer(server)
         .then(() => {
-          writeLog(logLevel, "info", "mcp_server_stopped", { signal });
+          logger.info("mcp_server_stopped", { signal });
           process.exit(0);
         })
         .catch((error: unknown) => {
-          writeLog(logLevel, "error", "mcp_server_shutdown_failed", {
+          logger.error("mcp_server_shutdown_failed", {
             signal,
-            ...toSafeErrorFields(error),
+            errorName: toSafeErrorName(error),
+            message: toSafeErrorMessage(error),
           });
           process.exit(1);
         });
@@ -87,8 +50,9 @@ async function main(): Promise<void> {
     process.once("SIGINT", handleSignal);
     process.once("SIGTERM", handleSignal);
   } catch (error) {
-    writeLog(logLevel, "error", "mcp_server_start_failed", {
-      ...toSafeErrorFields(error),
+    logger.error("mcp_server_start_failed", {
+      errorName: toSafeErrorName(error),
+      message: toSafeErrorMessage(error),
     });
     process.exit(1);
   }

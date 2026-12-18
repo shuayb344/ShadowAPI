@@ -10,6 +10,7 @@ import {
   type ExchangeMcpTokenOptions,
 } from "../auth/token-exchange.js";
 import type { McpConfig } from "../config.js";
+import { getCurrentRequestId } from "../logging/request-context.js";
 
 export type ShadowApiOAuthScope = (typeof SHADOWAPI_OAUTH_SCOPES)[number];
 
@@ -144,7 +145,7 @@ export function registerShadowApiTool<TSchema extends z.ZodTypeAny>(
       }
 
       // 4. Exchange MCP token for a short-lived API token scoped to this operation.
-      const requestId = randomUUID();
+      const requestId = getCurrentRequestId() ?? randomUUID();
       try {
         const delegated = await exchange(
           {

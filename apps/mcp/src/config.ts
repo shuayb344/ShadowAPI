@@ -10,6 +10,23 @@ export const DEFAULT_MCP_PORT = 3002;
 export const DEFAULT_LOG_LEVEL: LogLevel = "info";
 export const DEFAULT_MCP_SERVICE_CLIENT_ID = "shadowapi-mcp-service";
 
+export const DEFAULT_TRUST_PROXY_HOPS = 0;
+export const MIN_TRUST_PROXY_HOPS = 0;
+export const MAX_TRUST_PROXY_HOPS = 10;
+
+export const DEFAULT_MCP_MAX_BODY_BYTES = 4_194_304;
+export const MIN_MCP_MAX_BODY_BYTES = 1_024;
+export const MAX_MCP_MAX_BODY_BYTES = 16_777_216;
+
+export const DEFAULT_MCP_IP_RATE_LIMIT_WINDOW_MS = 60_000;
+export const DEFAULT_MCP_IP_RATE_LIMIT_MAX = 120;
+export const DEFAULT_MCP_USER_RATE_LIMIT_WINDOW_MS = 60_000;
+export const DEFAULT_MCP_USER_RATE_LIMIT_MAX = 300;
+export const MIN_RATE_LIMIT_WINDOW_MS = 1_000;
+export const MAX_RATE_LIMIT_WINDOW_MS = 3_600_000;
+export const MIN_RATE_LIMIT_MAX = 1;
+export const MAX_RATE_LIMIT_MAX = 100_000;
+
 const DEFAULT_DEV_MCP_RESOURCE_URL = "http://localhost:3002";
 const DEFAULT_DEV_API_BASE_URL = "http://127.0.0.1:3001";
 const DEFAULT_DEV_API_RESOURCE_URL = "http://127.0.0.1:3001";
@@ -30,6 +47,13 @@ export interface McpServiceClientConfig {
   readonly clientSecret: string;
 }
 
+export interface McpRateLimitRuleConfig {
+  readonly windowMs: number;
+  readonly maxRequests: number;
+}
+
+export type TrustProxySetting = false | number;
+
 export interface McpConfig {
   readonly nodeEnv: NodeEnv;
   readonly port: number;
@@ -41,6 +65,10 @@ export interface McpConfig {
   readonly oauthJwksUrl: string;
   readonly oauthTokenEndpoint: string;
   readonly serviceClient: McpServiceClientConfig | null;
+  readonly trustProxyHops?: number;
+  readonly maxBodyBytes?: number;
+  readonly ipRateLimit?: McpRateLimitRuleConfig;
+  readonly userRateLimit?: McpRateLimitRuleConfig;
 }
 
 export class McpConfigError extends Error {
@@ -64,6 +92,12 @@ export const mcpEnvSchema = z.object({
   OAUTH_TOKEN_ENDPOINT: z.string().optional(),
   MCP_SERVICE_CLIENT_ID: z.string().optional(),
   MCP_SERVICE_CLIENT_SECRET: z.string().optional(),
+  TRUST_PROXY_HOPS: z.string().optional(),
+  MCP_MAX_BODY_BYTES: z.string().optional(),
+  MCP_IP_RATE_LIMIT_WINDOW_MS: z.string().optional(),
+  MCP_IP_RATE_LIMIT_MAX: z.string().optional(),
+  MCP_USER_RATE_LIMIT_WINDOW_MS: z.string().optional(),
+  MCP_USER_RATE_LIMIT_MAX: z.string().optional(),
 });
 
 function normalizeNonEmpty(value: string | undefined): string | undefined {
@@ -74,19 +108,48 @@ function normalizeNonEmpty(value: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function parsePort(rawPort: string | undefined): number {
-  if (rawPort === undefined) {
-    return DEFAULT_MCP_PORT;
+function parseBoundedInt(
+  rawValue: string | undefined,
+  defaultValue: number,
+  minValue: number,
+  maxValue: number,
+  errorMessage: string,
+): number {
+  if (rawValue === undefined) {
+    return defaultValue;
   }
-  const trimmed = rawPort.trim();
+  const trimmed = rawValue.trim();
   if (!/^\d+$/.test(trimmed)) {
-    throw new McpConfigError("PORT must be an integer between 1 and 65535");
+    throw new McpConfigError(errorMessage);
   }
-  const port = Number.parseInt(trimmed, 10);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new McpConfigError("PORT must be an integer between 1 and 65535");
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < minValue || parsed > maxValue) {
+    throw new McpConfigError(errorMessage);
   }
-  return port;
+  return parsed;
+}
+
+export function resolveTrustProxySetting(hops: number): TrustProxySetting {
+  if (
+    !Number.isInteger(hops) ||
+    hops < MIN_TRUST_PROXY_HOPS ||
+    hops > MAX_TRUST_PROXY_HOPS
+  ) {
+    throw new McpConfigError(
+      `TRUST_PROXY_HOPS must be an integer between ${MIN_TRUST_PROXY_HOPS} and ${MAX_TRUST_PROXY_HOPS}`,
+    );
+  }
+  return hops === 0 ? false : hops;
+}
+
+function parsePort(rawPort: string | undefined): number {
+  return parseBoundedInt(
+    rawPort,
+    DEFAULT_MCP_PORT,
+    1,
+    65535,
+    "PORT must be an integer between 1 and 65535",
+  );
 }
 
 function parseLogLevel(rawLogLevel: string | undefined): LogLevel {
@@ -316,6 +379,52 @@ export function getMcpConfig(
       data.MCP_SERVICE_CLIENT_SECRET,
       nodeEnv,
     ),
+    trustProxyHops: parseBoundedInt(
+      data.TRUST_PROXY_HOPS,
+      DEFAULT_TRUST_PROXY_HOPS,
+      MIN_TRUST_PROXY_HOPS,
+      MAX_TRUST_PROXY_HOPS,
+      `TRUST_PROXY_HOPS must be an integer between ${MIN_TRUST_PROXY_HOPS} and ${MAX_TRUST_PROXY_HOPS}`,
+    ),
+    maxBodyBytes: parseBoundedInt(
+      data.MCP_MAX_BODY_BYTES,
+      DEFAULT_MCP_MAX_BODY_BYTES,
+      MIN_MCP_MAX_BODY_BYTES,
+      MAX_MCP_MAX_BODY_BYTES,
+      `MCP_MAX_BODY_BYTES must be an integer between ${MIN_MCP_MAX_BODY_BYTES} and ${MAX_MCP_MAX_BODY_BYTES}`,
+    ),
+    ipRateLimit: {
+      windowMs: parseBoundedInt(
+        data.MCP_IP_RATE_LIMIT_WINDOW_MS,
+        DEFAULT_MCP_IP_RATE_LIMIT_WINDOW_MS,
+        MIN_RATE_LIMIT_WINDOW_MS,
+        MAX_RATE_LIMIT_WINDOW_MS,
+        `MCP_IP_RATE_LIMIT_WINDOW_MS must be an integer between ${MIN_RATE_LIMIT_WINDOW_MS} and ${MAX_RATE_LIMIT_WINDOW_MS}`,
+      ),
+      maxRequests: parseBoundedInt(
+        data.MCP_IP_RATE_LIMIT_MAX,
+        DEFAULT_MCP_IP_RATE_LIMIT_MAX,
+        MIN_RATE_LIMIT_MAX,
+        MAX_RATE_LIMIT_MAX,
+        `MCP_IP_RATE_LIMIT_MAX must be an integer between ${MIN_RATE_LIMIT_MAX} and ${MAX_RATE_LIMIT_MAX}`,
+      ),
+    },
+    userRateLimit: {
+      windowMs: parseBoundedInt(
+        data.MCP_USER_RATE_LIMIT_WINDOW_MS,
+        DEFAULT_MCP_USER_RATE_LIMIT_WINDOW_MS,
+        MIN_RATE_LIMIT_WINDOW_MS,
+        MAX_RATE_LIMIT_WINDOW_MS,
+        `MCP_USER_RATE_LIMIT_WINDOW_MS must be an integer between ${MIN_RATE_LIMIT_WINDOW_MS} and ${MAX_RATE_LIMIT_WINDOW_MS}`,
+      ),
+      maxRequests: parseBoundedInt(
+        data.MCP_USER_RATE_LIMIT_MAX,
+        DEFAULT_MCP_USER_RATE_LIMIT_MAX,
+        MIN_RATE_LIMIT_MAX,
+        MAX_RATE_LIMIT_MAX,
+        `MCP_USER_RATE_LIMIT_MAX must be an integer between ${MIN_RATE_LIMIT_MAX} and ${MAX_RATE_LIMIT_MAX}`,
+      ),
+    },
   };
 
   return deepFreeze(config);
