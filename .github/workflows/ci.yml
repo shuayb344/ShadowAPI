@@ -104,3 +104,32 @@ jobs:
 
       - name: Run Web production build
         run: npm run build --workspace=@shadowapi/web
+
+  mcp:
+    name: MCP (Remote MCP Server)
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: "test"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run MCP typecheck
+        run: npm run typecheck --workspace=@shadowapi/mcp
+
+      - name: Run MCP production build
+        run: npm run build --workspace=@shadowapi/mcp
+
+      - name: Run MCP test suite
+        run: npm test --workspace=@shadowapi/mcp

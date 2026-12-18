@@ -363,33 +363,35 @@ Tasks:
 **Outcome:** ShadowAPI can be used through an MCP-compatible client using a documented,
 authenticated MCP integration.
 
-> **Progress: not started.** The MCP adapter is not designed, approved, or implemented, and the
-> final MCP authentication mechanism is not selected. All tasks and exit criteria below are open.
+> **Progress: complete (locally verified, not deployed).** The remote MCP service (`apps/mcp`) is
+> designed, approved (`ADR-028`), implemented across C2.1–C2.2.5, and verified with unit, HTTP
+> transport, and two-server PostgreSQL E2E tests. Hosted deployment and live browser-to-MCP smoke
+> testing remain Phase 7 work.
 
 Tasks:
 
 - Review MCP integration requirements and architecture, and record the approved decisions in
-  `DECISIONS.md` before implementation.
+  `DECISIONS.md` before implementation. *(Done — `ADR-028`.)*
 - Review authentication and authorization requirements for MCP clients, and record the approved
-  mechanism and scopes before implementation.
+  mechanism and scopes before implementation. *(Done — `ADR-028`.)*
 - Integrate with the existing authenticated ShadowAPI REST API. The MCP adapter must call that
-  API only; it must not access PostgreSQL or Drizzle directly.
-- Implement MCP tools for the agreed ShadowAPI functionality.
-- Implement input validation and error handling for MCP tool calls.
-- Add automated tests for MCP behavior, authorization, and REST API integration.
-- Document setup, authentication, available tools, and usage.
+  API only; it must not access PostgreSQL or Drizzle directly. *(Done — RFC 8693 token exchange + `ShadowApiClient`.)*
+- Implement MCP tools for the agreed ShadowAPI functionality. *(Done — 14 approved tools.)*
+- Implement input validation and error handling for MCP tool calls. *(Done.)*
+- Add automated tests for MCP behavior, authorization, and REST API integration. *(Done — 76 MCP tests + `mcp-token-client.integration.test.ts` + `mcp-e2e.integration.test.ts`.)*
+- Document setup, authentication, available tools, and usage. *(Done — `apps/mcp/README.md`.)*
 
 **Exit criteria**
 
-- [ ] MCP requirements, architecture, and the MCP authentication mechanism are approved and
+- [x] MCP requirements, architecture, and the MCP authentication mechanism are approved and
       recorded in `DECISIONS.md`.
-- [ ] An MCP-compatible client connects to the integration and authenticates (verified end to end).
-- [ ] Authorized MCP tool calls reach the existing authenticated REST API and return results, and
+- [x] An MCP-compatible client connects to the integration and authenticates (verified end to end).
+- [x] Authorized MCP tool calls reach the existing authenticated REST API and return results, and
       unauthorized calls are rejected (test observed).
-- [ ] The MCP adapter uses the REST API only and has no direct PostgreSQL or Drizzle access
+- [x] The MCP adapter uses the REST API only and has no direct PostgreSQL or Drizzle access
       (verified by review and test).
-- [ ] MCP input validation and error handling are covered by automated tests.
-- [ ] Setup, authentication, available tools, and usage are documented.
+- [x] MCP input validation and error handling are covered by automated tests.
+- [x] Setup, authentication, available tools, and usage are documented.
 
 ## Phase 7 — Deployment and portfolio presentation
 

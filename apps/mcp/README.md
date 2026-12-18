@@ -1,0 +1,133 @@
+# `@shadowapi/mcp` — ShadowAPI Remote MCP Service
+
+Remote Model Context Protocol (MCP) server for ShadowAPI, providing authenticated access to ShadowAPI management operations over stateless Streamable HTTP without direct database access.
+
+> **Status:** Implemented and locally verified (through C2.2.4, including two-server E2E integration against `shadowapi_test`). **Production deployment and live browser-to-MCP client smoke testing remain Phase 7 work.**
+
+---
+
+## Architecture & Request Flow
+
+```
+MCP Client
+  │  POST /mcp (Authorization: Bearer <MCP at+jwt, aud=MCP_RESOURCE_URL>)
+  ▼
+apps/mcp (Express + StreamableHTTPServerTransport, stateless)
+  ├─ 1. createMcpTokenVerifier: EdDSA + at+jwt via OAUTH_JWKS_URL
+  ├─ 2. Tool input & confirm validation (Zod)
+  ├─ 3. Scope check against AuthInfo.scopes (before token exchange)
+  ├─ 4. RFC 8693 exchange -> POST OAUTH_TOKEN_ENDPOINT (client_secret_basic)
+  │       └─ Issues 60s delegated at+jwt (aud=API_RESOURCE_URL, act.sub=MCP_SERVICE_CLIENT_ID)
+  └─ 5. ShadowApiClient -> apps/api /api/* (Authorization: Bearer <delegated token>)
+          └─ apps/api enforces requireAuth, requireScope, management rate limit, and ownerId
+```
+
+Key architectural boundaries:
+- **REST-only**: `apps/mcp` has zero PostgreSQL or Drizzle dependencies.
+- **No token forwarding**: The original MCP access token is used only as `subject_token` in RFC 8693 exchange and is never sent to `/api/*` management endpoints.
+- **No cross-request token caching**: Each tool execution performs a fresh RFC 8693 exchange for its single required scope.
+- **Remote HTTP only**: Local `stdio` transport and PAT authentication are deferred.
+
+---
+
+## Prerequisites & Workspace Commands
+
+- **Node.js**: `>= 22.9.0` (built-in `--env-file-if-exists` support).
+- **Install dependencies** (from monorepo root):
+  ```bash
+  npm ci
+  ```
+- **Scripts** (`apps/mcp/package.json`):
+  - `npm run dev --workspace @shadowapi/mcp` — Start with `tsx --watch` loading `../../.env`.
+  - `npm run build --workspace @shadowapi/mcp` — Compile TypeScript to `apps/mcp/dist`.
+  - `npm run start --workspace @shadowapi/mcp` — Run `dist/index.js`.
+  - `npm run typecheck --workspace @shadowapi/mcp` — Run `tsc -p tsconfig.json` (`noEmit`).
+  - `npm test --workspace @shadowapi/mcp` — Run Vitest suite (`vitest run`).
+
+---
+
+## Configuration (`apps/mcp/src/config.ts`)
+
+| Variable | Required in `production` | Dev/Test Default | Validation Rules |
+|---|---|---|---|
+| `NODE_ENV` | Yes | — (`development` \| `test` \| `production`) | Required in all modes |
+| `PORT` | No | `3002` | Integer `1..65535` |
+| `LOG_LEVEL` | No | `info` | `debug` \| `info` \| `warn` \| `error` |
+| `MCP_RESOURCE_URL` | Yes (`https://`) | `http://localhost:3002` | Origin only, no query/fragment/credentials |
+| `API_BASE_URL` | Yes (`https://`) | `http://127.0.0.1:3001` | Valid `http`/`https` URL, no query/fragment |
+| `API_RESOURCE_URL` | Yes (`https://`) | `http://127.0.0.1:3001` | Origin only, no query/fragment/credentials |
+| `OAUTH_ISSUER_URL` | Yes (`https://`) | `http://localhost:3000` | Valid `http`/`https` URL, no query/fragment |
+| `OAUTH_JWKS_URL` | Yes (`https://`) | `http://127.0.0.1:3001/api/auth/jwks` | Must include non-root path |
+| `OAUTH_TOKEN_ENDPOINT` | Yes (`https://`) | `http://127.0.0.1:3001/api/auth/oauth2/token` | Must include non-root path |
+| `MCP_SERVICE_CLIENT_ID` | Yes | `null` (when both unset in dev/test) | `1..128` chars `[A-Za-z0-9._-]+`; must be set with secret |
+| `MCP_SERVICE_CLIENT_SECRET` | Yes | `null` (when both unset in dev/test) | `>= 32` UTF-8 bytes, no leading/trailing whitespace, no placeholders |
+
+Note: `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match the confidential service client provisioned by `apps/api` (`provisionMcpServiceClient` in `apps/api/src/auth/service-client.ts`).
+
+---
+
+## Endpoints & OAuth Discovery
+
+- `GET /health` — Unauthenticated liveness probe (`{ status: "ok", service: "shadowapi-mcp" }`).
+- `GET /.well-known/oauth-protected-resource` (and `OPTIONS` with public CORS) — RFC 9728 Protected Resource Metadata advertising `resource`, `authorization_servers`, the 9 supported `scopes_supported`, and `bearer_methods_supported: ["header"]`.
+- `ALL /mcp` — Stateless `StreamableHTTPServerTransport` endpoint protected by `requireBearerAuth` + `createMcpTokenVerifier`.
+- **CIMD & Consent**: `apps/api` uses Better Auth OAuth 2.1 with CIMD-first client discovery (`@better-auth/cimd`, `mcp-2026-07-28`), dynamic client registration disabled, and a frontend consent page (`FRONTEND_URL/consent`).
+
+---
+
+## RFC 8693 Token Exchange & Security Boundary
+
+`exchangeMcpTokenForApiToken` (`apps/mcp/src/auth/token-exchange.ts`) exchanges the verified MCP token for a 60-second API token:
+- **Endpoint**: `POST OAUTH_TOKEN_ENDPOINT` (`application/x-www-form-urlencoded`, 5,000 ms timeout, `redirect: "error"`).
+- **Client Auth**: `client_secret_basic` encoded per RFC 6749 §2.3.1 (both `clientId` and `clientSecret` form-URL-encoded before `:` join and Base64).
+- **Parameters**: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token`, `subject_token_type=urn:ietf:params:oauth:token-type:access_token`, `resource=API_RESOURCE_URL`, `scope=<single tool scope>`. No `actor_token`, `openid`, or `offline_access`.
+- **Validation**: Enforces `expires_in` integer `1..60`, non-whitespace/control-char-free `access_token`, and granted scopes strictly within the requested scope set.
+
+---
+
+## Approved MCP Tools (14 Tools)
+
+| Tool | Scope | REST Operation | Confirmation | Notes |
+|---|---|---|---|---|
+| `list_projects` | `projects:read` | `GET /api/projects` | None | Paginated (default `25`, max `100`, max offset `1,000,000`) |
+| `create_project` | `projects:write` | `POST /api/projects` | None | Body `{ name }` |
+| `get_project_usage` | `projects:read` | `GET /api/projects/:projectId/usage` | None | Monthly UTC quota metrics |
+| `list_endpoints` | `endpoints:read` | `GET /api/projects/:projectId/endpoints` | None | Paginated (default `25`) |
+| `create_endpoint` | `endpoints:write` | `POST /api/projects/:projectId/endpoints` | None | Body `{ name }` |
+| `update_endpoint` | `endpoints:write` | `PATCH /api/projects/:projectId/endpoints/:endpointId` | `confirm: true` when `isEnabled: false` | `confirm` is never sent to REST API |
+| `list_routes` | `routes:read` | `GET /api/projects/:projectId/endpoints/:endpointId/routes` | None | Paginated (default `25`) |
+| `create_route` | `routes:write` | `POST /api/projects/:projectId/endpoints/:endpointId/routes` | None | API auto-creates default `200` scenario |
+| `update_route` | `routes:write` | `PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId` | `confirm: true` when `isEnabled: false` | `confirm` is never sent to REST API |
+| `list_scenarios` | `scenarios:read` | `GET .../routes/:routeId/scenarios` | None | Strips `responseBody` from every item |
+| `get_scenario` | `scenarios:read` | `GET .../scenarios/:scenarioId` | None | Returns full scenario including `responseBody` |
+| `create_scenario` | `scenarios:write` | `POST .../routes/:routeId/scenarios` | None | Validates bodyless statuses (`204`/`205`/`304`) & conditions |
+| `update_scenario` | `scenarios:write` | `PATCH .../scenarios/:scenarioId` | `confirm: true` always required | `confirm` is stripped before REST `PATCH` |
+| `get_request_history` | `history:read` | `GET /api/projects/:projectId/endpoints/:endpointId/history` | None | Paginated (default `25`) + optional filters |
+
+### Error Normalization (`apps/mcp/src/api/errors.ts`)
+- Maps HTTP `400`, `401`, `403`/`insufficient_scope`, `404`, `409`, `413`, `429` (parsing `Retry-After`), `5xx`, network errors, timeouts, and malformed JSON into `ShadowApiError`.
+- Redacts `Bearer`/`Basic` credentials and JWTs (`eyJ...`), strips control characters, bounds message length, and distinguishes authorization failures (`isAuthorizationFailure`) from transient infrastructure failures (`isInfrastructureFailure`).
+
+---
+
+## Testing
+
+- **MCP unit & HTTP transport tests** (7 files, 76 tests):
+  ```bash
+  npm test --workspace @shadowapi/mcp
+  ```
+- **Cross-service & full E2E integration tests** (against `shadowapi_test`, in `apps/api`):
+  ```bash
+  npm test --workspace @shadowapi/api -- src/auth/mcp-token-client.integration.test.ts src/auth/mcp-e2e.integration.test.ts
+  ```
+
+---
+
+## Current Limitations & Phase 7 Deployment Requirements
+
+- **Limitations**: Remote Streamable HTTP only (`stdio` deferred); no cross-request token caching (one RFC 8693 exchange per tool call).
+- **Phase 7 Deployment Requirements**:
+  - Set `NODE_ENV=production` with `https://` URLs for all MCP/OAuth endpoints.
+  - Configure matching `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` (`>= 32` UTF-8 bytes) in both `apps/api` and `apps/mcp`.
+  - Size `AUTH_TOKEN_RATE_LIMIT_MAX` and `TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX` on `apps/api` for aggregate `apps/mcp` traffic.
+  - Run live hosted browser-to-MCP client smoke tests during Phase 7.

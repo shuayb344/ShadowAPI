@@ -1339,6 +1339,30 @@ deployment (Phase 7).
 
 ---
 
+## ADR-028 — Remote MCP service, OAuth 2.1 + RFC 8693 token exchange, and REST-only tool boundary
+
+- **Status:** Accepted (implemented and locally verified through C2.2.4; hosted deployment and live browser-to-MCP client smoke testing pending Phase 7)
+- **Context:** Phase 6 requires exposing ShadowAPI's management capabilities to MCP-compatible clients without bypassing Better Auth, scope authorization, or project ownership checks, and without allowing `apps/mcp` to access PostgreSQL or Drizzle directly.
+- **Decision:**
+  - **Separate service & stateless transport:** `apps/mcp` runs as a dedicated Express service (`@shadowapi/mcp`, default port `3002`) serving `POST /mcp` over stateless `StreamableHTTPServerTransport` (`sessionIdGenerator: undefined`), plus `GET /health` and `GET /.well-known/oauth-protected-resource` (RFC 9728). Local `stdio` transport and PAT authentication remain deferred.
+  - **OAuth 2.1, CIMD, and token verification:** `apps/api` serves Better Auth OAuth 2.1 with CIMD-first client discovery (`@better-auth/cimd`, `mcp-2026-07-28`), dynamic client registration disabled, and `EdDSA` (`Ed25519`) `at+jwt` access tokens. `apps/mcp` verifies incoming MCP bearer tokens against `OAUTH_JWKS_URL` (`redirect: "error"`), validating `iss`, `aud = MCP_RESOURCE_URL`, `sub` (UUID), `azp !== sub`, and approved scopes (`projects:read`, `projects:write`, `endpoints:read`, `endpoints:write`, `routes:read`, `routes:write`, `scenarios:read`, `scenarios:write`, `history:read`; excluding `openid` and `offline_access`).
+  - **RFC 8693 token exchange & REST-only boundary:** `apps/mcp` never accesses PostgreSQL or Drizzle and never forwards the original MCP token to REST management endpoints. Each tool invocation checks the single required MCP scope before exchange, then calls `POST /api/auth/oauth2/token` (`grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `client_secret_basic` with RFC 6749 §2.3.1 form-URL-encoded credentials) to obtain a short-lived (**60-second**), `API_RESOURCE_URL`-bound delegated `at+jwt` (`act.sub = MCP_SERVICE_CLIENT_ID`). Delegated tokens are not cached across MCP requests.
+  - **Approved 14 tools & scope mapping:**
+    - Projects: `list_projects` (`projects:read`), `create_project` (`projects:write`), `get_project_usage` (`projects:read`).
+    - Endpoints: `list_endpoints` (`endpoints:read`), `create_endpoint` (`endpoints:write`), `update_endpoint` (`endpoints:write`).
+    - Routes: `list_routes` (`routes:read`), `create_route` (`routes:write`), `update_route` (`routes:write`).
+    - Scenarios: `list_scenarios` (`scenarios:read`), `get_scenario` (`scenarios:read`), `create_scenario` (`scenarios:write`), `update_scenario` (`scenarios:write`).
+    - History: `get_request_history` (`history:read`).
+  - **Pagination, scenario body handling, and confirmation:**
+    - Paginated list tools (`list_projects`, `list_endpoints`, `list_routes`, `get_request_history`) default `limit` to `25` (max `100`, max `offset` `1,000,000`) and pass them explicitly to the REST API.
+    - `list_scenarios` strips `responseBody` from every returned scenario; `get_scenario` returns the complete scenario.
+    - Because MCP `ToolAnnotations` are advisory hints and `elicitInput` is incompatible with stateless `StreamableHTTPServerTransport`, sensitive mutations (`update_endpoint` with `isEnabled: false`, `update_route` with `isEnabled: false`, and all `update_scenario` calls) require an explicit `confirm: true` input parameter (stripped before API `PATCH`), validated prior to token exchange.
+  - **Security & production readiness:** All URLs and `MCP_SERVICE_CLIENT_ID`/`MCP_SERVICE_CLIENT_SECRET` (`>= 32` UTF-8 bytes, `https://` URLs) are mandatory in `NODE_ENV=production`. HTTP `fetch` calls use `redirect: "error"` and bounded timeouts, `X-Request-Id` is validated, and credentials/tokens/raw bodies are redacted from errors and logs.
+- **Reasoning / trade-offs:** Separating `apps/mcp` behind RFC 8693 token exchange keeps user identity, consent verification, scope enforcement, and resource ownership strictly inside `apps/api` with a 60-second blast radius on delegated tokens, at the cost of one token-exchange hop per tool call.
+- **Consequences:** `apps/mcp` can be deployed independently of `apps/api` without database credentials. Hosted deployment and live browser-to-MCP client smoke testing remain Phase 7 work.
+
+---
+
 ## Decision status summary
 
 | ADR | Topic | Status |
@@ -1370,3 +1394,4 @@ deployment (Phase 7).
 | 025 | Production environment validation | Accepted — implemented and locally verified; deployment unverified |
 | 026 | Structured logging, request IDs, and redaction | Accepted — implemented and locally verified; deployment unverified |
 | 027 | HTTP timeouts, management rate limiting, pagination, creation caps, and database timeout classification | Accepted — implemented and locally verified; deployment unverified |
+| 028 | Remote MCP service, OAuth 2.1 + RFC 8693 token exchange, and REST-only tool boundary | Accepted — implemented and locally verified through C2.2.4; hosted deployment unverified |
