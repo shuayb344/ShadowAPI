@@ -479,4 +479,49 @@ describeWithDatabase("Better Auth PostgreSQL Integration", () => {
 
     expect(remaining2).toBe(remaining1 - 1);
   });
+
+  it("initiates Google social sign-in with redirect_uri derived from FRONTEND_URL rather than BETTER_AUTH_URL", async () => {
+    const googleAuth = createAuth(connection.db, {
+      baseUrl: "https://api.example.com",
+      secret: "test-auth-secret-for-integration-tests-only-32chars",
+      google: {
+        clientId: "google-test-client-id",
+        clientSecret: "google-test-client-secret",
+      },
+      oauth: {
+        frontendUrl: "https://app.example.com",
+        mcpResourceUrl: "https://mcp.example.com",
+        apiResourceUrl: "https://api.example.com",
+        cookieDomain: ".example.com",
+        mcpAccessTokenExpiresIn: 600,
+        apiAccessTokenExpiresIn: 60,
+      },
+    });
+
+    const googleApp = createApp({ auth: googleAuth });
+
+    const res = await request(googleApp)
+      .post("/api/auth/sign-in/social")
+      .set("Origin", "https://app.example.com")
+      .send({
+        provider: "google",
+        callbackURL: "https://app.example.com/dashboard",
+        errorCallbackURL: "https://app.example.com/sign-in",
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.redirect).toBe(true);
+    expect(typeof res.body.url).toBe("string");
+
+    const googleAuthUrl = new URL(res.body.url as string);
+    expect(googleAuthUrl.origin).toBe("https://accounts.google.com");
+    expect(googleAuthUrl.pathname).toBe("/o/oauth2/v2/auth");
+    expect(googleAuthUrl.searchParams.get("client_id")).toBe(
+      "google-test-client-id",
+    );
+    expect(googleAuthUrl.searchParams.get("redirect_uri")).toBe(
+      "https://app.example.com/api/auth/callback/google",
+    );
+    expect(res.headers["set-cookie"]).toBeDefined();
+  });
 });

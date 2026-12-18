@@ -21,6 +21,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("../../lib/auth-client", () => ({
   signIn: {
     email: vi.fn(),
+    social: vi.fn(),
   },
   useSession: vi.fn(),
 }));
@@ -680,6 +681,122 @@ describe("SignInPage", () => {
 
       expect(replaceMock).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
+    });
+  });
+
+  describe("Google sign-in", () => {
+    it("renders the Continue with Google button", () => {
+      render(<SignInPage />);
+
+      const button = screen.getByRole("button", {
+        name: "Continue with Google",
+      }) as HTMLButtonElement;
+      expect(button).toBeDefined();
+      expect(button.type).toBe("button");
+      expect(button.disabled).toBe(false);
+    });
+
+    it("invokes signIn.social with provider google and frontend origin callback URLs", async () => {
+      vi.mocked(signIn.social).mockResolvedValueOnce({
+        data: { url: "https://accounts.google.com/o/oauth2/v2/auth", redirect: true },
+        error: null,
+      } as never);
+
+      render(<SignInPage />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" }),
+      );
+
+      await waitFor(() => {
+        expect(signIn.social).toHaveBeenCalledTimes(1);
+      });
+
+      const expectedOrigin = window.location.origin;
+      expect(signIn.social).toHaveBeenCalledWith({
+        provider: "google",
+        callbackURL: `${expectedOrigin}/dashboard`,
+        errorCallbackURL: `${expectedOrigin}/sign-in`,
+      });
+    });
+
+    it("shows loading/disabled state and prevents duplicate submissions while in flight", async () => {
+      let resolveSocial!: (value: unknown) => void;
+      vi.mocked(signIn.social).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSocial = resolve;
+          }) as never,
+      );
+
+      render(<SignInPage />);
+
+      const googleButton = screen.getByRole("button", {
+        name: "Continue with Google",
+      }) as HTMLButtonElement;
+      const emailButton = screen.getByRole("button", {
+        name: "Sign in",
+      }) as HTMLButtonElement;
+
+      fireEvent.click(googleButton);
+      fireEvent.click(googleButton);
+
+      expect(signIn.social).toHaveBeenCalledTimes(1);
+      expect(googleButton.disabled).toBe(true);
+      expect(emailButton.disabled).toBe(true);
+      expect(
+        screen.getByRole("button", { name: "Redirecting to Google..." }),
+      ).toBeDefined();
+
+      resolveSocial({
+        data: { url: "https://accounts.google.com/o/oauth2/v2/auth", redirect: true },
+        error: null,
+      });
+
+      await waitFor(() => {
+        expect(googleButton.disabled).toBe(false);
+      });
+      expect(emailButton.disabled).toBe(false);
+    });
+
+    it("displays an error alert when signIn.social returns an error", async () => {
+      vi.mocked(signIn.social).mockResolvedValueOnce({
+        data: null,
+        error: { message: "Google provider is unavailable" },
+      } as never);
+
+      render(<SignInPage />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" }),
+      );
+
+      await waitFor(() => {
+        const alert = screen.getByRole("alert");
+        expect(alert.textContent).toBe("Google provider is unavailable");
+      });
+
+      const googleButton = screen.getByRole("button", {
+        name: "Continue with Google",
+      }) as HTMLButtonElement;
+      expect(googleButton.disabled).toBe(false);
+    });
+
+    it("displays a network error alert when signIn.social rejects", async () => {
+      vi.mocked(signIn.social).mockRejectedValueOnce(new Error("Network down"));
+
+      render(<SignInPage />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" }),
+      );
+
+      await waitFor(() => {
+        const alert = screen.getByRole("alert");
+        expect(alert.textContent).toBe(
+          "Network error. Please check your connection and try again.",
+        );
+      });
     });
   });
 });

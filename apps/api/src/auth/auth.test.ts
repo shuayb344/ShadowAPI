@@ -78,19 +78,40 @@ describe("createAuth", () => {
     expect(auth.options.telemetry?.enabled).toBe(false);
   });
 
-  it("registers the google provider when credentials are configured", async () => {
+  it("registers the google provider with explicit FRONTEND_URL redirectURI when credentials are configured", async () => {
     const config = getAuthConfig(
       fakeEnv({
+        BETTER_AUTH_URL: "https://api.example.com",
+        FRONTEND_URL: "https://app.example.com",
+        MCP_RESOURCE_URL: "https://mcp.example.com",
+        API_RESOURCE_URL: "https://api.example.com",
         GOOGLE_CLIENT_ID: "google-client-id",
         GOOGLE_CLIENT_SECRET: "google-client-secret",
       }),
     );
 
     const auth = createAuth(makeDrizzleDatabase(), config);
-    const context = await auth.$context;
+    const socialFactory = auth.options.socialProviders?.google;
+    expect(typeof socialFactory).toBe("function");
+    expect(await (socialFactory as () => Promise<unknown> | unknown)()).toEqual({
+      clientId: "google-client-id",
+      clientSecret: "google-client-secret",
+      redirectURI: "https://app.example.com/api/auth/callback/google",
+    });
 
-    expect(context.socialProviders.map((provider) => provider.id)).toContain(
-      "google",
+    const context = await auth.$context;
+    const googleProvider = context.socialProviders.find(
+      (provider) => provider.id === "google",
+    );
+    expect(googleProvider).toBeDefined();
+
+    const authUrl = await googleProvider!.createAuthorizationURL({
+      state: "test-state",
+      codeVerifier: "test-code-verifier",
+      redirectURI: "https://api.example.com/api/auth/callback/google",
+    });
+    expect(authUrl.searchParams.get("redirect_uri")).toBe(
+      "https://app.example.com/api/auth/callback/google",
     );
   });
 

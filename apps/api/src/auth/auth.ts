@@ -163,7 +163,9 @@ export function createAuth(
         metadataProfile: "mcp-2026-07-28",
       }),
     ],
-    ...(config.google ? { socialProviders: toSocialProviders(config.google) } : {}),
+    ...(config.google
+      ? { socialProviders: toSocialProviders(config.google, oauth.frontendUrl) }
+      : {}),
   });
 }
 
@@ -175,11 +177,16 @@ export type Auth = ReturnType<typeof createAuth>;
  * network access or OAuth discovery; Better Auth invokes it when a provider is
  * actually needed.
  */
-function toSocialProviders(credentials: GoogleCredentials) {
+function toSocialProviders(
+  credentials: GoogleCredentials,
+  frontendUrl: string,
+) {
+  const normalizedFrontendOrigin = new URL(frontendUrl).origin;
   return {
     google: () => ({
       clientId: credentials.clientId,
       clientSecret: credentials.clientSecret,
+      redirectURI: `${normalizedFrontendOrigin}/api/auth/callback/google`,
     }),
   };
 }

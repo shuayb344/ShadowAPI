@@ -32,7 +32,9 @@ export default function SignInPage() {
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isBusy = loading || googleLoading;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -62,7 +64,7 @@ export default function SignInPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (isSubmittingRef.current || loading) {
+    if (isSubmittingRef.current || isBusy) {
       return;
     }
 
@@ -132,6 +134,50 @@ export default function SignInPage() {
       isSubmittingRef.current = false;
       if (isMountedRef.current && requestIdRef.current === requestId) {
         setLoading(false);
+      }
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    if (isSubmittingRef.current || isBusy) {
+      return;
+    }
+
+    setEmailError(null);
+    setPasswordError(null);
+    setError(null);
+
+    const requestId = ++requestIdRef.current;
+    isSubmittingRef.current = true;
+    setGoogleLoading(true);
+
+    try {
+      const origin = window.location.origin;
+      const response = await signIn.social({
+        provider: "google",
+        callbackURL: `${origin}/dashboard`,
+        errorCallbackURL: `${origin}/sign-in`,
+      });
+
+      if (!isMountedRef.current || requestIdRef.current !== requestId) {
+        return;
+      }
+
+      if (response.error) {
+        setError(
+          response.error.message ||
+            "Failed to start Google sign-in. Please try again.",
+        );
+      }
+    } catch {
+      if (!isMountedRef.current || requestIdRef.current !== requestId) {
+        return;
+      }
+      setError("Network error. Please check your connection and try again.");
+    } finally {
+      isSubmittingRef.current = false;
+      if (isMountedRef.current && requestIdRef.current === requestId) {
+        setGoogleLoading(false);
       }
     }
   }
@@ -213,7 +259,7 @@ export default function SignInPage() {
                 setEmailError(null);
               }
             }}
-            disabled={loading}
+            disabled={isBusy}
             error={emailError ?? undefined}
             placeholder="jane@example.com"
           />
@@ -243,7 +289,7 @@ export default function SignInPage() {
                     setPasswordError(null);
                   }
                 }}
-                disabled={loading}
+                disabled={isBusy}
                 aria-invalid={passwordError ? true : undefined}
                 aria-describedby={passwordError ? passwordErrorId : undefined}
                 placeholder="••••••••"
@@ -257,7 +303,7 @@ export default function SignInPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                disabled={loading}
+                disabled={isBusy}
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 aria-pressed={showPassword}
                 className="absolute right-2 p-1.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50"
@@ -311,6 +357,7 @@ export default function SignInPage() {
             type="submit"
             variant="primary"
             size="lg"
+            disabled={isBusy}
             loading={loading}
             loadingText="Signing in..."
             className="w-full"
@@ -318,6 +365,37 @@ export default function SignInPage() {
             Sign in
           </Button>
         </form>
+
+        <div className="relative flex items-center py-1" aria-hidden="true">
+          <div className="flex-grow border-t border-border" />
+          <span className="mx-3 shrink-0 text-xs uppercase tracking-wider text-muted-foreground">
+            or
+          </span>
+          <div className="flex-grow border-t border-border" />
+        </div>
+
+        <Button
+          type="button"
+          variant="secondary"
+          size="lg"
+          disabled={isBusy}
+          loading={googleLoading}
+          loadingText="Redirecting to Google..."
+          onClick={() => void handleGoogleSignIn()}
+          className="w-full"
+        >
+          <svg
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0"
+            viewBox="0 0 24 24"
+          >
+            <path
+              fill="currentColor"
+              d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
+            />
+          </svg>
+          Continue with Google
+        </Button>
 
         <p className="border-t border-border pt-4 text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
