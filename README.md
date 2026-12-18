@@ -239,19 +239,36 @@ Required:
 - `NODE_ENV=production`
 - `DATABASE_URL` with `sslmode=verify-full` for Neon or another non-local host
 - `BETTER_AUTH_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace, not a placeholder)
-- `BETTER_AUTH_URL` equal to the Vercel frontend origin, using `https://`
-- `AUTH_PROXY_CLIENT_IP_SECRET` (at least 32 UTF-8 bytes, same value as Vercel)
+- `BETTER_AUTH_URL=https://api.shadowapi.com` (canonical OAuth 2.1 issuer and API origin, using `https://`)
+- `FRONTEND_URL=https://app.shadowapi.com` (public Vercel frontend origin, using `https://`)
+- `API_RESOURCE_URL=https://api.shadowapi.com` (canonical REST API resource identifier, using `https://`)
+- `MCP_RESOURCE_URL=https://mcp.shadowapi.com` (canonical MCP resource identifier, using `https://`)
+- `MCP_SERVICE_CLIENT_ID` (`1..128` chars matching `[A-Za-z0-9._-]+`; must match `apps/mcp`)
+- `MCP_SERVICE_CLIENT_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace, not a placeholder; must match `apps/mcp`)
+- `AUTH_PROXY_CLIENT_IP_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace; same value as Vercel)
+
+Conditional (required for the split-domain `app.shadowapi.com` / `api.shadowapi.com` production topology):
+
+- `AUTH_COOKIE_DOMAIN=.shadowapi.com` (bare parent domain of both `BETTER_AUTH_URL` and `FRONTEND_URL` for cross-subdomain session/OAuth cookies)
 
 Platform and deployment values:
 
 - `PORT` is normally supplied by Render. The application defaults to `3001` and binds the port it
   receives. No repository deployment file sets this value.
-- `TRUST_PROXY_HOPS` must equal the real proxy hop count in front of Express. `0` disables trust of
-  forwarded headers and is the local default. The correct Render value is **not verified**.
-- Optional: `DATABASE_CONNECTION_TIMEOUT_MS`, `DATABASE_STATEMENT_TIMEOUT_MS`,
-  `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS`, `DATABASE_POOL_MAX`, `MOCK_RATE_LIMIT_WINDOW_MS`,
-  `MOCK_RATE_LIMIT_MAX`, `MANAGEMENT_RATE_LIMIT_WINDOW_MS`, `MANAGEMENT_RATE_LIMIT_MAX`,
-  `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET`.
+- `TRUST_PROXY_HOPS` defaults to `0` (`false`, disabling Express `trust proxy`). In deployment, it must equal the real proxy hop count in front of Express. The correct Render value is **not verified** and must be confirmed against Render's actual proxy topology before deployment.
+
+Optional tuning and feature variables:
+
+- `LOG_LEVEL` (`debug`, `info`, `warn`, or `error`; default `info`)
+- `MCP_ACCESS_TOKEN_EXPIRES_IN` (integer `300..900` seconds; default `600`)
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (all-or-nothing pair; callback URI is `${FRONTEND_URL}/api/auth/callback/google`, i.e., `https://app.shadowapi.com/api/auth/callback/google`)
+- `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` (for zero-downtime proxy secret rotation; requires `AUTH_PROXY_CLIENT_IP_SECRET`)
+- `DATABASE_CONNECTION_TIMEOUT_MS` (`1000..2147483647`, default `10000`), `DATABASE_STATEMENT_TIMEOUT_MS` (`1..2147483647`, default `15000`), `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` (`1..2147483647`, default `30000`), `DATABASE_POOL_MAX` (`1..50`, default `10`)
+- `MOCK_RATE_LIMIT_WINDOW_MS` (`1000..3600000`, default `60000`), `MOCK_RATE_LIMIT_MAX` (`1..100000`, default `240`)
+- `MANAGEMENT_RATE_LIMIT_WINDOW_MS` (`1000..3600000`, default `60000`), `MANAGEMENT_RATE_LIMIT_MAX` (`1..100000`, default `600`)
+- `AUTH_TOKEN_RATE_LIMIT_WINDOW_MS` (`1000..3600000`, default `60000`), `AUTH_TOKEN_RATE_LIMIT_MAX` (`1..100000`, default `1200`)
+- `TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_WINDOW_MS` (`1000..3600000`, default `60000`), `TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX` (`1..100000`, default `1200`)
+- `TOKEN_EXCHANGE_USER_RATE_LIMIT_WINDOW_MS` (`1000..3600000`, default `60000`), `TOKEN_EXCHANGE_USER_RATE_LIMIT_MAX` (`1..100000`, default `600`)
 
 Do not set `TEST_DATABASE_URL` or `ALLOW_REMOTE_TEST_DATABASE` on Render.
 
@@ -261,9 +278,7 @@ Run migrations separately before or during deployment:
 npm run db:migrate --workspace=@shadowapi/api
 ```
 
-This runs the locked migration runner (`apps/api/src/db/migrate.ts`) over one direct database
-connection. Do not use a transaction-mode connection pooler. The full checklist, lock behavior, and
-recovery rules are in `MIGRATIONS.md`.
+Both the API runtime and `db:migrate` read `DATABASE_URL` (with `sslmode=verify-full` required for non-local hosts). Migration execution requires a **direct** Neon connection, never a transaction-mode connection pooler (`-pooler`). Because both read `DATABASE_URL`, the migration execution environment can supply a direct `DATABASE_URL` separately from the Render API runtime. The API runtime may use a pooled Neon connection only after staging verification confirms compatibility with `pg.Pool` startup parameters (`statement_timeout`, `idle_in_transaction_session_timeout`); pooled runtime compatibility is **not yet verified**. The full checklist, lock behavior, and recovery rules are in `MIGRATIONS.md`.
 
 Use `/health` as the recommended Render health-check path. It does not query PostgreSQL, so a
 database outage cannot restart the API. After deployment, check `/ready` once to confirm database
@@ -271,16 +286,45 @@ connectivity. A bad `DATABASE_URL` can still start the process and pass `/health
 database verification step. The actual Render health-check path is a dashboard setting and is not
 verified here.
 
+### MCP on Render
+
+Required:
+
+- `NODE_ENV=production`
+- `MCP_RESOURCE_URL=https://mcp.shadowapi.com` (`https://`, origin only)
+- `API_BASE_URL=https://api.shadowapi.com` (`https://`, no query or fragment)
+- `API_RESOURCE_URL=https://api.shadowapi.com` (`https://`, origin only)
+- `OAUTH_ISSUER_URL=https://api.shadowapi.com` (`https://`, must match API `BETTER_AUTH_URL`)
+- `OAUTH_JWKS_URL=https://api.shadowapi.com/api/auth/jwks` (`https://`, non-root path)
+- `OAUTH_TOKEN_ENDPOINT=https://api.shadowapi.com/api/auth/oauth2/token` (`https://`, non-root path)
+- `MCP_SERVICE_CLIENT_ID` (must match the API service's `MCP_SERVICE_CLIENT_ID` identically)
+- `MCP_SERVICE_CLIENT_SECRET` (must match the API service's `MCP_SERVICE_CLIENT_SECRET` identically)
+
+Platform and optional tuning variables:
+
+- `PORT` (normally supplied by Render; defaults to `3002`, integer `1..65535`)
+- `LOG_LEVEL` (`debug`, `info`, `warn`, or `error`; default `info`)
+- `TRUST_PROXY_HOPS` (integer `0..10`; default `0`. Must be verified against Render's actual proxy topology before deployment; `1` is not verified)
+- `MCP_MAX_BODY_BYTES` (integer `1024..16777216`; default `4194304`)
+- `MCP_IP_RATE_LIMIT_WINDOW_MS` (integer `1000..3600000`; default `60000`), `MCP_IP_RATE_LIMIT_MAX` (integer `1..100000`; default `120`)
+- `MCP_USER_RATE_LIMIT_WINDOW_MS` (integer `1000..3600000`; default `60000`), `MCP_USER_RATE_LIMIT_MAX` (integer `1..100000`; default `300`)
+
+Cross-service and operational notes:
+- `apps/mcp` has no PostgreSQL access and delegates all operations to `apps/api` via RFC 8693 token exchange; `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match `apps/api` so token exchange succeeds.
+- MCP rate limiters are bounded in-memory fixed-window stores (single-instance protection only; distributed limiting is required before horizontal scaling).
+- Use `/health` as the Render health-check path.
+
 ### Web on Vercel
 
 Required in the Vercel project:
 
-- `API_BASE_URL` using `https://` and pointing to the Render API origin.
-- `AUTH_PROXY_CLIENT_IP_SECRET` with exactly the same value as the Render API.
-- `VERCEL=1` is normally supplied by the Vercel platform. Do not set it locally. Production
-  validation also activates when `NODE_ENV=production`. A self-hosted production web deployment
-  must use `NODE_ENV=production`, the same proxy secret, and a trusted client-IP header. The auth
-  proxy uses the same production rule to sign requests in both deployment models.
+- `API_BASE_URL=https://api.shadowapi.com` (`https://` origin pointing to the Render API)
+- `AUTH_PROXY_CLIENT_IP_SECRET` (`>= 32` UTF-8 bytes, no surrounding whitespace; exact same value as the Render API)
+- `VERCEL=1` and `NODE_ENV=production` are normally supplied by the Vercel platform. Do not set `VERCEL=1` locally. A self-hosted production web deployment must use `NODE_ENV=production`, the same proxy secret, and a trusted client-IP header.
+
+Optional:
+
+- `NEXT_PUBLIC_APP_URL=https://app.shadowapi.com` (explicit HTTPS frontend origin for OAuth continuation; falls back to `NEXT_PUBLIC_FRONTEND_URL` then `window.location.origin` in the browser).
 
 Do not set `DATABASE_URL`, `TEST_DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
 `GOOGLE_CLIENT_SECRET`, database tuning variables, `TRUST_PROXY_HOPS`, or `PORT` on Vercel. The web

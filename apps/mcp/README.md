@@ -61,6 +61,12 @@ Key architectural boundaries:
 | `OAUTH_TOKEN_ENDPOINT` | Yes (`https://`) | `http://127.0.0.1:3001/api/auth/oauth2/token` | Must include non-root path |
 | `MCP_SERVICE_CLIENT_ID` | Yes | `null` (when both unset in dev/test) | `1..128` chars `[A-Za-z0-9._-]+`; must be set with secret |
 | `MCP_SERVICE_CLIENT_SECRET` | Yes | `null` (when both unset in dev/test) | `>= 32` UTF-8 bytes, no leading/trailing whitespace, no placeholders |
+| `TRUST_PROXY_HOPS` | No | `0` | Integer `0..10` (`0` disables `trust proxy`; verify Render hop count before enabling) |
+| `MCP_MAX_BODY_BYTES` | No | `4194304` (4 MiB) | Integer `1024..16777216` |
+| `MCP_IP_RATE_LIMIT_WINDOW_MS` | No | `60000` | Integer `1000..3600000` |
+| `MCP_IP_RATE_LIMIT_MAX` | No | `120` | Integer `1..100000` |
+| `MCP_USER_RATE_LIMIT_WINDOW_MS` | No | `60000` | Integer `1000..3600000` |
+| `MCP_USER_RATE_LIMIT_MAX` | No | `300` | Integer `1..100000` |
 
 Note: `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match the confidential service client provisioned by `apps/api` (`provisionMcpServiceClient` in `apps/api/src/auth/service-client.ts`).
 
