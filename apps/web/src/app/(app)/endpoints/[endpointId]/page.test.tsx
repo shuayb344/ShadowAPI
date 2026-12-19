@@ -13,6 +13,7 @@ import { useParams, useRouter } from "next/navigation";
 
 import { useProjectDialogs } from "../../../../components/shell/AppShell";
 import { useProjectContext } from "../../../../components/shell/ProjectProvider";
+import { EndpointMetadataCard } from "../../../../components/endpoints/EndpointMetadataCard";
 import { api, ApiError, type Endpoint, type Project } from "../../../../lib/api";
 import EndpointDetailsPage from "./page";
 
@@ -409,6 +410,162 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
           "Copy failed",
         );
       });
+    });
+
+    it("renders complete Mock Base URL, copies it, and provides a safe Open link when API_BASE_URL is configured", async () => {
+      vi.stubEnv("API_BASE_URL", "http://127.0.0.1:3001/");
+      const writeTextMock = vi.fn().mockResolvedValueOnce(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: writeTextMock },
+        configurable: true,
+      });
+
+      try {
+        render(<EndpointDetailsPage />);
+
+        await waitFor(() => {
+          expect(
+            screen.getByRole("heading", { name: ENDPOINT_ONE.name }),
+          ).toBeDefined();
+        });
+
+        const expectedMockUrl = `http://127.0.0.1:3001/mock/${ENDPOINT_ONE.publicId}`;
+        expect(screen.getByText("Mock Base URL")).toBeDefined();
+        expect(
+          screen.getByText("Route paths are appended to this base URL."),
+        ).toBeDefined();
+        expect(screen.getByText(expectedMockUrl)).toBeDefined();
+
+        const copyUrlBtn = screen.getByRole("button", {
+          name: "Copy mock base URL",
+        });
+        fireEvent.click(copyUrlBtn);
+        expect(writeTextMock).toHaveBeenCalledWith(expectedMockUrl);
+
+        const metadataSection = screen
+          .getByRole("heading", { name: "Endpoint Metadata" })
+          .closest("section") as HTMLElement;
+        await waitFor(() => {
+          expect(within(metadataSection).getByRole("status").textContent).toBe(
+            "Copied!",
+          );
+        });
+
+        const openLink = screen.getByRole("link", {
+          name: "Open mock base URL",
+        });
+        expect(openLink.getAttribute("href")).toBe(expectedMockUrl);
+        expect(openLink.getAttribute("target")).toBe("_blank");
+        expect(openLink.getAttribute("rel")).toBe("noopener noreferrer");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("shows Copy failed when copying Mock Base URL fails and omits Open link without valid API_BASE_URL", async () => {
+      vi.stubEnv("API_BASE_URL", "");
+      const writeTextMock = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Clipboard permission denied"));
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: writeTextMock },
+        configurable: true,
+      });
+
+      try {
+        render(<EndpointDetailsPage />);
+
+        await waitFor(() => {
+          expect(
+            screen.getByRole("heading", { name: ENDPOINT_ONE.name }),
+          ).toBeDefined();
+        });
+
+        expect(
+          screen.queryByRole("link", { name: "Open mock base URL" }),
+        ).toBeNull();
+
+        fireEvent.click(
+          screen.getByRole("button", { name: "Copy mock base URL" }),
+        );
+        const metadataSection = screen
+          .getByRole("heading", { name: "Endpoint Metadata" })
+          .closest("section") as HTMLElement;
+        await waitFor(() => {
+          expect(within(metadataSection).getByRole("status").textContent).toBe(
+            "Copy failed",
+          );
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("ignores pending clipboard resolution after endpoint change or unmount", async () => {
+      let resolveFirstCopy!: () => void;
+      let resolveSecondCopy!: () => void;
+      const writeTextMock = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveFirstCopy = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveSecondCopy = resolve;
+            }),
+        );
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: writeTextMock },
+        configurable: true,
+      });
+
+      const endpointTwo: Endpoint = {
+        ...ENDPOINT_ONE,
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        name: "Billing API",
+        publicId: "ep_billing_2",
+      };
+
+      const { rerender, unmount } = render(
+        <EndpointMetadataCard
+          endpoint={ENDPOINT_ONE}
+          apiBaseUrl="http://127.0.0.1:3001"
+        />,
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Copy mock base URL" }),
+      );
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+
+      // Change endpoint before the first clipboard write resolves
+      rerender(
+        <EndpointMetadataCard
+          endpoint={endpointTwo}
+          apiBaseUrl="http://127.0.0.1:3001"
+        />,
+      );
+
+      resolveFirstCopy();
+      await Promise.resolve();
+      const metadataSection = screen
+        .getByRole("heading", { name: "Endpoint Metadata" })
+        .closest("section") as HTMLElement;
+      expect(within(metadataSection).queryByRole("status")).toBeNull();
+
+      // Start a second clipboard write and unmount before it resolves
+      fireEvent.click(
+        screen.getByRole("button", { name: "Copy mock base URL" }),
+      );
+      expect(writeTextMock).toHaveBeenCalledTimes(2);
+      unmount();
+
+      resolveSecondCopy();
+      await Promise.resolve();
     });
 
     it("toggles enabled/disabled status, prevents duplicate clicks, and preserves data on error", async () => {
