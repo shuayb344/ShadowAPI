@@ -25,6 +25,23 @@ import {
 export const ROUTES_UNIQUE_CONSTRAINT = "routes_endpoint_method_path_unique";
 export const PG_UNIQUE_VIOLATION_CODE = "23505";
 
+export const DEFAULT_SCENARIO_RESPONSE_BODY = JSON.stringify(
+  {
+    ok: true,
+    message: "Mock endpoint is ready",
+    data: {
+      id: 1,
+      name: "Example resource",
+    },
+  },
+  null,
+  2,
+);
+
+export const DEFAULT_SCENARIO_RESPONSE_HEADERS: Record<string, string> = {
+  "Content-Type": "application/json",
+};
+
 interface DatabaseConstraintError {
   code?: string;
   constraint?: string;
@@ -489,8 +506,8 @@ export function createRoutesRouter({
             isDefault: true,
             priority: null,
             statusCode: 200,
-            responseBody: null,
-            responseHeaders: null,
+            responseBody: DEFAULT_SCENARIO_RESPONSE_BODY,
+            responseHeaders: { ...DEFAULT_SCENARIO_RESPONSE_HEADERS },
             delayMs: 0,
             failureType: null,
           });

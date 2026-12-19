@@ -485,8 +485,23 @@ describeWithDatabase(
         expect(defaultScenario.isDefault).toBe(true);
         expect(defaultScenario.priority).toBeNull();
         expect(defaultScenario.statusCode).toBe(200);
-        expect(defaultScenario.responseBody).toBeNull();
-        expect(defaultScenario.responseHeaders).toBeNull();
+        expect(defaultScenario.responseBody).toBe(
+          JSON.stringify(
+            {
+              ok: true,
+              message: "Mock endpoint is ready",
+              data: {
+                id: 1,
+                name: "Example resource",
+              },
+            },
+            null,
+            2,
+          ),
+        );
+        expect(defaultScenario.responseHeaders).toEqual({
+          "Content-Type": "application/json",
+        });
         expect(defaultScenario.delayMs).toBe(0);
         expect(defaultScenario.failureType).toBeNull();
         expect(typeof defaultScenario.id).toBe("string");
@@ -4121,8 +4136,21 @@ describeWithDatabase(
             isDefault: true,
             priority: null,
             statusCode: 200,
-            responseBody: null,
-            responseHeaders: null,
+            responseBody: JSON.stringify(
+              {
+                ok: true,
+                message: "Mock endpoint is ready",
+                data: {
+                  id: 1,
+                  name: "Example resource",
+                },
+              },
+              null,
+              2,
+            ),
+            responseHeaders: {
+              "Content-Type": "application/json",
+            },
             delayMs: 0,
             failureType: null,
             createdAt: expect.any(String),

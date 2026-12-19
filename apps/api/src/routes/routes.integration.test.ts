@@ -19,6 +19,8 @@ import {
   user,
 } from "../db/schema.js";
 import {
+  DEFAULT_SCENARIO_RESPONSE_BODY,
+  DEFAULT_SCENARIO_RESPONSE_HEADERS,
   isRouteUniqueViolation,
   PG_UNIQUE_VIOLATION_CODE,
   ROUTES_UNIQUE_CONSTRAINT,
@@ -586,14 +588,36 @@ describeWithDatabase(
           isDefault: true,
           priority: null,
           statusCode: 200,
-          responseBody: null,
-          responseHeaders: null,
+          responseBody: DEFAULT_SCENARIO_RESPONSE_BODY,
+          responseHeaders: DEFAULT_SCENARIO_RESPONSE_HEADERS,
           delayMs: 0,
           failureType: null,
         });
         expect(typeof defaultScenario.id).toBe("string");
         expect(defaultScenario.createdAt).toBeInstanceOf(Date);
         expect(defaultScenario.updatedAt).toBeInstanceOf(Date);
+
+        // Verify the newly created route immediately serves HTTP 200 JSON from /mock
+        const [endpointRow] = await connection.db
+          .select({ publicId: endpoints.publicId })
+          .from(endpoints)
+          .where(eq(endpoints.id, endpointAId));
+        expect(endpointRow).toBeDefined();
+
+        const mockRes = await request(app).patch(
+          `/mock/${endpointRow!.publicId}/scenario-test`,
+        );
+        expect(mockRes.status).toBe(200);
+        expect(mockRes.headers["content-type"]).toMatch(/application\/json/i);
+        expect(mockRes.text).toBe(DEFAULT_SCENARIO_RESPONSE_BODY);
+        expect(mockRes.body).toEqual({
+          ok: true,
+          message: "Mock endpoint is ready",
+          data: {
+            id: 1,
+            name: "Example resource",
+          },
+        });
       });
     });
 
@@ -1865,8 +1889,8 @@ describeWithDatabase(
         isDefault: true,
         priority: null,
         statusCode: 200,
-        responseBody: null,
-        responseHeaders: null,
+        responseBody: DEFAULT_SCENARIO_RESPONSE_BODY,
+        responseHeaders: DEFAULT_SCENARIO_RESPONSE_HEADERS,
         delayMs: 0,
         failureType: null,
       });
@@ -2585,8 +2609,8 @@ describeWithDatabase(
         isDefault: true,
         priority: null,
         statusCode: 200,
-        responseBody: null,
-        responseHeaders: null,
+        responseBody: DEFAULT_SCENARIO_RESPONSE_BODY,
+        responseHeaders: DEFAULT_SCENARIO_RESPONSE_HEADERS,
         delayMs: 0,
         failureType: null,
       });
