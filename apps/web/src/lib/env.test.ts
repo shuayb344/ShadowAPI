@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { WebEnvError, validateWebEnv, type WebEnvSource } from "./env";
+import {
+  WebEnvError,
+  resolveServerApiOrigin,
+  validateWebEnv,
+  type WebEnvSource,
+} from "./env";
 
 const VALID_SECRET = "0123456789abcdef0123456789abcdef";
 const HTTP_API = "http://127.0.0.1:3001";
@@ -249,5 +254,90 @@ describe("validateWebEnv", () => {
       expect((error as Error).message).not.toContain(secret);
       expect((error as Error).message).not.toContain(HTTPS_API);
     }
+  });
+});
+
+describe("resolveServerApiOrigin", () => {
+  it("returns the origin for a valid HTTPS URL in production", () => {
+    expect(
+      resolveServerApiOrigin(
+        env({
+          NODE_ENV: "production",
+          API_BASE_URL: HTTPS_API,
+        }),
+      ),
+    ).toBe(HTTPS_API);
+
+    expect(
+      resolveServerApiOrigin({
+        NODE_ENV: "production",
+        VERCEL: "1",
+        API_BASE_URL: `${HTTPS_API}/`,
+      }),
+    ).toBe(HTTPS_API);
+  });
+
+  it("rejects an HTTP URL in production and returns null", () => {
+    expect(
+      resolveServerApiOrigin(
+        env({
+          NODE_ENV: "production",
+          API_BASE_URL: HTTP_API,
+        }),
+      ),
+    ).toBeNull();
+
+    expect(
+      resolveServerApiOrigin({
+        VERCEL: "1",
+        API_BASE_URL: HTTP_API,
+      }),
+    ).toBeNull();
+  });
+
+  it("accepts a valid HTTP URL outside production", () => {
+    expect(
+      resolveServerApiOrigin(
+        env({
+          NODE_ENV: "development",
+          API_BASE_URL: HTTP_API,
+        }),
+      ),
+    ).toBe(HTTP_API);
+
+    expect(
+      resolveServerApiOrigin(
+        env({
+          NODE_ENV: "test",
+          API_BASE_URL: `${HTTP_API}/`,
+        }),
+      ),
+    ).toBe(HTTP_API);
+  });
+
+  it("returns null for missing or invalid API_BASE_URL", () => {
+    expect(resolveServerApiOrigin(env({ API_BASE_URL: undefined }))).toBeNull();
+    expect(resolveServerApiOrigin(env({ API_BASE_URL: "   " }))).toBeNull();
+    expect(resolveServerApiOrigin(env({ API_BASE_URL: "not-a-url" }))).toBeNull();
+    expect(
+      resolveServerApiOrigin(env({ API_BASE_URL: "ftp://127.0.0.1:3001" })),
+    ).toBeNull();
+    expect(
+      resolveServerApiOrigin(
+        env({ API_BASE_URL: "https://user:pass@api.shadowapi.example" }),
+      ),
+    ).toBeNull();
+  });
+
+  it("rejects URLs containing a non-root path, query, or fragment", () => {
+    expect(
+      resolveServerApiOrigin(env({ API_BASE_URL: `${HTTPS_API}/api` })),
+    ).toBeNull();
+    expect(
+      resolveServerApiOrigin(env({ API_BASE_URL: `${HTTPS_API}?x=1` })),
+    ).toBeNull();
+    expect(
+      resolveServerApiOrigin(env({ API_BASE_URL: `${HTTPS_API}#hash` })),
+    ).toBeNull();
   });
 });

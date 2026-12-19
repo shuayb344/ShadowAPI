@@ -129,3 +129,20 @@ export function validateWebEnv(env: WebEnvSource): WebEnvConfig {
     signingSecret,
   };
 }
+
+/**
+ * Resolves the validated API origin for server components without throwing
+ * when optional/unrelated environment variables are absent.
+ */
+export function resolveServerApiOrigin(env: WebEnvSource): string | null {
+  try {
+    const isProduction = isProductionWebEnv(env);
+    const baseUrl = resolveApiBaseUrl(env.API_BASE_URL);
+    if (isProduction && baseUrl.protocol !== "https:") {
+      return null;
+    }
+    return baseUrl.origin;
+  } catch {
+    return null;
+  }
+}
