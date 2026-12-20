@@ -1571,4 +1571,8 @@ Architecture / technical:
    - **Phase 7.4.2 (Neon Database Connection Strategy Audit):** Complete. Strategy A (`ADR-029`) approved: use Neon's direct PostgreSQL connection endpoint (`DATABASE_URL` with `sslmode=verify-full`, `DATABASE_POOL_MAX=10`) for both initial single-instance API runtime and migrations, with no application code changes required.
    - **Remaining Neon & staging items:** Neon infrastructure has **not** yet been provisioned, migration execution against Neon has **not** yet been verified, and runtime connection and cold-start behavior still require staging verification.
 
+5. **Phase 8 — Public Landing Page Experience Upgrade & Acceptance Audit (Complete, locally verified):**
+   - Completed end-to-end acceptance audit across all 8 landing-page sections (`#hero`, `#product-demo`, `#how-it-works`, `#capabilities`, `#failure-simulation`, `#mcp-integration`, Final CTA, and `PublicFooter` + `InteractiveWordmark`), including Taste v2.6 visual/editorial refinements, WAI-ARIA automatic-activation tablist keyboard navigation (`tablist-keyboard.ts`), unified flush underline tabs, autoplay temporary pause vs. manual suspension/resume, and `HeroWorkbench` `"Replay flow"` touch-target refinement (`min-h-9 sm:min-h-8`).
+   - **Verified evidence:** Full Web Vitest suite (`64` files, `806` tests passing), Web TypeScript typecheck, Next.js production build, `git diff --check`, and headless Chrome verification against production `next start` across `1440px` and `375px` in light/dark themes and `prefers-reduced-motion: reduce` (`0` console errors, `0` hydration warnings, `0` broken anchors/links, `0` horizontal overflow).
+
 Each task requires approval before implementation begins.
