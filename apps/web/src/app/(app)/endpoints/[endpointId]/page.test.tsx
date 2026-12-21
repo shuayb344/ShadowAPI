@@ -121,6 +121,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.stubEnv("API_BASE_URL", "");
     vi.mocked(api.routes.list).mockResolvedValue([]);
     vi.mocked(api.apiKeys.list).mockResolvedValue([]);
     vi.mocked(api.history.list).mockResolvedValue({
@@ -146,6 +147,7 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     cleanup();
   });
 
