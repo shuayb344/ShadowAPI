@@ -7,8 +7,9 @@ dist/
 out/
 build/
 
-# Next.js generated type declarations
+# Next.js generated type declarations and agent rules
 apps/web/next-env.d.ts
+apps/web/AGENTS.md
 
 # TypeScript
 *.tsbuildinfo
@@ -24,6 +25,8 @@ npm-debug.log*
 
 # Test output
 coverage/
+playwright-report/
+test-results/
 
 # Editor / OS
 .DS_Store
