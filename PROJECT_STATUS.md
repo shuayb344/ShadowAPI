@@ -7,7 +7,7 @@
 
 ## Current phase
 
-**Phase 0 — Discovery and architecture**, **Phase 1 — Foundation**, **Phase 2 — Authentication and projects**, **Phase 3 — Endpoints and scenarios** (complete), and **Phase 4 — Request history, failure simulation, and quotas** (in progress / partially implemented).
+**Phase 0 — Discovery and architecture**, **Phase 1 — Foundation** (partially complete: linting/formatting outstanding), **Phase 2 — Authentication and projects** (partially complete: email/password E2E-1 verified; hosted Google OAuth pending Phase 7), **Phase 3 — Endpoints and scenarios** (complete), **Phase 4 — Request history, failure simulation, and quotas** (implemented across API and Web UI), **Phase 5 — Hardening and documentation** (partially complete), **Phase 6 — Remote MCP integration** (complete, locally & CI verified, not deployed), **Phase 7 — Production readiness & deployment** (unstarted; Neon strategy ADR-029 approved), and **Phase 8 — Public landing page experience** (complete). **Nothing is deployed.**
 
 - **Phase 0:** Planning documents and core architecture decisions are established in `PRODUCT_BRIEF.md`
   and `DECISIONS.md` (including ADR-018 through ADR-021 for routing, scenarios, quotas, and CORS).
@@ -15,9 +15,9 @@
   host proxy behavior for connection resets, production Neon pooling, and production deployment verification of signed client-IP forwarding (implemented and locally verified under ADR-023).
 - **Phase 1:** Core application foundation, local PostgreSQL setup, Drizzle ORM connectivity, and
   migration step 1 (`auth` schema applied to `shadowapi_dev`) and migration step 2 (`public` schema
-  applied to `shadowapi_dev`) are complete. CI workflow is authored at `.github/workflows/ci.yml` with parallel
-  API and Web jobs and locally validated; remote execution on GitHub Actions and actionlint validation remain outstanding;
-  linting/formatting tooling remains outstanding.
+  applied to `shadowapi_dev`) are complete. CI workflow at `.github/workflows/ci.yml` (`api`, `web`,
+  `mcp`, and `e2e` jobs) passed in GitHub Actions run #23 on commit `67960c1`; `actionlint` validation
+  and linting/formatting tooling remain outstanding.
 - **Phase 2:** Backend authentication integration (Better Auth mounted on Express, session
   middleware, PostgreSQL integration tests), frontend authentication flows (Better Auth client,
   sign-up, sign-in, and protected dashboard with sign-out), the complete application database
@@ -1454,7 +1454,9 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
    - Migration runner tests (24 tests in `apps/api/src/db/`: 17 unit tests in `migrate.test.ts`, 4 PostgreSQL integration tests in `migrate.integration.test.ts`, and 3 PostgreSQL recovery tests in `migrate.recovery.integration.test.ts`), covering lock acquisition, lock contention, lock release after success and failure, exit-code propagation from a child process, connection cleanup, credential-free target logging, unexpected-error conversion, the npm CLI entry guard, same-backend-session verification, and `SIGINT`/`SIGTERM` interruption with rollback and lock release.
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified:**
-   - **Latest Task 1J local verification (uncommitted):** 12 unit tests and 4 PostgreSQL integration tests passed; `db:generate` reported no schema changes; `db:migrate` reported a successful no-op run against local `shadowapi_dev`; API typecheck, API production build, and `git diff --check` passed. No production migration or deployment occurred.
+   - **Latest CI verification (GitHub Actions run #23 on commit `67960c1`):** All four jobs passed (`api`, `web`, `mcp`, and `e2e`). The `api` job reported **68/68 test files passed and 1,990/1,990 tests passed**; `web`, `mcp`, and `e2e` (`e2e/auth-lifecycle.spec.ts` Playwright suite) also passed.
+   - **Latest isolated Docker verification (`node:22` `v22.23.5`):** `npm ci`, `npm run typecheck`, and `npm run build` passed across `@shadowapi/api`, `@shadowapi/mcp`, and `@shadowapi/web`.
+   - **Latest Task 1J local verification (committed in `29e9ba2`):** 12 unit tests and 4 PostgreSQL integration tests passed; `db:generate` reported no schema changes; `db:migrate` reported a successful no-op run against local `shadowapi_dev`; API typecheck, API production build, and `git diff --check` passed. No production migration or deployment occurred.
    - **Latest Task 1B local verification (historical baseline, post-Better-Auth test correction; later committed):**
      - Web (`npm test --workspace=@shadowapi/web`, `typecheck`, `build`): **38 test files passed, 478 tests passed** (0 failed), `tsc` passed, `next build` passed.
      - API (`npm test --workspace=@shadowapi/api`, `typecheck`, `build`): **36 test files passed, 1,374 tests passed** (0 failed, including the corrected `apps/api/src/app.test.ts` Better Auth rate-limit replacement test), `tsc` passed, `tsc -p tsconfig.build.json` build passed.
@@ -1475,28 +1477,20 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
    - **Latest Task 4B.2 API baseline (historical verification result):**
      - `npm test --workspace=@shadowapi/api`: **32 API test files, 1,273 passing API tests** (0 failures), including `src/history/history.tracker.test.ts` and `src/scenarios/response-headers.ts` coverage.
      - `npm run typecheck --workspace=@shadowapi/api` and `npm run build --workspace=@shadowapi/api`: passed inside a clean **Node 22.23.5 Docker** container (local host `tsc` crashes with SIGSEGV exit code 139).
-4. **Committed:**
-   - Repository `HEAD` is commit `584065d` (`docs: correct management API documentation`); Task 1I is committed in `6d7bc6f` (`feat(api): harden management API resources`). All work described above through Task 1I is committed: Request Tester Task 2A in `8fc92e6`, Request Tester Task 2B (`Sidebar.tsx`, `DashboardOverviewStats.tsx`, `Navigation.test.tsx`, `dashboard/page.test.tsx`, `components/tester/*`, and `app/(app)/tester/*`) in `0611690`, and the Task 1B and Task 1D–1I work from `7cb468f` to `6d7bc6f`. **Task 1J is implemented and verified locally on top of `584065d` and is not committed.**
-   - Dashboard Tasks 1 & 2 commits: `cdb5fbf` (`feat(web): add dashboard overview statistics`) and `2f938df` (`feat(web): add recent projects and endpoint dashboard panels`).
-   - Task 31 commits: `136d454` (`feat(web): add project CRUD mutations to ProjectProvider`), `97b19cc` (`feat(web): add project management dialogs and empty state`), `fed2cba` (`feat(web): integrate project management into app shell`), and `bedacc0` (`feat(web): integrate project empty state into dashboard`).
-   - Subsequent committed frontend work (`0b880e5` through `3642b1a`): endpoint registry and details UI, route and scenario management UI, request history view (`c1b5dc9`), request tester API client (`b45be67`), and sign-in/sign-up redesign & session lifecycle protection (`d997dc5`, `fa7f260`, `db53964`, `3642b1a`).
-   - Task 30 commits: `bd08af9` (design system foundation), `33c75f7` (`Button`), `119c0d0` (`Input`, `Select`, `Badge`), `9d50ba1` (typed API client), `b2eb23e` (`Dialog` and `Drawer`), and `afd717b` (authenticated application shell).
-   - Backend Completion Audit Tasks 1–7 and backend hardening fixes (`8ff95bf`, `d712eaf`, `34fcaae`) are committed.
-   - Task 7 (CI Configuration) is committed at `.github/workflows/ci.yml` and locally validated across YAML structure, whitespace check, environment variables, and database safety checks; live execution on GitHub Actions and `actionlint` validation remain unverified.
+4. **Committed & pushed:**
+   - Repository `HEAD` and `origin/main` are synchronized at commit `67960c1` (`test(web): isolate endpoint details API base URL environment`), and the working tree is clean.
+   - In addition to the earlier foundation, backend, and dashboard commits (`7cb468f` through `6d7bc6f`, `29e9ba2`), `main` includes: frontend API Keys UI (`7cebf8e`), CORS UI (`5679bd1`), dashboard recent requests (`f12541b`), settings & account deletion UI (`cf3a742`), endpoint/route/scenario UI (`7f270dd`, `1449ce9`, `52c1f89`), OAuth 2.1 + JWKS schema migration `0002_motionless_obadiah_stane.sql` (`33845d6`), OAuth authorization/consent/token exchange (`59f96ef`, `7fbcef8`, `6539ccf`, `2630a3d`), `apps/mcp` remote MCP service & CI integration (`bf78eb1`, `5a698b6`, `1f89c2c`), Google sign-in (`4cf0c76`), full mock URL display/copy (`22d6e5d`), Phase 8 public landing page (`f92cde7`, `240fd1a`), Playwright E2E-1 infrastructure and authentication lifecycle coverage (`59cdbe7`), and endpoint details test isolation (`67960c1`).
 5. **Pushed:**
-   - `origin/main` is at `6d7bc6f` (Task 1I) and local `main` is one commit ahead at `584065d` (the documentation-correction commit, not pushed). Task 1J exists only as local, uncommitted working-tree changes, so the working tree is not clean.
+   - `main` and `origin/main` are synchronized at `67960c1` with a clean working tree.
 6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Public mock serving, quota admission, request history recording, request history retrieval, seven-day retention cleanup, scenario management, route management, endpoint management, CORS management API, CORS runtime middleware, API key management API, mock runtime API key authentication, account deletion cascade endpoint, the built-in request tester runner, and the management API proxy, like all previous features, are not deployed).
+   - **No deployment has occurred. Nothing is deployed.** (Phase 7 remains unstarted.)
 
 ## Not yet done (and not claimed)
 
-- Route creation, route listing, route retrieval, route updating, route deletion, route path normalization, scenario listing, scenario creation, scenario retrieval, scenario updating (including atomic condition collection replacement), scenario deletion, mock route resolution, HTTP method matching, streaming request body parsing, conditional scenario evaluation, artificial response delay, failure simulation, default scenario response dispatch, atomic monthly quota admission enforcement, best-effort asynchronous request history recording, authenticated request history retrieval, seven-day request history retention cleanup, Stage 1 + Task 2A security hardening (`8fc92e6`) + Task 2B UI (`/tester`, committed in `0611690`) of the built-in request tester, the same-origin Next.js management API proxy (`/api/projects/*`), authenticated project usage retrieval (`/api/projects/:projectId/usage`), per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint CORS runtime middleware & preflight handling (`/mock`), per-endpoint API key management (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), public mock runtime API key authentication (`/mock`), and backend account deletion cascade endpoint (`DELETE /api/account`) are implemented.
-- API-key/CORS management UI, Request History filters/drawer, frontend account deletion user flow, public landing page implementation, real-browser / live multi-process verification, deployment-specific verification of Task 1B signed client-IP forwarding & hosted headers, dedicated overlapping-mutation tests in `ProjectProvider`, runtime `path_param` matching (schema-accepted and stored only; frontend must not present it as functioning), endpoint duplication, mock hot-path sequential DB query optimization, `auth.integration.test.ts` test isolation improvements, router boilerplate/service-layer refactoring, and remaining low-priority cleanup findings (including the minor `ProjectProvider` pre-invalidation `isLoading` observation, which does not block Task 31 completion) remain pending or deferred.
-- No Google OAuth end-to-end verification (provider credentials and OAuth callback).
-- No end-to-end browser tests executing against a running multi-process stack (Next.js + Express + PostgreSQL).
-- No live GitHub Actions CI pipeline execution verified on GitHub remote (workflow is authored at `.github/workflows/ci.yml` and locally validated; actionlint validation remains outstanding); no lint/formatting tooling configured.
-- No deployment configured or verified — **nothing is deployed**.
-- Management API rate limiting covers authenticated users only (configurable, default 600 requests per minute); unauthenticated management requests are not covered by the per-user management limiter and still incur authentication/session lookup work, and client-IP-based rate limiting remains deferred because proxy trust has not yet been verified.
+- **User-facing documentation pages (outstanding milestones):** `/docs` (`apps/web/src/app/docs/page.tsx`) and `/docs/mcp` (`apps/web/src/app/docs/mcp/page.tsx`), which are linked from the Phase 8 public landing page (`PublicHeader`, `PublicFooter`, `McpClientMarquee`, `page.tsx`), have not yet been created.
+- **Additional E2E workflows:** E2E-1 covers the authentication lifecycle (`e2e/auth-lifecycle.spec.ts`); product-workflow E2E tests (project/endpoint/route/scenario CRUD, `/tester` against `/mock`, API keys/CORS, account deletion) remain open.
+- **Tooling & deferred items:** Linting/formatting tooling, runtime `path_param` matching (schema-accepted and stored only; frontend must not present it as functioning), endpoint duplication, mock hot-path sequential DB query optimization, `auth.integration.test.ts` test isolation improvements, and client-IP-based management rate limiting (deferred until proxy trust is verified in deployment) remain pending or deferred.
+- **Phase 7 hosted verification & deployment:** No hosted Google OAuth callback verification, no Neon provisioning or staging verification, no Render/Vercel deployment, and no live external MCP client smoke testing — **nothing is deployed**.
 
 ## Unresolved questions and items requiring validation
 

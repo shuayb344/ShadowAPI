@@ -56,7 +56,8 @@ Tasks:
 > (`0000_wide_enchantress.sql` for `auth` schema and `0001_loving_harry_osborn.sql` for `public` schema)
 > have been generated and successfully applied to `shadowapi_dev`.
 > Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). Continuous integration
-> workflow (`.github/workflows/ci.yml`) is committed with parallel API (Node 22, PostgreSQL 17 service, Drizzle migrations, typecheck, build, Vitest) and Web (Node 22, typecheck, tests, Next.js build) jobs and locally validated, though live execution on GitHub Actions and actionlint remain pending remote push and installation. Formatting/linting tooling remains outstanding. Phase 1 is not complete.
+> workflow (`.github/workflows/ci.yml`) with `api`, `web`, `mcp`, and `e2e` jobs passed in GitHub Actions
+> run #23 on commit `67960c1`, while `actionlint` validation and formatting/linting tooling remain outstanding. Phase 1 is partially complete.
 
 Tasks:
 
@@ -75,8 +76,8 @@ Tasks:
 
 **Exit criteria**
 
-- [ ] Frontend and backend build successfully in CI (workflow authored in `.github/workflows/ci.yml`; remote execution in GitHub Actions unverified).
-- [ ] Linting/formatting and type checking run in CI and pass (type checking configured in `.github/workflows/ci.yml` and locally passing; linting/formatting tooling outstanding; remote CI unverified).
+- [x] Frontend and backend build successfully in CI (GitHub Actions CI run #23 passed `api`, `web`, `mcp`, and `e2e` jobs on commit `67960c1`).
+- [ ] Linting/formatting and type checking run in CI and pass (type checking passes in CI run #23; linting/formatting tooling remains outstanding).
 - [x] A migration runs against a local or disposable database (migrations 0000 and 0001 applied to `shadowapi_dev`).
 - [x] A separate local PostgreSQL test database is available for integration tests (`34cd4ab`).
 - [x] Health check endpoint responds.
@@ -127,8 +128,8 @@ Tasks:
 - [x] Unauthenticated management requests are rejected.
 - [x] A user cannot read or modify another user's projects (test observed).
 - [x] Public mock requests do not require ShadowAPI authentication (mock router mounted at `/mock` before `requireAuth` middleware; verified with PostgreSQL integration tests).
-- [ ] Email/password and Google sign-in flows are verified end to end.
-- [ ] Better Auth is verified behind the same-origin proxy (session cookie and Google callback).
+- [ ] Email/password and Google sign-in flows are verified end to end (email/password lifecycle verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI run #23; live hosted Google OAuth remains pending Phase 7).
+- [ ] Better Auth is verified behind the same-origin proxy (session cookie verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI run #23; hosted Google callback remains pending Phase 7).
 - [x] Project deletion behavior for related records is implemented and tested.
 - [x] Account deletion cascade behavior across all user-dependent tables is implemented and tested (test observed: verified in `apps/api/src/account/account.integration.test.ts`).
 
@@ -281,7 +282,7 @@ quotas are enforced; the built-in tester executes and displays mock requests.
 > bounded batching (500 records per batch, max 10 batches per run), transaction-level PostgreSQL advisory locks (`pg_try_advisory_xact_lock`),
 > graceful shutdown integration in `apps/api/src/shutdown.ts` (including pending history-write tracking and draining via `apps/api/src/history/history.tracker.ts` between HTTP server closure and database pool closure), and exact boundary enforcement.
 > Stage 1 execution infrastructure of the built-in request tester (`POST /api/test-mock`, `apps/web/src/lib/test-runner.ts`, and `apps/web/src/lib/api/test-mock.ts`) and **Task 2A security hardening** (committed in `8fc92e6`) are complete. **Task 2B (the Request Tester UI)** (`Sidebar.tsx`, `DashboardOverviewStats.tsx`, `RequestBuilder.tsx`, `ResponseInspector.tsx`, and `(app)/tester/page.tsx`) is implemented, locally verified, and committed in `0611690` on top of `8fc92e6` (445 passing frontend tests across 37 files, TypeScript typecheck, production build, and `git diff --check`; live multi-process integration remains unverified).
-> The endpoint detail page's read-only, paginated request-history view is implemented and locally verified (`apps/web/src/components/endpoints/RequestHistorySection.tsx`, committed in `c1b5dc9`). Dashboard Task 1 (Overview Statistics: `DashboardOverviewStats.tsx`, committed in `cdb5fbf`) and Dashboard Task 2 (Recent Projects + Endpoints Summary: `RecentProjectsPanel.tsx`, `DashboardEndpointsPanel.tsx`, committed in `2f938df`) are complete. The Recent Requests dashboard panel (Section 04) is implemented in `apps/web/src/components/dashboard/RecentRequestsPanel.tsx` with its data loader in `apps/web/src/app/(app)/dashboard/page.tsx`: it samples the six most recently created endpoints, fetches up to five history records per endpoint, and displays the six newest merged, deduplicated records, with loading, empty, error/retry, endpoint-unavailable, and project-switch states plus abort and stale-response protections (verified with 10 component tests and 29 dashboard page tests, 39 focused tests in total, the full frontend suite of 530 tests across 41 files, frontend TypeScript typecheck, and a production build; browser visual verification remains outstanding). API Keys UI, CORS UI, and frontend account deletion remain outstanding; nothing has been deployed. Phase 4 is not complete.
+> The endpoint detail page's read-only, paginated request-history view is implemented and locally verified (`apps/web/src/components/endpoints/RequestHistorySection.tsx`, committed in `c1b5dc9`). Dashboard Task 1 (Overview Statistics: `DashboardOverviewStats.tsx`, committed in `cdb5fbf`) and Dashboard Task 2 (Recent Projects + Endpoints Summary: `RecentProjectsPanel.tsx`, `DashboardEndpointsPanel.tsx`, committed in `2f938df`) are complete. The Recent Requests dashboard panel (Section 04) is implemented in `apps/web/src/components/dashboard/RecentRequestsPanel.tsx` with its data loader in `apps/web/src/app/(app)/dashboard/page.tsx`: it samples the six most recently created endpoints, fetches up to five history records per endpoint, and displays the six newest merged, deduplicated records, with loading, empty, error/retry, endpoint-unavailable, and project-switch states plus abort and stale-response protections (verified with 10 component tests and 29 dashboard page tests, 39 focused tests in total, the full frontend suite of 530 tests across 41 files, frontend TypeScript typecheck, and a production build; browser visual verification remains outstanding). API Keys UI, CORS UI, and frontend account deletion are implemented; all 10 Phase 4 exit criteria are complete, and nothing has been deployed.
 
 Tasks:
 
@@ -314,7 +315,7 @@ Tasks:
 - [x] History failures are observable through logging without unhandled promise rejections (test observed).
 - [x] Approved seven-day history retention is enforced and tested (test observed: verified in `history.retention.test.ts` and `history.retention.integration.test.ts`).
 - [x] Proposed page-size limits (50 default / 100 maximum) are enforced and tested (verified in `GET /api/projects/:projectId/endpoints/:endpointId/history`).
-- [ ] Tester displays status, body, headers, total duration, configured delay, and errors.
+- [x] Tester displays status, body, headers, total duration, and errors (verified in `apps/web/src/components/tester/__tests__/ResponseInspector.test.tsx` and `/tester` integration tests; configured delay omitted per ADR-022 Task 2B).
 
 ## Phase 5 — Hardening and documentation
 
@@ -354,9 +355,9 @@ Tasks:
 - [x] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d`; ADR-023; hosted header and deployment smoke tests remain pending in Phase 7).
 - [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
-- [ ] Critical end-to-end workflows are covered by automated tests.
-- [ ] API and configuration behavior is documented.
-- [ ] CI runs formatting/linting, type checking, tests, and builds successfully (workflow authored in `.github/workflows/ci.yml`; type checking, builds, migrations, and tests pass locally; formatting/linting tooling outstanding; remote GitHub execution unverified).
+- [ ] Critical end-to-end workflows are covered by automated tests (E2E-1 authentication lifecycle in `e2e/auth-lifecycle.spec.ts` passes in CI run #23; additional product-workflow E2E tests remain open).
+- [ ] API and configuration behavior is documented (user-facing documentation routes `/docs` at `apps/web/src/app/docs/page.tsx` and `/docs/mcp` at `apps/web/src/app/docs/mcp/page.tsx` remain outstanding).
+- [ ] CI runs formatting/linting, type checking, tests, and builds successfully (GitHub Actions CI run #23 passed all four jobs — `api`, `web`, `mcp`, `e2e` — on commit `67960c1`; linting/formatting tooling remains outstanding).
 
 ## Phase 6 — MCP integration
 
@@ -416,6 +417,23 @@ Tasks:
 - [ ] Production smoke tests pass for sign-in and a mock request round trip.
 - [ ] Known limitations (cold starts, history best-effort, free-tier caps) are documented.
 - [ ] Portfolio material (screenshots, demo, explanation) is prepared.
+
+## Phase 8 — Public landing page experience
+
+**Outcome:** A responsive, accessible public landing page presenting ShadowAPI's mocking,
+failure simulation, and remote MCP capabilities.
+
+> **Progress: complete.** Implemented and verified in `f92cde7` and `240fd1a`, including
+> `PublicHeader`, `PublicFooter`, `HeroWorkbench`, `ProductDemoStage`, `ScenarioEvaluatorPreview`,
+> `FailureSimulatorPreview`, `McpWorkflowPreview`, `McpClientMarquee`, `TesterHistoryPreview`,
+> light/dark theme support, and keyboard-accessible tablists. Follow-up user-facing documentation
+> routes `/docs` (`apps/web/src/app/docs/page.tsx`) and `/docs/mcp`
+> (`apps/web/src/app/docs/mcp/page.tsx`) remain outstanding as separate milestones.
+
+**Exit criteria**
+
+- [x] Public landing page sections, interactive previews, and responsive navigation are implemented and tested (`f92cde7`, `240fd1a`).
+- [ ] Public documentation pages (`/docs` at `apps/web/src/app/docs/page.tsx` and `/docs/mcp` at `apps/web/src/app/docs/mcp/page.tsx`) are implemented.
 
 ## Cross-cutting constraints
 

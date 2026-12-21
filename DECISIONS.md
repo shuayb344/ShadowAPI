@@ -1394,11 +1394,11 @@ deployment (Phase 7).
 |---|---|---|
 | 001 | Modular monolith | Accepted |
 | 002 | Single Express app (management + mock serving) | Accepted (in principle) |
-| 003 | PostgreSQL + Drizzle ORM | Partially accepted — one PostgreSQL database, Drizzle Kit migrations, and Drizzle ORM as query layer accepted; driver, pooling, and migration connection proposed |
+| 003 | PostgreSQL + Drizzle ORM | Accepted — one PostgreSQL database, Drizzle Kit migrations, Drizzle ORM query layer, pooled TCP `pg` runtime architecture, and locked `db:migrate` runner accepted |
 | 004 | Same-origin proxy auth boundary + Better Auth | Accepted — auth forwarding route, Better Auth Express mounting, session middleware, API integration tests, management API proxy (`37d297f`), and frontend sign-up/sign-in/dashboard implemented; Google OAuth and live deployment pending |
 | 005 | URL-based named scenarios | Accepted (superseded and generalized by ADR-018) |
 | 006 | Stable routing identifiers | Superseded by ADR-019 (endpoints.public_id routing; projects.id is internal) |
-| 007 | Best-effort async history, no queue | Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, and seven-day request-history retention cleanup service & scheduler implemented and verified; frontend dashboard views pending |
+| 007 | Best-effort async history, no queue | Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, seven-day retention cleanup, endpoint history UI (with filters), and Request Tester UI implemented and verified |
 | 008 | Vercel / Render / Neon deployment | Proposed — partially validated |
 | 009 | History metadata only | Accepted — metadata-only recording implemented and verified in mock serving |
 | 010 | No arbitrary JS responses | Accepted |
