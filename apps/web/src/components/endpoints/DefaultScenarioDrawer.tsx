@@ -1,15 +1,18 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
 
 import { api, isApiError, type Scenario } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Drawer } from "../ui/Drawer";
 import { ScenarioResponseFields } from "./ScenarioResponseFields";
@@ -48,6 +51,49 @@ export interface DefaultScenarioDrawerProps {
   onUpdated?: (scenario: Scenario) => void;
 }
 
+function serializeDefaultSnapshot(params: {
+  statusCodeInput: string;
+  delayMsInput: string;
+  failureTypeInput: FailureOptionValue;
+  noBody: boolean;
+  responseBodyInput: string;
+  headerRows: HeaderRow[];
+}): string {
+  return JSON.stringify({
+    statusCodeInput: params.statusCodeInput,
+    delayMsInput: params.delayMsInput,
+    failureTypeInput: params.failureTypeInput,
+    noBody: params.noBody,
+    responseBodyInput: params.responseBodyInput,
+    headerRows: params.headerRows.map((row) => ({
+      name: row.name,
+      value: row.value,
+    })),
+  });
+}
+
+function focusFieldOrAlert(
+  formElement: HTMLFormElement | null,
+  errorAlertElement: HTMLDivElement | null,
+  errorField?: string | null,
+) {
+  if (errorField && formElement) {
+    const target = formElement.querySelector<HTMLElement>(
+      `[name="${CSS.escape(errorField)}"]`,
+    );
+    if (target) {
+      target.scrollIntoView?.({ block: "center" });
+      target.focus();
+      return;
+    }
+  }
+
+  if (errorAlertElement) {
+    errorAlertElement.scrollIntoView?.({ block: "nearest" });
+    errorAlertElement.focus();
+  }
+}
+
 export function DefaultScenarioDrawer({
   projectId,
   endpointId,
@@ -58,7 +104,11 @@ export function DefaultScenarioDrawer({
   onUpdated,
 }: DefaultScenarioDrawerProps) {
   const formId = useId();
+  const errorSummaryId = useId();
 
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const errorAlertRef = useRef<HTMLDivElement | null>(null);
+  const discardAlertRef = useRef<HTMLDivElement | null>(null);
   const isMountedRef = useRef(true);
   const isSubmittingRef = useRef(false);
   const requestIdRef = useRef(0);
@@ -93,9 +143,24 @@ export function DefaultScenarioDrawer({
   const [headerRows, setHeaderRows] = useState<HeaderRow[]>(() =>
     headersRecordToRows(scenario?.responseHeaders, nextHeaderRowIdRef),
   );
+  const [initialSnapshot, setInitialSnapshot] = useState<string>(() =>
+    serializeDefaultSnapshot({
+      statusCodeInput: String(scenario?.statusCode ?? 200),
+      delayMsInput: String(scenario?.delayMs ?? 0),
+      failureTypeInput: toFailureOptionValue(scenario?.failureType),
+      noBody: scenario ? scenario.responseBody === null : true,
+      responseBodyInput: scenario?.responseBody ?? "",
+      headerRows: headersRecordToRows(scenario?.responseHeaders, {
+        current: 0,
+      }),
+    }),
+  );
+
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
 
   useLayoutEffect(() => {
     activeTargetRef.current = {
@@ -118,45 +183,143 @@ export function DefaultScenarioDrawer({
     isSubmittingRef.current = false;
     setIsSubmitting(false);
     setValidationError(null);
+    setErrorField(null);
     setApiError(null);
+    setDiscardConfirmOpen(false);
 
     if (scenario) {
-      setStatusCodeInput(String(scenario.statusCode));
-      setDelayMsInput(String(scenario.delayMs));
-      setFailureTypeInput(toFailureOptionValue(scenario.failureType));
-      setNoBody(scenario.responseBody === null);
-      setResponseBodyInput(scenario.responseBody ?? "");
-      setHeaderRows(
-        headersRecordToRows(scenario.responseHeaders, nextHeaderRowIdRef),
+      const nextStatus = String(scenario.statusCode);
+      const nextDelay = String(scenario.delayMs);
+      const nextFailure = toFailureOptionValue(scenario.failureType);
+      const nextNoBody = scenario.responseBody === null;
+      const nextBody = scenario.responseBody ?? "";
+      nextHeaderRowIdRef.current = 0;
+      const nextHeaders = headersRecordToRows(
+        scenario.responseHeaders,
+        nextHeaderRowIdRef,
+      );
+
+      setStatusCodeInput(nextStatus);
+      setDelayMsInput(nextDelay);
+      setFailureTypeInput(nextFailure);
+      setNoBody(nextNoBody);
+      setResponseBodyInput(nextBody);
+      setHeaderRows(nextHeaders);
+      setInitialSnapshot(
+        serializeDefaultSnapshot({
+          statusCodeInput: nextStatus,
+          delayMsInput: nextDelay,
+          failureTypeInput: nextFailure,
+          noBody: nextNoBody,
+          responseBodyInput: nextBody,
+          headerRows: nextHeaders,
+        }),
       );
     } else {
+      nextHeaderRowIdRef.current = 0;
       setStatusCodeInput("200");
       setDelayMsInput("0");
       setFailureTypeInput("");
       setNoBody(true);
       setResponseBodyInput("");
       setHeaderRows([]);
+      setInitialSnapshot(
+        serializeDefaultSnapshot({
+          statusCodeInput: "200",
+          delayMsInput: "0",
+          failureTypeInput: "",
+          noBody: true,
+          responseBodyInput: "",
+          headerRows: [],
+        }),
+      );
     }
   }, [open, projectId, endpointId, routeId, scenario?.id]);
+
+  const currentSnapshot = useMemo(
+    () =>
+      serializeDefaultSnapshot({
+        statusCodeInput,
+        delayMsInput,
+        failureTypeInput,
+        noBody,
+        responseBodyInput,
+        headerRows,
+      }),
+    [
+      statusCodeInput,
+      delayMsInput,
+      failureTypeInput,
+      noBody,
+      responseBodyInput,
+      headerRows,
+    ],
+  );
+
+  const isDirty = open && currentSnapshot !== initialSnapshot;
+  const displayedError = apiError ?? validationError;
+
+  useEffect(() => {
+    if (!displayedError) {
+      return;
+    }
+    focusFieldOrAlert(formRef.current, errorAlertRef.current, errorField);
+  }, [displayedError, errorField]);
+
+  useEffect(() => {
+    if (discardConfirmOpen) {
+      discardAlertRef.current?.querySelector("button")?.focus();
+    }
+  }, [discardConfirmOpen]);
+
+  const handleDrawerOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) {
+        onOpenChange(true);
+        return;
+      }
+
+      if (isSubmittingRef.current) {
+        return;
+      }
+
+      if (isDirty) {
+        setDiscardConfirmOpen(true);
+        return;
+      }
+
+      setDiscardConfirmOpen(false);
+      onOpenChange(false);
+    },
+    [isDirty, onOpenChange],
+  );
+
+  function handleConfirmDiscard() {
+    setDiscardConfirmOpen(false);
+    setInitialSnapshot(currentSnapshot);
+    onOpenChange(false);
+  }
+
+  function clearErrors() {
+    if (validationError) setValidationError(null);
+    if (errorField) setErrorField(null);
+    if (apiError) setApiError(null);
+  }
 
   function handleAddHeaderRow() {
     if (headerRows.length >= MAX_RESPONSE_HEADERS_COUNT) {
       return;
     }
+    clearErrors();
     setHeaderRows((prev) => [
       ...prev,
       { id: ++nextHeaderRowIdRef.current, name: "", value: "" },
     ]);
-    if (validationError) {
-      setValidationError(null);
-    }
   }
 
   function handleRemoveHeaderRow(rowId: number) {
+    clearErrors();
     setHeaderRows((prev) => prev.filter((row) => row.id !== rowId));
-    if (validationError) {
-      setValidationError(null);
-    }
   }
 
   function handleUpdateHeaderRow(
@@ -164,14 +327,12 @@ export function DefaultScenarioDrawer({
     field: "name" | "value",
     nextValue: string,
   ) {
+    clearErrors();
     setHeaderRows((prev) =>
       prev.map((row) =>
         row.id === rowId ? { ...row, [field]: nextValue } : row,
       ),
     );
-    if (validationError) {
-      setValidationError(null);
-    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -198,6 +359,13 @@ export function DefaultScenarioDrawer({
 
     if (validation.error || !validation.payload) {
       setValidationError(validation.error ?? "Invalid scenario configuration");
+      setErrorField(validation.errorField ?? null);
+      setApiError(null);
+      focusFieldOrAlert(
+        formRef.current,
+        errorAlertRef.current,
+        validation.errorField,
+      );
       return;
     }
 
@@ -210,6 +378,7 @@ export function DefaultScenarioDrawer({
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     setValidationError(null);
+    setErrorField(null);
     setApiError(null);
 
     try {
@@ -233,6 +402,8 @@ export function DefaultScenarioDrawer({
         return;
       }
 
+      setDiscardConfirmOpen(false);
+      setInitialSnapshot(currentSnapshot);
       onOpenChange(false);
       onUpdated?.(updated);
     } catch (error) {
@@ -259,14 +430,13 @@ export function DefaultScenarioDrawer({
     }
   }
 
-  const displayedError = apiError ?? validationError;
   const inputsDisabled =
     isSubmitting || !projectId || !endpointId || !routeId || !scenario;
 
   return (
     <Drawer
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleDrawerOpenChange}
       size="lg"
       eyebrow="Default Scenario"
       title={scenario ? `Edit ${scenario.name}` : "Edit Default Scenario"}
@@ -277,9 +447,11 @@ export function DefaultScenarioDrawer({
       footer={
         <>
           <Button
+            type="button"
             variant="secondary"
+            className="h-10 sm:h-9"
             disabled={isSubmitting}
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleDrawerOpenChange(false)}
           >
             Cancel
           </Button>
@@ -287,6 +459,7 @@ export function DefaultScenarioDrawer({
             type="submit"
             form={formId}
             variant="primary"
+            className="h-10 sm:h-9"
             disabled={inputsDisabled}
             loading={isSubmitting}
             loadingText="Saving..."
@@ -297,21 +470,62 @@ export function DefaultScenarioDrawer({
       }
     >
       <form
+        ref={formRef}
         id={formId}
         noValidate
         onSubmit={handleSubmit}
         className="space-y-4"
       >
+        {discardConfirmOpen && (
+          <div ref={discardAlertRef}>
+            <Alert
+              variant="warning"
+              title="Unsaved changes"
+              className="px-3 py-2.5 text-xs"
+            >
+              <div className="space-y-2.5">
+                <p>
+                  You have unsaved changes. Are you sure you want to discard
+                  them?
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="h-9 sm:h-8"
+                    onClick={() => setDiscardConfirmOpen(false)}
+                  >
+                    Keep Editing
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    className="h-9 sm:h-8"
+                    onClick={handleConfirmDiscard}
+                  >
+                    Discard Changes
+                  </Button>
+                </div>
+              </div>
+            </Alert>
+          </div>
+        )}
+
         {displayedError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {displayedError}
+          <div ref={errorAlertRef} tabIndex={-1} className="outline-none">
+            <Alert
+              id={errorSummaryId}
+              variant="error"
+              className="px-3 py-2 text-xs"
+              description={displayedError}
+            />
           </div>
         )}
 
         <ScenarioResponseFields
+          variant="default"
           statusCodeInput={statusCodeInput}
           delayMsInput={delayMsInput}
           failureTypeInput={failureTypeInput}
@@ -319,25 +533,27 @@ export function DefaultScenarioDrawer({
           responseBodyInput={responseBodyInput}
           headerRows={headerRows}
           disabled={inputsDisabled}
+          errorField={errorField}
+          errorSummaryId={errorSummaryId}
           onStatusCodeChange={(value) => {
+            clearErrors();
             setStatusCodeInput(value);
-            if (validationError) setValidationError(null);
           }}
           onDelayMsChange={(value) => {
+            clearErrors();
             setDelayMsInput(value);
-            if (validationError) setValidationError(null);
           }}
           onFailureTypeChange={(value) => {
+            clearErrors();
             setFailureTypeInput(value);
-            if (validationError) setValidationError(null);
           }}
           onNoBodyChange={(checked) => {
+            clearErrors();
             setNoBody(checked);
-            if (validationError) setValidationError(null);
           }}
           onResponseBodyChange={(value) => {
+            clearErrors();
             setResponseBodyInput(value);
-            if (validationError) setValidationError(null);
           }}
           onAddHeaderRow={handleAddHeaderRow}
           onUpdateHeaderRow={handleUpdateHeaderRow}

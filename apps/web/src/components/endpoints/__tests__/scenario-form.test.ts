@@ -14,6 +14,7 @@ import {
   MAX_SCENARIO_NAME_LENGTH,
   MAX_SCENARIO_PRIORITY,
   MIN_SCENARIO_PRIORITY,
+  conditionsToDrafts,
   headersRecordToRows,
   toFailureOptionValue,
   validateConditionalScenarioForm,
@@ -888,5 +889,196 @@ describe("validateConditionalScenarioForm with condition drafts", () => {
         }),
       ).error,
     ).toBe("Aggregate condition values cannot exceed 256 KiB serialized JSON");
+  });
+});
+
+describe("conditionsToDrafts and edit-mode condition payloads", () => {
+  it("hydrates string, number, boolean, null, exists, not_exists, and legacy path_param conditions", () => {
+    const nextIdRef = { current: 0 };
+    const drafts = conditionsToDrafts(
+      [
+        {
+          id: "c1",
+          scenarioId: "s1",
+          source: "query",
+          property: "role",
+          operator: "equals",
+          value: "admin",
+          createdAt: "2026-12-01T00:00:00.000Z",
+        },
+        {
+          id: "c2",
+          scenarioId: "s1",
+          source: "body",
+          property: "count",
+          operator: "equals",
+          value: 42,
+          createdAt: "2026-12-01T00:00:01.000Z",
+        },
+        {
+          id: "c3",
+          scenarioId: "s1",
+          source: "body",
+          property: "active",
+          operator: "not_equals",
+          value: false,
+          createdAt: "2026-12-01T00:00:02.000Z",
+        },
+        {
+          id: "c4",
+          scenarioId: "s1",
+          source: "body",
+          property: "deletedAt",
+          operator: "equals",
+          value: null,
+          createdAt: "2026-12-01T00:00:03.000Z",
+        },
+        {
+          id: "c5",
+          scenarioId: "s1",
+          source: "header",
+          property: "x-debug",
+          operator: "exists",
+          value: null,
+          createdAt: "2026-12-01T00:00:04.000Z",
+        },
+        {
+          id: "c6",
+          scenarioId: "s1",
+          source: "body",
+          property: "legacy",
+          operator: "not_exists",
+          value: null,
+          createdAt: "2026-12-01T00:00:05.000Z",
+        },
+        {
+          id: "c7",
+          scenarioId: "s1",
+          source: "path_param",
+          property: "id",
+          operator: "equals",
+          value: "123",
+          createdAt: "2026-12-01T00:00:06.000Z",
+        },
+      ],
+      nextIdRef,
+    );
+
+    expect(drafts).toEqual([
+      {
+        id: 1,
+        source: "query",
+        operator: "equals",
+        property: "role",
+        value: "admin",
+        bodyValueType: "string",
+        booleanValue: "true",
+      },
+      {
+        id: 2,
+        source: "body",
+        operator: "equals",
+        property: "count",
+        value: "42",
+        bodyValueType: "number",
+        booleanValue: "true",
+      },
+      {
+        id: 3,
+        source: "body",
+        operator: "not_equals",
+        property: "active",
+        value: "",
+        bodyValueType: "boolean",
+        booleanValue: "false",
+      },
+      {
+        id: 4,
+        source: "body",
+        operator: "equals",
+        property: "deletedAt",
+        value: "",
+        bodyValueType: "null",
+        booleanValue: "true",
+      },
+      {
+        id: 5,
+        source: "header",
+        operator: "exists",
+        property: "x-debug",
+        value: "",
+        bodyValueType: "string",
+        booleanValue: "true",
+      },
+      {
+        id: 6,
+        source: "body",
+        operator: "not_exists",
+        property: "legacy",
+        value: "",
+        bodyValueType: "string",
+        booleanValue: "true",
+      },
+      {
+        id: 7,
+        source: "path_param",
+        operator: "equals",
+        property: "id",
+        value: "123",
+        bodyValueType: "string",
+        booleanValue: "true",
+      },
+    ]);
+  });
+
+  it("includes edited, added, and remaining conditions in edit mode updatePayload and enforces 1-20 limit", () => {
+    const updated = validateConditionalScenarioForm(
+      conditionalFormParams({
+        mode: "edit",
+        conditionDrafts: [
+          conditionDraft({
+            id: 1,
+            source: "body",
+            operator: "equals",
+            property: "plan",
+            bodyValueType: "string",
+            value: "pro",
+          }),
+          conditionDraft({
+            id: 2,
+            source: "header",
+            operator: "exists",
+            property: "x-trace",
+          }),
+        ],
+      }),
+    );
+
+    expect(updated.error).toBeUndefined();
+    expect(updated.updatePayload?.conditions).toEqual([
+      { source: "body", property: "plan", operator: "equals", value: "pro" },
+      { source: "header", property: "x-trace", operator: "exists" },
+    ]);
+
+    expect(
+      validateConditionalScenarioForm(
+        conditionalFormParams({
+          mode: "edit",
+          conditionDrafts: [],
+        }),
+      ).error,
+    ).toBe("At least one condition is required");
+
+    expect(
+      validateConditionalScenarioForm(
+        conditionalFormParams({
+          mode: "edit",
+          conditionDrafts: Array.from(
+            { length: MAX_CONDITIONS_COUNT + 1 },
+            (_, idx) => conditionDraft({ id: idx + 1, property: `p-${idx + 1}` }),
+          ),
+        }),
+      ).error,
+    ).toBe(`Scenarios can have at most ${MAX_CONDITIONS_COUNT} conditions`);
   });
 });

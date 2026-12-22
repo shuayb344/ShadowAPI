@@ -1,7 +1,9 @@
 import type {
   ConditionOperator,
+  ConditionSource,
   CreateScenarioConditionInput,
   CreateScenarioInput,
+  ScenarioCondition,
   ScenarioFailureType,
   UpdateScenarioInput,
 } from "../../lib/api";
@@ -63,6 +65,7 @@ export function headersRecordToRows(
 export interface DefaultScenarioValidationResult {
   payload?: UpdateScenarioInput;
   error?: string;
+  errorField?: string;
 }
 
 export function validateDefaultScenarioForm(params: {
@@ -81,7 +84,10 @@ export function validateDefaultScenarioForm(params: {
     parsedStatus < 200 ||
     parsedStatus > 599
   ) {
-    return { error: "Status code must be an integer between 200 and 599" };
+    return {
+      error: "Status code must be an integer between 200 and 599",
+      errorField: "statusCode",
+    };
   }
 
   const trimmedDelay = params.delayMsInput.trim();
@@ -92,12 +98,16 @@ export function validateDefaultScenarioForm(params: {
     parsedDelay < 0 ||
     parsedDelay > 30000
   ) {
-    return { error: "Delay must be an integer between 0 and 30000 ms" };
+    return {
+      error: "Delay must be an integer between 0 and 30000 ms",
+      errorField: "delayMs",
+    };
   }
 
   if (BODYLESS_STATUS_CODES.has(parsedStatus) && !params.noBody) {
     return {
       error: `Status code ${parsedStatus} cannot have a response body. Check "No response body (null)" to continue.`,
+      errorField: "responseBody",
     };
   }
 
@@ -106,7 +116,10 @@ export function validateDefaultScenarioForm(params: {
     responseBody !== null &&
     utf8ByteLength(responseBody) > MAX_RESPONSE_BODY_BYTES
   ) {
-    return { error: "Response body cannot exceed 1 MiB" };
+    return {
+      error: "Response body cannot exceed 1 MiB",
+      errorField: "responseBody",
+    };
   }
 
   if (params.headerRows.length > MAX_RESPONSE_HEADERS_COUNT) {
@@ -123,21 +136,31 @@ export function validateDefaultScenarioForm(params: {
 
     for (const row of params.headerRows) {
       if (!row.name.trim()) {
-        return { error: "Header name is required for all header rows" };
+        return {
+          error: "Header name is required for all header rows",
+          errorField: `headerName-${row.id}`,
+        };
       }
 
       if (!HTTP_HEADER_NAME_REGEX.test(row.name)) {
-        return { error: `Invalid HTTP header name: "${row.name}"` };
+        return {
+          error: `Invalid HTTP header name: "${row.name}"`,
+          errorField: `headerName-${row.id}`,
+        };
       }
 
       const lowerName = row.name.toLowerCase();
       if (PROHIBITED_RESPONSE_HEADERS.has(lowerName)) {
-        return { error: `HTTP header "${row.name}" is not allowed` };
+        return {
+          error: `HTTP header "${row.name}" is not allowed`,
+          errorField: `headerName-${row.id}`,
+        };
       }
 
       if (seenNames.has(lowerName)) {
         return {
           error: `Duplicate HTTP header name (case-insensitive): "${row.name}"`,
+          errorField: `headerName-${row.id}`,
         };
       }
       seenNames.add(lowerName);
@@ -146,12 +169,14 @@ export function validateDefaultScenarioForm(params: {
       if (nameBytes > MAX_HEADER_NAME_BYTES) {
         return {
           error: `HTTP header name "${row.name}" exceeds maximum size of 256 bytes`,
+          errorField: `headerName-${row.id}`,
         };
       }
 
       if (!HTTP_HEADER_VALUE_REGEX.test(row.value)) {
         return {
           error: `Invalid character in HTTP header "${row.name}" value`,
+          errorField: `headerValue-${row.id}`,
         };
       }
 
@@ -159,6 +184,7 @@ export function validateDefaultScenarioForm(params: {
       if (valueBytes > MAX_HEADER_VALUE_BYTES) {
         return {
           error: `HTTP header "${row.name}" value exceeds maximum size of 8 KiB`,
+          errorField: `headerValue-${row.id}`,
         };
       }
 
@@ -211,7 +237,7 @@ export type BodyConditionValueType = "string" | "number" | "boolean" | "null";
  */
 export interface ConditionDraft {
   id: number;
-  source: AllowedConditionSource;
+  source: ConditionSource;
   operator: ConditionOperator;
   property: string;
   value: string;
@@ -235,18 +261,120 @@ export function createConditionDraft(
   };
 }
 
+/**
+ * Hydrates persisted API conditions into UI draft rows while preserving source,
+ * operator, property, body value type, and value. Falls back to a single empty
+ * draft if the input list is empty.
+ */
+export function conditionsToDrafts(
+  conditions: ScenarioCondition[] | null | undefined,
+  nextIdRef: { current: number },
+): ConditionDraft[] {
+  if (!conditions || conditions.length === 0) {
+    return [createConditionDraft(nextIdRef)];
+  }
+
+  return conditions.map((condition) => {
+    const id = ++nextIdRef.current;
+    const isEquality =
+      condition.operator === "equals" || condition.operator === "not_equals";
+
+    if (!isEquality) {
+      return {
+        id,
+        source: condition.source,
+        operator: condition.operator,
+        property: condition.property,
+        value: "",
+        bodyValueType: "string",
+        booleanValue: "true",
+      };
+    }
+
+    if (condition.source === "body") {
+      if (condition.value === null) {
+        return {
+          id,
+          source: condition.source,
+          operator: condition.operator,
+          property: condition.property,
+          value: "",
+          bodyValueType: "null",
+          booleanValue: "true",
+        };
+      }
+      if (typeof condition.value === "boolean") {
+        return {
+          id,
+          source: condition.source,
+          operator: condition.operator,
+          property: condition.property,
+          value: "",
+          bodyValueType: "boolean",
+          booleanValue: condition.value ? "true" : "false",
+        };
+      }
+      if (typeof condition.value === "number") {
+        return {
+          id,
+          source: condition.source,
+          operator: condition.operator,
+          property: condition.property,
+          value: String(condition.value),
+          bodyValueType: "number",
+          booleanValue: "true",
+        };
+      }
+      return {
+        id,
+        source: condition.source,
+        operator: condition.operator,
+        property: condition.property,
+        value:
+          typeof condition.value === "string"
+            ? condition.value
+            : condition.value === undefined
+              ? ""
+              : JSON.stringify(condition.value),
+        bodyValueType: "string",
+        booleanValue: "true",
+      };
+    }
+
+    return {
+      id,
+      source: condition.source,
+      operator: condition.operator,
+      property: condition.property,
+      value:
+        typeof condition.value === "string"
+          ? condition.value
+          : condition.value === null || condition.value === undefined
+            ? ""
+            : String(condition.value),
+      bodyValueType: "string",
+      booleanValue: "true",
+    };
+  });
+}
+
 function buildScenarioConditionPayload(draft: ConditionDraft): {
   condition?: CreateScenarioConditionInput;
   serializedValueBytes?: number;
   error?: string;
+  errorField?: string;
 } {
   const trimmedProperty = draft.property.trim();
   if (!trimmedProperty) {
-    return { error: "Condition property is required" };
+    return {
+      error: "Condition property is required",
+      errorField: `conditionProperty-${draft.id}`,
+    };
   }
   if (trimmedProperty.length > MAX_CONDITION_PROPERTY_LENGTH) {
     return {
       error: `Condition property must be ${MAX_CONDITION_PROPERTY_LENGTH} characters or fewer`,
+      errorField: `conditionProperty-${draft.id}`,
     };
   }
 
@@ -260,7 +388,11 @@ function buildScenarioConditionPayload(draft: ConditionDraft): {
     return { condition, serializedValueBytes: 0 };
   }
 
-  if (draft.source === "query" || draft.source === "header") {
+  if (
+    draft.source === "query" ||
+    draft.source === "header" ||
+    draft.source === "path_param"
+  ) {
     condition.value = draft.value;
   } else {
     switch (draft.bodyValueType) {
@@ -271,7 +403,10 @@ function buildScenarioConditionPayload(draft: ConditionDraft): {
         const trimmedNumber = draft.value.trim();
         const parsedNumber = Number(trimmedNumber);
         if (!trimmedNumber || !Number.isFinite(parsedNumber)) {
-          return { error: "Condition value must be a valid finite number" };
+          return {
+            error: "Condition value must be a valid finite number",
+            errorField: `conditionValue-${draft.id}`,
+          };
         }
         condition.value = parsedNumber;
         break;
@@ -290,6 +425,7 @@ function buildScenarioConditionPayload(draft: ConditionDraft): {
   if (serializedValueBytes > MAX_CONDITION_VALUE_BYTES) {
     return {
       error: "Condition value cannot exceed 64 KiB serialized JSON",
+      errorField: `conditionValue-${draft.id}`,
     };
   }
 
@@ -300,6 +436,7 @@ export interface ConditionalScenarioValidationResult {
   createPayload?: CreateScenarioInput;
   updatePayload?: UpdateScenarioInput;
   error?: string;
+  errorField?: string;
 }
 
 export function validateConditionalScenarioForm(params: {
@@ -322,11 +459,12 @@ export function validateConditionalScenarioForm(params: {
 }): ConditionalScenarioValidationResult {
   const trimmedName = params.nameInput.trim();
   if (trimmedName.length < MIN_SCENARIO_NAME_LENGTH) {
-    return { error: "Scenario name is required" };
+    return { error: "Scenario name is required", errorField: "scenarioName" };
   }
   if (trimmedName.length > MAX_SCENARIO_NAME_LENGTH) {
     return {
       error: `Scenario name must be ${MAX_SCENARIO_NAME_LENGTH} characters or fewer`,
+      errorField: "scenarioName",
     };
   }
 
@@ -340,6 +478,7 @@ export function validateConditionalScenarioForm(params: {
   ) {
     return {
       error: `Priority must be an integer between ${MIN_SCENARIO_PRIORITY} and ${MAX_SCENARIO_PRIORITY}`,
+      errorField: "scenarioPriority",
     };
   }
 
@@ -353,7 +492,10 @@ export function validateConditionalScenarioForm(params: {
   });
 
   if (responseValidation.error || !responseValidation.payload) {
-    return { error: responseValidation.error ?? "Invalid response settings" };
+    return {
+      error: responseValidation.error ?? "Invalid response settings",
+      errorField: responseValidation.errorField,
+    };
   }
 
   const commonPayload = {
@@ -365,12 +507,6 @@ export function validateConditionalScenarioForm(params: {
     delayMs: responseValidation.payload.delayMs,
     failureType: responseValidation.payload.failureType,
   };
-
-  if (params.mode === "edit") {
-    // Edit mode keeps the current drawer behavior: conditions are preserved
-    // unchanged on the server, so the PATCH payload omits them.
-    return { updatePayload: { ...commonPayload } };
-  }
 
   if (params.conditionDrafts !== undefined) {
     if (params.conditionDrafts.length < 1) {
@@ -388,7 +524,10 @@ export function validateConditionalScenarioForm(params: {
     for (const draft of params.conditionDrafts) {
       const built = buildScenarioConditionPayload(draft);
       if (built.error || !built.condition) {
-        return { error: built.error ?? "Invalid condition" };
+        return {
+          error: built.error ?? "Invalid condition",
+          errorField: built.errorField,
+        };
       }
       aggregateConditionBytes += built.serializedValueBytes ?? 0;
       conditions.push(built.condition);
@@ -401,7 +540,15 @@ export function validateConditionalScenarioForm(params: {
       };
     }
 
+    if (params.mode === "edit") {
+      return { updatePayload: { ...commonPayload, conditions } };
+    }
+
     return { createPayload: { ...commonPayload, conditions } };
+  }
+
+  if (params.mode === "edit") {
+    return { updatePayload: { ...commonPayload } };
   }
 
   // Legacy single-condition inputs, kept for callers that still pass the

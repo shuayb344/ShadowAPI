@@ -265,17 +265,15 @@ describe("ConditionalScenarioForm", () => {
     fireEvent.change(screen.getByLabelText(/Priority \(1–1000\)/i), {
       target: { value: "1000" },
     });
-    fireEvent.change(screen.getByLabelText("Condition 1 Source"), {
-      target: { value: "body" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Source"));
+    fireEvent.click(screen.getByRole("option", { name: "Request body (body)" }));
     fireEvent.change(screen.getByLabelText(/Condition 1 Property/i), {
       target: { value: "count" },
     });
 
     // Body number (invalid then valid)
-    fireEvent.change(screen.getByLabelText("Condition 1 Value Type"), {
-      target: { value: "number" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Value Type"));
+    fireEvent.click(screen.getByRole("option", { name: "Number" }));
     fireEvent.change(screen.getByLabelText("Condition 1 Value"), {
       target: { value: "" },
     });
@@ -299,12 +297,10 @@ describe("ConditionalScenarioForm", () => {
     });
 
     // Body boolean
-    fireEvent.change(screen.getByLabelText("Condition 1 Value Type"), {
-      target: { value: "boolean" },
-    });
-    fireEvent.change(screen.getByLabelText("Condition 1 Value"), {
-      target: { value: "false" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Value Type"));
+    fireEvent.click(screen.getByRole("option", { name: "Boolean" }));
+    fireEvent.click(screen.getByLabelText("Condition 1 Value"));
+    fireEvent.click(screen.getByRole("option", { name: "false" }));
     fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
     await waitFor(() => {
       expect(api.scenarios.create).toHaveBeenCalledTimes(2);
@@ -317,9 +313,8 @@ describe("ConditionalScenarioForm", () => {
     });
 
     // Body null
-    fireEvent.change(screen.getByLabelText("Condition 1 Value Type"), {
-      target: { value: "null" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Value Type"));
+    fireEvent.click(screen.getByRole("option", { name: "Null" }));
     fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
     await waitFor(() => {
       expect(api.scenarios.create).toHaveBeenCalledTimes(3);
@@ -332,15 +327,13 @@ describe("ConditionalScenarioForm", () => {
     });
 
     // Body string
-    fireEvent.change(screen.getByLabelText("Condition 1 Value Type"), {
-      target: { value: "string" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Value Type"));
+    fireEvent.click(screen.getByRole("option", { name: "String" }));
     fireEvent.change(screen.getByLabelText("Condition 1 Value"), {
       target: { value: "vip" },
     });
-    fireEvent.change(screen.getByLabelText("Condition 1 Operator"), {
-      target: { value: "not_equals" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Operator"));
+    fireEvent.click(screen.getByRole("option", { name: "Not equals (not_equals)" }));
     fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
     await waitFor(() => {
       expect(api.scenarios.create).toHaveBeenCalledTimes(4);
@@ -353,12 +346,10 @@ describe("ConditionalScenarioForm", () => {
     });
 
     // exists omits value and hides value controls
-    fireEvent.change(screen.getByLabelText("Condition 1 Source"), {
-      target: { value: "header" },
-    });
-    fireEvent.change(screen.getByLabelText("Condition 1 Operator"), {
-      target: { value: "exists" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Source"));
+    fireEvent.click(screen.getByRole("option", { name: "Request header (header)" }));
+    fireEvent.click(screen.getByLabelText("Condition 1 Operator"));
+    fireEvent.click(screen.getByRole("option", { name: "Exists (exists)" }));
     expect(screen.queryByLabelText("Condition 1 Value")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
     await waitFor(() => {
@@ -374,9 +365,8 @@ describe("ConditionalScenarioForm", () => {
     expect("value" in existsCondition).toBe(false);
 
     // not_exists omits value
-    fireEvent.change(screen.getByLabelText("Condition 1 Operator"), {
-      target: { value: "not_exists" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Operator"));
+    fireEvent.click(screen.getByRole("option", { name: "Does not exist (not_exists)" }));
     fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
     await waitFor(() => {
       expect(api.scenarios.create).toHaveBeenCalledTimes(6);
@@ -411,12 +401,10 @@ describe("ConditionalScenarioForm", () => {
     fireEvent.change(screen.getByLabelText(/Condition 1 Property/i), {
       target: { value: "amount" },
     });
-    fireEvent.change(screen.getByLabelText("Condition 1 Source"), {
-      target: { value: "body" },
-    });
-    fireEvent.change(screen.getByLabelText("Condition 1 Value Type"), {
-      target: { value: "number" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Source"));
+    fireEvent.click(screen.getByRole("option", { name: "Request body (body)" }));
+    fireEvent.click(screen.getByLabelText("Condition 1 Value Type"));
+    fireEvent.click(screen.getByRole("option", { name: "Number" }));
 
     const valueInput = screen.getByLabelText("Condition 1 Value");
     const submitBtn = screen.getByRole("button", { name: "Create Scenario" });
@@ -453,15 +441,13 @@ describe("ConditionalScenarioForm", () => {
     }
 
     // Header equals and not_equals with string values
-    fireEvent.change(screen.getByLabelText("Condition 1 Source"), {
-      target: { value: "header" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Source"));
+    fireEvent.click(screen.getByRole("option", { name: "Request header (header)" }));
     fireEvent.change(screen.getByLabelText(/Condition 1 Property/i), {
       target: { value: "x-env" },
     });
-    fireEvent.change(screen.getByLabelText("Condition 1 Operator"), {
-      target: { value: "equals" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Operator"));
+    fireEvent.click(screen.getByRole("option", { name: "Equals (equals)" }));
     fireEvent.change(screen.getByLabelText("Condition 1 Value"), {
       target: { value: "staging" },
     });
@@ -477,9 +463,8 @@ describe("ConditionalScenarioForm", () => {
       value: "staging",
     });
 
-    fireEvent.change(screen.getByLabelText("Condition 1 Operator"), {
-      target: { value: "not_equals" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Operator"));
+    fireEvent.click(screen.getByRole("option", { name: "Not equals (not_equals)" }));
     fireEvent.change(screen.getByLabelText("Condition 1 Value"), {
       target: { value: "production" },
     });
@@ -522,12 +507,10 @@ describe("ConditionalScenarioForm", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add Condition" }));
 
-    fireEvent.change(screen.getByLabelText("Condition 2 Source"), {
-      target: { value: "header" },
-    });
-    fireEvent.change(screen.getByLabelText("Condition 2 Operator"), {
-      target: { value: "exists" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 2 Source"));
+    fireEvent.click(screen.getByRole("option", { name: "Request header (header)" }));
+    fireEvent.click(screen.getByLabelText("Condition 2 Operator"));
+    fireEvent.click(screen.getByRole("option", { name: "Exists (exists)" }));
     fireEvent.change(screen.getByLabelText(/Condition 2 Property/i), {
       target: { value: "x-debug" },
     });
@@ -597,7 +580,7 @@ describe("ConditionalScenarioForm", () => {
     });
   });
 
-  it("populates edit mode, omits conditions from PATCH payload, and preserves error/duplicate locks", async () => {
+  it("populates edit mode, includes conditions in PATCH payload, and preserves error/duplicate locks", async () => {
     let rejectFirst!: (err: Error) => void;
     let resolveSecond!: (scenario: Scenario) => void;
     const onUpdated = vi.fn();
@@ -636,14 +619,31 @@ describe("ConditionalScenarioForm", () => {
     expect(
       (screen.getByLabelText(/HTTP Status Code/i) as HTMLInputElement).value,
     ).toBe("429");
-    expect(screen.getByText(/Existing conditions \(2\)/i)).toBeDefined();
-    expect(screen.queryByLabelText("Condition 1 Source")).toBeNull();
+    expect(
+      (screen.getByLabelText("Condition 1 Source") as HTMLSelectElement).value,
+    ).toBe("query");
+    expect(
+      (screen.getByLabelText(/Condition 1 Property/i) as HTMLInputElement).value,
+    ).toBe("role");
+    expect(
+      (screen.getByLabelText("Condition 1 Value") as HTMLInputElement).value,
+    ).toBe("admin");
+    expect(
+      (screen.getByLabelText("Condition 2 Source") as HTMLSelectElement).value,
+    ).toBe("header");
+    expect(
+      (screen.getByLabelText("Condition 2 Operator") as HTMLSelectElement)
+        .value,
+    ).toBe("exists");
 
     fireEvent.change(screen.getByLabelText(/Scenario Name/i), {
       target: { value: "rate-limited-v2" },
     });
     fireEvent.change(screen.getByLabelText(/Priority \(1–1000\)/i), {
       target: { value: "650" },
+    });
+    fireEvent.change(screen.getByLabelText("Condition 1 Value"), {
+      target: { value: "superadmin" },
     });
 
     const saveBtn = screen.getByRole("button", { name: "Save Changes" });
@@ -681,8 +681,20 @@ describe("ConditionalScenarioForm", () => {
       responseHeaders: { "retry-after": "60" },
       delayMs: 150,
       failureType: "http_error",
+      conditions: [
+        {
+          source: "query",
+          property: "role",
+          operator: "equals",
+          value: "superadmin",
+        },
+        {
+          source: "header",
+          property: "x-debug",
+          operator: "exists",
+        },
+      ],
     });
-    expect("conditions" in patchPayload).toBe(false);
 
     const updatedScenario: Scenario = {
       ...EXISTING_CONDITIONAL_SCENARIO,
@@ -985,5 +997,48 @@ describe("ConditionalScenarioForm", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(onUpdated).not.toHaveBeenCalled();
+  });
+
+  it("associates validation errors via aria-invalid and aria-describedby, moves focus, and tracks dirty state", async () => {
+    const onDirtyChange = vi.fn();
+    const onCreated = vi.fn();
+
+    vi.mocked(api.scenarios.create).mockResolvedValueOnce(
+      EXISTING_CONDITIONAL_SCENARIO,
+    );
+
+    render(
+      <ConditionalScenarioForm
+        mode="create"
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        routeId={ROUTE_ONE_ID}
+        onDirtyChange={onDirtyChange}
+        onCreated={onCreated}
+      />,
+    );
+
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+    const nameInput = screen.getByLabelText(/Scenario Name/i) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
+
+    const alert = screen.getByRole("alert");
+    expect(nameInput.getAttribute("aria-invalid")).toBe("true");
+    expect(nameInput.getAttribute("aria-describedby")).toContain(alert.id);
+    expect(document.activeElement).toBe(nameInput);
+
+    fireEvent.change(nameInput, { target: { value: "valid-name" } });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.change(screen.getByLabelText(/Condition 1 Property/i), {
+      target: { value: "role" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Scenario" }));
+
+    await waitFor(() => {
+      expect(onCreated).toHaveBeenCalledTimes(1);
+    });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 });

@@ -230,9 +230,15 @@ describe("RouteScenariosSection", () => {
     });
 
     expect(screen.getByText("2 / 20")).toBeDefined();
-    expect(screen.getByText("GET")).toBeDefined();
-    expect(screen.getByText("/users")).toBeDefined();
-    expect(screen.getByText("Enabled")).toBeDefined();
+    expect(screen.queryByText("GET")).toBeNull();
+    expect(screen.queryByText("/users")).toBeNull();
+
+    expect(
+      screen.getByRole("heading", { name: "Priority-Ordered Rules" }),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("heading", { name: "Default Fallback" }),
+    ).toBeDefined();
 
     // Default scenario: Default badge, fallback explanation, no priority
     expect(screen.getByText("Default")).toBeDefined();
@@ -383,17 +389,20 @@ describe("RouteScenariosSection", () => {
       expect(screen.getByText("success")).toBeDefined();
     });
 
-    // Default scenario has an Edit button; conditional scenario has an Edit link and Delete button
-    const editButtons = screen.getAllByRole("button", { name: "Edit" });
-    expect(editButtons.length).toBe(1);
-    const editLinks = screen.getAllByRole("link", { name: "Edit" });
-    expect(editLinks.length).toBe(1);
-    expect(editLinks[0].getAttribute("href")).toBe(
-      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}/scenarios/${CONDITIONAL_SCENARIO.id}`,
-    );
-    expect(screen.getAllByRole("button", { name: "Delete" }).length).toBe(1);
+    // Default scenario has Edit success button; conditional scenario has Edit/Delete IconButtons
+    const defaultEditBtn = screen.getByRole("button", { name: "Edit success" });
+    const conditionalEditBtn = screen.getByRole("button", {
+      name: `Edit ${CONDITIONAL_SCENARIO.name}`,
+    });
+    expect(conditionalEditBtn).toBeDefined();
+    expect(
+      screen.getByRole("button", {
+        name: `Delete ${CONDITIONAL_SCENARIO.name}`,
+      }),
+    ).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
 
-    fireEvent.click(editButtons[0]);
+    fireEvent.click(defaultEditBtn);
     const defaultDrawer = screen.getByRole("dialog");
     expect(
       within(defaultDrawer).getByRole("heading", { name: "Edit success" }),
@@ -415,7 +424,7 @@ describe("RouteScenariosSection", () => {
     });
 
     // Open drawer again, then switch route -> drawer closes
-    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit success" }));
     expect(screen.getByRole("heading", { name: "Edit success" })).toBeDefined();
 
     vi.mocked(api.scenarios.list).mockResolvedValueOnce([ROUTE_TWO_SCENARIO]);
@@ -464,64 +473,77 @@ describe("RouteScenariosSection", () => {
     });
 
     // Default scenario never exposes Delete
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete /i })).toBeNull();
 
-    // Create conditional scenario inline (no dialog)
+    // Create conditional scenario via ConditionalScenarioDrawer
     fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const createSection = screen
-      .getByRole("heading", { name: "Create Conditional Scenario" })
-      .closest("section");
-    expect(createSection).not.toBeNull();
-    const createForm = createSection!;
+    const createDrawer = screen.getByRole("dialog");
+    expect(
+      within(createDrawer).getByRole("heading", {
+        name: "Create Conditional Scenario",
+      }),
+    ).toBeDefined();
     expect(screen.getByText("success")).toBeDefined();
-    fireEvent.change(within(createForm).getByLabelText(/Scenario Name/i), {
+    fireEvent.change(within(createDrawer).getByLabelText(/Scenario Name/i), {
       target: { value: "vip-users" },
     });
     fireEvent.change(
-      within(createForm).getByLabelText(/Priority \(1–1000\)/i),
+      within(createDrawer).getByLabelText(/Priority \(1–1000\)/i),
       {
         target: { value: "900" },
       },
     );
     fireEvent.change(
-      within(createForm).getByLabelText(/Condition 1 Property/i),
+      within(createDrawer).getByLabelText(/Condition 1 Property/i),
       {
         target: { value: "tier" },
       },
     );
     fireEvent.change(
-      within(createForm).getByLabelText("Condition 1 Value"),
+      within(createDrawer).getByLabelText("Condition 1 Value"),
       {
         target: { value: "vip" },
       },
     );
     fireEvent.click(
-      within(createForm).getByRole("button", { name: "Create Scenario" }),
+      within(createDrawer).getByRole("button", { name: "Create Scenario" }),
     );
 
     await waitFor(() => {
       expect(screen.getByText("vip-users")).toBeDefined();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
-    expect(
-      screen.queryByRole("heading", { name: "Create Conditional Scenario" }),
-    ).toBeNull();
     expect(screen.getByText("2 / 20")).toBeDefined();
     expect(api.scenarios.list).toHaveBeenCalledTimes(2);
 
-    // Conditional scenario Edit navigates to the dedicated edit page (no edit drawer)
-    const conditionalEditLink = screen.getByRole("link", { name: "Edit" });
-    expect(conditionalEditLink.getAttribute("href")).toBe(
-      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}/scenarios/${createdScenario.id}`,
-    );
-    fireEvent.click(conditionalEditLink);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // Edit conditional scenario via the same ConditionalScenarioDrawer
+    fireEvent.click(screen.getByRole("button", { name: "Edit vip-users" }));
+    const editDrawer = screen.getByRole("dialog");
     expect(
-      screen.queryByRole("heading", { name: "Edit Conditional Scenario" }),
-    ).toBeNull();
+      within(editDrawer).getByRole("heading", { name: "Edit vip-users" }),
+    ).toBeDefined();
+    fireEvent.change(within(editDrawer).getByLabelText(/Scenario Name/i), {
+      target: { value: "vip-users-v2" },
+    });
+    fireEvent.change(
+      within(editDrawer).getByLabelText(/Priority \(1–1000\)/i),
+      {
+        target: { value: "800" },
+      },
+    );
+    fireEvent.click(
+      within(editDrawer).getByRole("button", { name: "Save Changes" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("vip-users-v2")).toBeDefined();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
 
     // Delete conditional scenario
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete vip-users-v2" }),
+    );
     const deleteDialog = screen.getByRole("dialog");
     expect(
       within(deleteDialog).getByRole("heading", {
@@ -533,10 +555,10 @@ describe("RouteScenariosSection", () => {
     );
 
     await waitFor(() => {
-      expect(screen.queryByText("vip-users")).toBeNull();
+      expect(screen.queryByText("vip-users-v2")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Delete /i })).toBeNull();
     });
     expect(screen.getByText("1 / 20")).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
   it("disables Add Scenario at the 20-scenario limit and prevents opening create drawer", async () => {
@@ -568,6 +590,9 @@ describe("RouteScenariosSection", () => {
       name: "Add Scenario",
     }) as HTMLButtonElement;
     expect(addBtn.disabled).toBe(true);
+    expect(
+      screen.getByText("Maximum of 20 scenarios per route reached"),
+    ).toBeDefined();
 
     fireEvent.click(addBtn);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -658,7 +683,11 @@ describe("RouteScenariosSection", () => {
     });
     expect(screen.getByText("2 / 20")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Delete ${CONDITIONAL_SCENARIO.name}`,
+      }),
+    );
     const deleteDialog = screen.getByRole("dialog");
     fireEvent.click(
       within(deleteDialog).getByRole("button", { name: "Delete Scenario" }),
@@ -718,33 +747,27 @@ describe("RouteScenariosSection", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const createForm = screen
-      .getByRole("heading", { name: "Create Conditional Scenario" })
-      .closest("section")!;
-    fireEvent.change(within(createForm).getByLabelText(/Scenario Name/i), {
+    const createDrawer = screen.getByRole("dialog");
+    fireEvent.change(within(createDrawer).getByLabelText(/Scenario Name/i), {
       target: { value: "post-reload-check" },
     });
     fireEvent.change(
-      within(createForm).getByLabelText(/Condition 1 Property/i),
+      within(createDrawer).getByLabelText(/Condition 1 Property/i),
       {
         target: { value: "role" },
       },
     );
     fireEvent.click(
-      within(createForm).getByRole("button", { name: "Create Scenario" }),
+      within(createDrawer).getByRole("button", { name: "Create Scenario" }),
     );
 
-    // Create succeeded (inline form closed), but reload failed
+    // Create succeeded (drawer closed), but reload failed
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toBe(
         "Reload temporarily unavailable",
       );
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(
-      screen.queryByRole("heading", { name: "Create Conditional Scenario" }),
-    ).toBeNull();
     expect(api.scenarios.create).toHaveBeenCalledTimes(1);
 
     // Retry reloads without re-creating
@@ -795,7 +818,11 @@ describe("RouteScenariosSection", () => {
     });
 
     // 2. Open Delete dialog, then switch endpointId -> dialog closes
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Delete ${CONDITIONAL_SCENARIO.name}`,
+      }),
+    );
     expect(
       screen.getByRole("heading", { name: "Delete Conditional Scenario?" }),
     ).toBeDefined();
@@ -815,7 +842,11 @@ describe("RouteScenariosSection", () => {
     });
 
     // 3. Open Delete dialog, then switch projectId -> dialog closes
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Delete ${CONDITIONAL_SCENARIO.name}`,
+      }),
+    );
     expect(
       screen.getByRole("heading", { name: "Delete Conditional Scenario?" }),
     ).toBeDefined();
@@ -853,29 +884,31 @@ describe("RouteScenariosSection", () => {
     expect(addScenarioBtn.className).toContain("h-10");
     expect(addScenarioBtn.className).toContain("px-4");
     expect(addScenarioBtn.className).toContain("whitespace-nowrap");
-    expect(addScenarioBtn.className).toContain("sm:h-8");
-    expect(addScenarioBtn.className).toContain("sm:px-3");
+    expect(addScenarioBtn.className).toContain("lg:h-8");
+    expect(addScenarioBtn.className).toContain("lg:px-3");
 
-    for (const editControl of [
-      ...screen.getAllByRole("button", { name: "Edit" }),
-      ...screen.getAllByRole("link", { name: "Edit" }),
-    ]) {
-      expect(editControl.className).toContain("h-9");
-      expect(editControl.className).toContain("px-3.5");
-      expect(editControl.className).toContain("whitespace-nowrap");
-      expect(editControl.className).toContain("sm:h-8");
-      expect(editControl.className).toContain("sm:px-3");
-    }
+    const defaultEditBtn = screen.getByRole("button", { name: "Edit success" });
+    expect(defaultEditBtn.className).toContain("h-9");
+    expect(defaultEditBtn.className).toContain("lg:h-8");
 
-    const deleteBtn = screen.getByRole("button", { name: "Delete" });
+    const condEditBtn = screen.getByRole("button", {
+      name: `Edit ${CONDITIONAL_SCENARIO.name}`,
+    });
+    expect(condEditBtn.className).toContain("h-9");
+    expect(condEditBtn.className).toContain("w-9");
+    expect(condEditBtn.className).toContain("lg:h-8");
+    expect(condEditBtn.className).toContain("lg:w-8");
+
+    const deleteBtn = screen.getByRole("button", {
+      name: `Delete ${CONDITIONAL_SCENARIO.name}`,
+    });
     expect(deleteBtn.className).toContain("h-9");
-    expect(deleteBtn.className).toContain("px-3.5");
-    expect(deleteBtn.className).toContain("whitespace-nowrap");
-    expect(deleteBtn.className).toContain("sm:h-8");
-    expect(deleteBtn.className).toContain("sm:px-3");
+    expect(deleteBtn.className).toContain("w-9");
+    expect(deleteBtn.className).toContain("lg:h-8");
+    expect(deleteBtn.className).toContain("lg:w-8");
   });
 
-  it("reveals inline creation below scenarios, keeps scenarios visible, and resets on Cancel", async () => {
+  it("opens ConditionalScenarioDrawer on Add Scenario, prompts on dirty close, and resets on discard", async () => {
     vi.mocked(api.scenarios.list).mockResolvedValueOnce([
       DEFAULT_SCENARIO,
       CONDITIONAL_SCENARIO,
@@ -893,81 +926,59 @@ describe("RouteScenariosSection", () => {
       expect(screen.getByText("rate-limited")).toBeDefined();
     });
 
-    // Collapsed by default
-    expect(
-      screen.queryByRole("heading", { name: "Create Conditional Scenario" }),
-    ).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Open inline form
+    // Open drawer
     fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
+    const drawer = screen.getByRole("dialog");
+    expect(
+      within(drawer).getByRole("heading", {
+        name: "Create Conditional Scenario",
+      }),
+    ).toBeDefined();
+
+    // Clean close without prompt
+    fireEvent.click(within(drawer).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    const createHeading = screen.getByRole("heading", {
-      name: "Create Conditional Scenario",
-    });
-    const createSection = createHeading.closest("section")!;
-    const scenariosList = screen.getAllByRole("list")[0];
-    expect(
-      scenariosList.compareDocumentPosition(createSection) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    // Existing scenarios stay visible
-    expect(screen.getByText("success")).toBeDefined();
-    expect(screen.getByText("rate-limited")).toBeDefined();
-
-    // Enter values, then Cancel
-    fireEvent.change(within(createSection).getByLabelText(/Scenario Name/i), {
+    // Reopen and dirty the form
+    fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
+    const dirtyDrawer = screen.getByRole("dialog");
+    fireEvent.change(within(dirtyDrawer).getByLabelText(/Scenario Name/i), {
       target: { value: "temporary-draft" },
     });
-    fireEvent.change(
-      within(createSection).getByLabelText(/Priority \(1–1000\)/i),
-      {
-        target: { value: "777" },
-      },
-    );
-    fireEvent.change(
-      within(createSection).getByLabelText(/Condition 1 Property/i),
-      {
-        target: { value: "tier" },
-      },
-    );
-    fireEvent.click(within(createSection).getByRole("button", { name: "Cancel" }));
 
-    expect(
-      screen.queryByRole("heading", { name: "Create Conditional Scenario" }),
-    ).toBeNull();
+    // Attempting to close triggers discard confirmation
+    fireEvent.click(within(dirtyDrawer).getByRole("button", { name: "Cancel" }));
+    expect(within(dirtyDrawer).getByText("Unsaved changes")).toBeDefined();
+    expect(screen.getByRole("dialog")).toBeDefined();
+
+    // Confirm discard closes drawer and resets form
+    fireEvent.click(
+      within(dirtyDrawer).getByRole("button", { name: "Discard Changes" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     // Reopen and verify form was reset
     fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
-    const reopenedSection = screen
-      .getByRole("heading", { name: "Create Conditional Scenario" })
-      .closest("section")!;
+    const reopenedDrawer = screen.getByRole("dialog");
     expect(
       (
-        within(reopenedSection).getByLabelText(
+        within(reopenedDrawer).getByLabelText(
           /Scenario Name/i,
         ) as HTMLInputElement
       ).value,
     ).toBe("");
     expect(
       (
-        within(reopenedSection).getByLabelText(
+        within(reopenedDrawer).getByLabelText(
           /Priority \(1–1000\)/i,
         ) as HTMLInputElement
       ).value,
     ).toBe("100");
-    expect(
-      (
-        within(reopenedSection).getByLabelText(
-          /Condition 1 Property/i,
-        ) as HTMLInputElement
-      ).value,
-    ).toBe("");
   });
 
-  it("shows API failure inline, preserves entered values, and prevents duplicate create submissions", async () => {
+  it("shows API failure in drawer, preserves entered values, and prevents duplicate create submissions", async () => {
     vi.mocked(api.scenarios.list).mockResolvedValueOnce([DEFAULT_SCENARIO]);
 
     let rejectFirst!: (err: Error) => void;
@@ -991,27 +1002,19 @@ describe("RouteScenariosSection", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
-    const createSection = screen
-      .getByRole("heading", { name: "Create Conditional Scenario" })
-      .closest("section")!;
+    const drawer = screen.getByRole("dialog");
 
-    fireEvent.change(within(createSection).getByLabelText(/Scenario Name/i), {
+    fireEvent.change(within(drawer).getByLabelText(/Scenario Name/i), {
       target: { value: "retry-safe" },
     });
-    fireEvent.change(
-      within(createSection).getByLabelText(/Condition 1 Property/i),
-      {
-        target: { value: "role" },
-      },
-    );
-    fireEvent.change(
-      within(createSection).getByLabelText("Condition 1 Value"),
-      {
-        target: { value: "admin" },
-      },
-    );
+    fireEvent.change(within(drawer).getByLabelText(/Condition 1 Property/i), {
+      target: { value: "role" },
+    });
+    fireEvent.change(within(drawer).getByLabelText("Condition 1 Value"), {
+      target: { value: "admin" },
+    });
 
-    const submitBtn = within(createSection).getByRole("button", {
+    const submitBtn = within(drawer).getByRole("button", {
       name: "Create Scenario",
     });
     fireEvent.click(submitBtn);
@@ -1027,27 +1030,25 @@ describe("RouteScenariosSection", () => {
     );
 
     await waitFor(() => {
-      expect(within(createSection).getByRole("alert").textContent).toBe(
+      expect(within(drawer).getByRole("alert").textContent).toBe(
         "Scenario name already exists",
       );
     });
     expect(
       (
-        within(createSection).getByLabelText(
-          /Scenario Name/i,
-        ) as HTMLInputElement
+        within(drawer).getByLabelText(/Scenario Name/i) as HTMLInputElement
       ).value,
     ).toBe("retry-safe");
     expect(
       (
-        within(createSection).getByLabelText(
+        within(drawer).getByLabelText(
           /Condition 1 Property/i,
         ) as HTMLInputElement
       ).value,
     ).toBe("role");
   });
 
-  it("supports adding/removing multiple conditions and enforces the 20-condition limit inline", async () => {
+  it("supports adding/removing multiple conditions and enforces the 20-condition limit in the drawer", async () => {
     vi.mocked(api.scenarios.list).mockResolvedValueOnce([DEFAULT_SCENARIO]);
 
     render(
@@ -1063,30 +1064,193 @@ describe("RouteScenariosSection", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add Scenario" }));
-    const createSection = screen
-      .getByRole("heading", { name: "Create Conditional Scenario" })
-      .closest("section")!;
+    const drawer = screen.getByRole("dialog");
 
-    const addConditionBtn = within(createSection).getByRole("button", {
+    const addConditionBtn = within(drawer).getByRole("button", {
       name: "Add Condition",
     }) as HTMLButtonElement;
 
     fireEvent.click(addConditionBtn);
-    expect(within(createSection).getByText("2 of 20 conditions")).toBeDefined();
+    expect(within(drawer).getByText("2 of 20 conditions")).toBeDefined();
     expect(
-      within(createSection).getByLabelText(/Condition 2 Property/i),
+      within(drawer).getByLabelText(/Condition 2 Property/i),
     ).toBeDefined();
 
     fireEvent.click(
-      within(createSection).getByRole("button", { name: "Remove Condition 1" }),
+      within(drawer).getByRole("button", { name: "Remove Condition 1" }),
     );
-    expect(within(createSection).getByText("1 of 20 conditions")).toBeDefined();
+    expect(within(drawer).getByText("1 of 20 conditions")).toBeDefined();
 
     for (let i = 1; i < 20; i += 1) {
       fireEvent.click(addConditionBtn);
     }
 
-    expect(within(createSection).getByText("20 of 20 conditions")).toBeDefined();
+    expect(within(drawer).getByText("20 of 20 conditions")).toBeDefined();
     expect(addConditionBtn.disabled).toBe(true);
+  });
+
+  it("orders Priority-Ordered Rules before Default Fallback, collapses >4 conditions, and handles deep links", async () => {
+    const lowPriority: Scenario = {
+      ...CONDITIONAL_SCENARIO,
+      id: "sc-low",
+      name: "low-priority",
+      priority: 100,
+      conditions: Array.from({ length: 6 }, (_, i) => ({
+        id: `c-${i}`,
+        scenarioId: "sc-low",
+        source: "query" as const,
+        property: `p${i + 1}`,
+        operator: "equals" as const,
+        value: `v${i + 1}`,
+        createdAt: "2026-12-01T10:05:00.000Z",
+      })),
+    };
+    const highPriority: Scenario = {
+      ...CONDITIONAL_SCENARIO,
+      id: "sc-high",
+      name: "high-priority",
+      priority: 900,
+    };
+
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([
+      DEFAULT_SCENARIO,
+      lowPriority,
+      highPriority,
+    ]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+        initialEditScenarioId={highPriority.id}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeDefined();
+    });
+    expect(
+      within(screen.getByRole("dialog")).getByRole("heading", {
+        name: "Edit high-priority",
+      }),
+    ).toBeDefined();
+
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+
+    const rulesList = screen.getByRole("list", {
+      name: "Priority-Ordered Rules",
+    });
+    const fallbackList = screen.getByRole("list", {
+      name: "Default Fallback",
+    });
+    expect(
+      rulesList.compareDocumentPosition(fallbackList) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // High priority (900) renders before low priority (100)
+    const highNode = within(rulesList).getByText("high-priority");
+    const lowNode = within(rulesList).getByText("low-priority");
+    expect(
+      highNode.compareDocumentPosition(lowNode) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // >4 conditions collapsed by default with Show more/less toggle
+    expect(screen.queryByText('query.p5 = "v5"')).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show 2 more conditions" }),
+    );
+    expect(screen.getByText('query.p5 = "v5"')).toBeDefined();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show fewer conditions" }),
+    );
+    expect(screen.queryByText('query.p5 = "v5"')).toBeNull();
+  });
+
+  it("uses square panel surfaces, bg-surface-inset condition chips, and Alert for errors", async () => {
+    vi.mocked(api.scenarios.list)
+      .mockRejectedValueOnce(new Error("Scenarios load failed"))
+      .mockResolvedValueOnce([DEFAULT_SCENARIO, CONDITIONAL_SCENARIO]);
+
+    const { rerender } = render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    const heading = screen.getByRole("heading", { name: "Scenarios" });
+    expect(heading.className).toContain("type-section-title");
+    expect(heading.closest("section")?.className).not.toContain("clip-angular");
+
+    const errorAlert = await screen.findByRole("alert");
+    expect(errorAlert.className).toContain("border-error-border");
+    expect(errorAlert.className).toContain("bg-error-bg");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(CONDITIONAL_SCENARIO.name)).toBeDefined();
+    });
+
+    const conditionChip = screen.getByText('query.role = "admin"');
+    expect(conditionChip.className).toContain("bg-surface-inset");
+    expect(conditionChip.className).not.toContain("break-all");
+
+    rerender(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+  });
+
+  it("keeps mobile touch targets, wraps long scenario names safely, and visually separates Default Fallback", async () => {
+    const longScenario: Scenario = {
+      ...CONDITIONAL_SCENARIO,
+      name: "very_long_unbroken_scenario_identifier_for_mobile_wrapping",
+    };
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([
+      DEFAULT_SCENARIO,
+      longScenario,
+    ]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    const nameEl = await screen.findByText(longScenario.name);
+    expect(nameEl.className).toContain("break-words");
+    expect(nameEl.className).toContain("[overflow-wrap:anywhere]");
+
+    const editConditional = screen.getByRole("button", {
+      name: `Edit ${longScenario.name}`,
+    });
+    expect(editConditional.className).toContain("h-10");
+    expect(editConditional.className).toContain("w-10");
+    expect(editConditional.className).toContain("lg:h-8");
+    expect(editConditional.className).toContain("lg:w-8");
+
+    const editDefault = screen.getByRole("button", {
+      name: `Edit ${DEFAULT_SCENARIO.name}`,
+    });
+    expect(editDefault.className).toContain("h-10");
+    expect(editDefault.className).toContain("lg:h-8");
+
+    const defaultList = screen.getByRole("list", { name: "Default Fallback" });
+    expect(defaultList.className).toContain("bg-surface-elevated/40");
+    expect(defaultList.className).toContain("border");
   });
 });

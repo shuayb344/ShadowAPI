@@ -2,6 +2,8 @@
 
 import { useId } from "react";
 
+import { Alert } from "../ui/Alert";
+import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
@@ -12,9 +14,8 @@ import {
 } from "./scenario-form";
 
 /**
- * The two scenario editors share the same response fields but differ in
- * field order, labels, helper copy, and control styling. The variant keeps
- * the existing presentation of each editor unchanged.
+ * Retained for backward compatibility with existing callers/tests.
+ * Both variants now share a single standardized field order, copy, and styling.
  */
 export type ScenarioResponseFieldsVariant = "default" | "conditional";
 
@@ -28,6 +29,10 @@ export interface ScenarioResponseFieldsProps {
   noBody: boolean;
   responseBodyInput: string;
   headerRows: HeaderRow[];
+  /** Optional field key from validation (`statusCode`, `delayMs`, `responseBody`, `headerName-<id>`, `headerValue-<id>`). */
+  errorField?: string | null;
+  /** Optional ID of the parent summary alert for `aria-describedby`. */
+  errorSummaryId?: string;
   onStatusCodeChange: (value: string) => void;
   onDelayMsChange: (value: string) => void;
   onFailureTypeChange: (value: FailureOptionValue) => void;
@@ -48,7 +53,6 @@ export interface ScenarioResponseFieldsProps {
  * handling; this component only renders controls and calls back on change.
  */
 export function ScenarioResponseFields({
-  variant = "default",
   disabled,
   statusCodeInput,
   delayMsInput,
@@ -56,6 +60,8 @@ export function ScenarioResponseFields({
   noBody,
   responseBodyInput,
   headerRows,
+  errorField = null,
+  errorSummaryId,
   onStatusCodeChange,
   onDelayMsChange,
   onFailureTypeChange,
@@ -66,306 +72,254 @@ export function ScenarioResponseFields({
   onRemoveHeaderRow,
 }: ScenarioResponseFieldsProps) {
   const bodyFieldId = useId();
+  const bodyHelperId = useId();
   const noBodyCheckboxId = useId();
-  const isConditional = variant === "conditional";
 
-  const statusAndDelayFields = (
-    <div
-      className={
-        isConditional
-          ? "grid gap-4 sm:grid-cols-2"
-          : "grid grid-cols-1 gap-4 sm:grid-cols-2"
-      }
-    >
-      <Input
-        label="HTTP Status Code"
-        name="statusCode"
-        type="number"
-        min={200}
-        max={599}
-        step={isConditional ? 1 : undefined}
-        required
-        value={statusCodeInput}
-        disabled={disabled}
-        onChange={(event) => onStatusCodeChange(event.target.value)}
-      />
+  const isFailureOverride =
+    failureTypeInput === "timeout" || failureTypeInput === "connection_reset";
+  const overriddenClass = isFailureOverride ? "opacity-60 transition-opacity" : "";
 
-      <Input
-        label="Artificial Delay (ms)"
-        name="delayMs"
-        type="number"
-        min={0}
-        max={30000}
-        step={isConditional ? 1 : undefined}
-        required
-        value={delayMsInput}
-        disabled={disabled}
-        onChange={(event) => onDelayMsChange(event.target.value)}
-      />
-    </div>
-  );
+  const statusInvalid = errorField === "statusCode";
+  const delayInvalid = errorField === "delayMs";
+  const bodyInvalid = errorField === "responseBody";
 
-  const failureFields = (
-    <div className="space-y-2">
-      <Select
-        label="Failure Behavior"
-        name="failureType"
-        value={failureTypeInput}
-        disabled={disabled}
-        onChange={(event) =>
-          onFailureTypeChange(event.target.value as FailureOptionValue)
-        }
-      >
-        <option value="">
-          {isConditional ? "None (normal response)" : "None"}
-        </option>
-        <option value="http_error">HTTP Error</option>
-        <option value="timeout">Simulated Timeout</option>
-        <option value="connection_reset">Connection Reset</option>
-      </Select>
+  const bodyDescribedBy = [
+    bodyHelperId,
+    bodyInvalid ? errorSummaryId : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
-      {failureTypeInput === "timeout" &&
-        (isConditional ? (
-          <p className="border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
-            Simulated timeout waits for the fixed simulated timeout duration
-            (5 seconds by default) and returns HTTP 504 Gateway Timeout.
-            Configured delay, status code, response headers, and response body
-            are ignored.
-          </p>
-        ) : (
-          <div className="border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
-            The runtime waits for its fixed simulated timeout and returns HTTP
-            504. Configured delay, status, headers, and body are ignored.
-          </div>
-        ))}
-
-      {failureTypeInput === "connection_reset" &&
-        (isConditional ? (
-          <p className="border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
-            Connection reset abruptly destroys the underlying socket without
-            sending an HTTP response. Configured delay, status code, response
-            headers, and response body are ignored.
-          </p>
-        ) : (
-          <div className="border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
-            The runtime drops the connection without an HTTP response.
-            Configured delay, status, headers, and body are ignored.
-          </div>
-        ))}
-    </div>
-  );
-
-  const responseBodyFields = (
-    <div
-      className={
-        isConditional ? "space-y-2" : "space-y-2 border border-border bg-surface p-4"
-      }
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label
-          htmlFor={bodyFieldId}
-          className={
-            isConditional
-              ? "block font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground"
-              : "text-sm font-medium text-foreground"
-          }
-        >
-          Response Body
-        </label>
-
-        <label
-          htmlFor={noBodyCheckboxId}
-          className={
-            isConditional
-              ? "flex cursor-pointer items-center gap-2 text-xs text-foreground"
-              : "inline-flex cursor-pointer items-center gap-2 text-xs text-foreground"
-          }
-        >
-          <input
-            id={noBodyCheckboxId}
-            type="checkbox"
-            checked={noBody}
-            disabled={disabled}
-            onChange={(event) => onNoBodyChange(event.target.checked)}
-            className="h-4 w-4 accent-primary"
-          />
-          {isConditional ? (
-            <span>No response body (null)</span>
-          ) : (
-            "No response body (null)"
+  return (
+    <div className="space-y-5">
+      {/* 1. Response Status & Timing */}
+      <div className={`space-y-3 ${overriddenClass}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="type-technical-label">Response Status &amp; Timing</h4>
+          {isFailureOverride && (
+            <span className="type-technical-label text-warning">
+              Ignored while simulated failure is active
+            </span>
           )}
-        </label>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input
+            label="HTTP Status Code"
+            name="statusCode"
+            type="number"
+            min={200}
+            max={599}
+            step={1}
+            required
+            className="h-10 text-base sm:h-9 sm:text-sm"
+            value={statusCodeInput}
+            disabled={disabled}
+            aria-invalid={statusInvalid || undefined}
+            aria-describedby={statusInvalid ? errorSummaryId : undefined}
+            onChange={(event) => onStatusCodeChange(event.target.value)}
+          />
+
+          <Input
+            label="Artificial Delay (ms)"
+            name="delayMs"
+            type="number"
+            min={0}
+            max={30000}
+            step={1}
+            required
+            className="h-10 text-base sm:h-9 sm:text-sm"
+            value={delayMsInput}
+            disabled={disabled}
+            aria-invalid={delayInvalid || undefined}
+            aria-describedby={delayInvalid ? errorSummaryId : undefined}
+            onChange={(event) => onDelayMsChange(event.target.value)}
+          />
+        </div>
       </div>
 
-      <textarea
-        id={bodyFieldId}
-        name={isConditional ? "responseBody" : undefined}
-        rows={7}
-        value={responseBodyInput}
-        disabled={disabled || noBody}
-        placeholder={
-          isConditional
-            ? noBody
+      {/* 2. Failure Behavior */}
+      <div className="space-y-2.5 border-t border-border pt-4">
+        <Select
+          label="Failure Behavior"
+          name="failureType"
+          className="h-10 text-base sm:h-9 sm:text-sm"
+          value={failureTypeInput}
+          disabled={disabled}
+          onChange={(event) =>
+            onFailureTypeChange(event.target.value as FailureOptionValue)
+          }
+        >
+          <option value="">None (normal response)</option>
+          <option value="http_error">HTTP Error</option>
+          <option value="timeout">Simulated Timeout</option>
+          <option value="connection_reset">Connection Reset</option>
+        </Select>
+
+        {failureTypeInput === "timeout" && (
+          <Alert
+            variant="warning"
+            className="px-3 py-2 text-xs"
+            description="Simulated timeout waits for the fixed simulated timeout duration (5 seconds by default) and returns HTTP 504 Gateway Timeout. Configured delay, status code, response headers, and response body are ignored (existing values are preserved)."
+          />
+        )}
+
+        {failureTypeInput === "connection_reset" && (
+          <Alert
+            variant="warning"
+            className="px-3 py-2 text-xs"
+            description="Connection reset abruptly destroys the underlying socket without sending an HTTP response. Configured delay, status code, response headers, and response body are ignored (existing values are preserved)."
+          />
+        )}
+      </div>
+
+      {/* 3. Response Body */}
+      <div className={`space-y-2 border-t border-border pt-4 ${overriddenClass}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor={bodyFieldId}
+            className="text-sm font-medium text-foreground"
+          >
+            Response Body
+          </label>
+
+          <label
+            htmlFor={noBodyCheckboxId}
+            className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 text-xs text-foreground sm:min-h-0"
+          >
+            <input
+              id={noBodyCheckboxId}
+              type="checkbox"
+              checked={noBody}
+              disabled={disabled}
+              onChange={(event) => onNoBodyChange(event.target.checked)}
+              className="h-4 w-4 accent-primary"
+            />
+            <span>No response body (null)</span>
+          </label>
+        </div>
+
+        <textarea
+          id={bodyFieldId}
+          name="responseBody"
+          rows={6}
+          value={responseBodyInput}
+          disabled={disabled || noBody}
+          aria-invalid={bodyInvalid || undefined}
+          aria-describedby={bodyDescribedBy || undefined}
+          placeholder={
+            noBody
               ? "Response body is null (no body will be sent)"
               : '{\n  "ok": true\n}'
-            : '{"ok": true}'
-        }
-        onChange={(event) => onResponseBodyChange(event.target.value)}
-        className={
-          isConditional
-            ? "w-full border border-border bg-surface px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground/60 transition-colors focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
-            : "w-full border border-border-strong bg-background px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground/70 transition-colors focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-        }
-      />
+          }
+          onChange={(event) => onResponseBodyChange(event.target.value)}
+          className={`w-full border bg-surface-inset px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:text-xs ${
+            bodyInvalid
+              ? "border-error focus:border-error"
+              : "border-border-strong focus:border-primary"
+          }`}
+        />
 
-      {isConditional ? (
-        <p className="text-[11px] text-muted-foreground">
-          Uncheck &ldquo;No response body (null)&rdquo; to send a text or JSON
-          body (including an empty string). Maximum size: 1 MiB UTF-8.
-        </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">
+        <p id={bodyHelperId} className="text-xs text-muted-foreground">
           Maximum 1 MiB UTF-8. Status codes 204, 205, and 304 require{" "}
           <span className="font-medium text-foreground">
             No response body (null)
           </span>
-          .
+          . Uncheck to send a JSON or text body (including an empty string).
         </p>
-      )}
-    </div>
-  );
-
-  const headerFields = (
-    <div
-      className={
-        isConditional
-          ? "space-y-3 border-t border-border pt-4"
-          : "space-y-2 border border-border bg-surface p-4"
-      }
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <h3
-            className={
-              isConditional
-                ? "font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground"
-                : "text-sm font-medium text-foreground"
-            }
-          >
-            Response Headers
-          </h3>
-          <p
-            className={
-              isConditional
-                ? "text-[11px] text-muted-foreground"
-                : "text-xs text-muted-foreground"
-            }
-          >
-            {isConditional ? (
-              <>
-                Up to {MAX_RESPONSE_HEADERS_COUNT} custom headers. Hop-by-hop
-                and framing headers are disallowed.
-              </>
-            ) : (
-              <>
-                Up to {MAX_RESPONSE_HEADERS_COUNT} headers. Prohibited
-                framing/hop-by-hop headers are rejected.
-              </>
-            )}
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          className="h-9 shrink-0 sm:h-8"
-          disabled={disabled || headerRows.length >= MAX_RESPONSE_HEADERS_COUNT}
-          onClick={onAddHeaderRow}
-        >
-          Add Header
-        </Button>
       </div>
 
-      {headerRows.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {isConditional
-            ? "No custom response headers configured."
-            : "No response headers configured (sends null)."}
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {headerRows.map((row, index) => (
-            <div
-              key={row.id}
-              className={
-                isConditional
-                  ? "grid grid-cols-1 gap-2 border border-border bg-surface-elevated p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
-                  : "grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
-              }
-            >
-              <Input
-                label={`Header ${index + 1} Name`}
-                aria-label={
-                  isConditional ? `Header ${index + 1} Name` : undefined
-                }
-                placeholder={isConditional ? "Content-Type" : "content-type"}
-                value={row.name}
-                disabled={disabled}
-                onChange={(event) =>
-                  onUpdateHeaderRow(row.id, "name", event.target.value)
-                }
-              />
-              <Input
-                label={`Header ${index + 1} Value`}
-                aria-label={
-                  isConditional ? `Header ${index + 1} Value` : undefined
-                }
-                placeholder="application/json"
-                value={row.value}
-                disabled={disabled}
-                onChange={(event) =>
-                  onUpdateHeaderRow(row.id, "value", event.target.value)
-                }
-              />
-              <Button
-                type="button"
-                variant={isConditional ? "destructive" : "ghost"}
-                size="sm"
-                className="h-9 sm:h-8"
-                disabled={disabled}
-                aria-label={
-                  isConditional
-                    ? `Remove Header ${index + 1}`
-                    : `Remove header ${index + 1}`
-                }
-                onClick={() => onRemoveHeaderRow(row.id)}
-              >
-                Remove
-              </Button>
+      {/* 4. Response Headers */}
+      <div className={`space-y-3 border-t border-border pt-4 ${overriddenClass}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex items-center gap-2">
+              <h4 className="type-card-title text-foreground">
+                Response Headers
+              </h4>
+              <Badge variant="outline">
+                {headerRows.length} / {MAX_RESPONSE_HEADERS_COUNT}
+              </Badge>
             </div>
-          ))}
+            <p className="text-xs text-muted-foreground">
+              Up to {MAX_RESPONSE_HEADERS_COUNT} custom headers. Hop-by-hop and
+              framing headers are rejected.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-10 shrink-0 px-3 sm:h-8"
+            disabled={
+              disabled || headerRows.length >= MAX_RESPONSE_HEADERS_COUNT
+            }
+            onClick={onAddHeaderRow}
+          >
+            Add Header
+          </Button>
         </div>
-      )}
+
+        {headerRows.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No response headers configured (sends null).
+          </p>
+        ) : (
+          <div className="divide-y divide-border border-y border-border">
+            {headerRows.map((row, index) => {
+              const nameInvalid = errorField === `headerName-${row.id}`;
+              const valueInvalid = errorField === `headerValue-${row.id}`;
+
+              return (
+                <div
+                  key={row.id}
+                  className="grid grid-cols-1 gap-2.5 py-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+                >
+                  <Input
+                    label={`Header ${index + 1} Name`}
+                    aria-label={`Header ${index + 1} Name`}
+                    placeholder="content-type"
+                    className="h-10 text-base sm:h-9 sm:text-sm"
+                    value={row.name}
+                    disabled={disabled}
+                    aria-invalid={nameInvalid || undefined}
+                    aria-describedby={nameInvalid ? errorSummaryId : undefined}
+                    onChange={(event) =>
+                      onUpdateHeaderRow(row.id, "name", event.target.value)
+                    }
+                  />
+                  <Input
+                    label={`Header ${index + 1} Value`}
+                    aria-label={`Header ${index + 1} Value`}
+                    placeholder="application/json"
+                    className="h-10 text-base sm:h-9 sm:text-sm"
+                    value={row.value}
+                    disabled={disabled}
+                    aria-invalid={valueInvalid || undefined}
+                    aria-describedby={valueInvalid ? errorSummaryId : undefined}
+                    onChange={(event) =>
+                      onUpdateHeaderRow(row.id, "value", event.target.value)
+                    }
+                  />
+                  <div className="flex justify-end sm:block">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-10 px-3 sm:h-9"
+                      disabled={disabled}
+                      aria-label={`Remove Header ${index + 1}`}
+                      onClick={() => onRemoveHeaderRow(row.id)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
-  );
-
-  if (isConditional) {
-    return (
-      <>
-        {statusAndDelayFields}
-        {failureFields}
-        {responseBodyFields}
-        {headerFields}
-      </>
-    );
-  }
-
-  return (
-    <>
-      {failureFields}
-      {statusAndDelayFields}
-      {headerFields}
-      {responseBodyFields}
-    </>
   );
 }

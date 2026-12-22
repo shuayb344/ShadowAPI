@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 
 import { useProjectDialogs } from "../../../../../../components/shell/AppShell";
 import { useProjectContext } from "../../../../../../components/shell/ProjectProvider";
@@ -26,6 +26,7 @@ import RouteDetailPage from "./page";
 vi.mock("next/navigation", () => ({
   useParams: vi.fn(),
   useRouter: vi.fn(),
+  useSearchParams: vi.fn(),
 }));
 
 vi.mock("../../../../../../components/shell/ProjectProvider", () => ({
@@ -142,6 +143,9 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
       endpointId: ENDPOINT_ID,
       routeId: ROUTE_ID,
     });
+    vi.mocked(useSearchParams).mockReturnValue(
+      new URLSearchParams() as unknown as ReturnType<typeof useSearchParams>,
+    );
     vi.mocked(useRouter).mockReturnValue({
       push: pushMock,
       replace: vi.fn(),
@@ -196,11 +200,16 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
     expect(screen.getAllByText("/users").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Enabled").length).toBeGreaterThan(0);
 
+    const testerLink = screen.getByRole("link", { name: /Request Tester/i });
+    expect(testerLink.getAttribute("href")).toBe(
+      `/tester?endpointId=${ENDPOINT_ID}`,
+    );
+
     const backLink = screen.getByRole("link", { name: /Back to Endpoint/i });
     expect(backLink.getAttribute("href")).toBe(`/endpoints/${ENDPOINT_ID}`);
 
     expect(
-      screen.getByRole("heading", { name: "Scenarios for" }),
+      screen.getByRole("heading", { name: "Scenarios" }),
     ).toBeDefined();
     expect(screen.getByText("1 / 20")).toBeDefined();
   });
@@ -260,7 +269,7 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
       );
     });
     expect(api.routes.get).not.toHaveBeenCalled();
-    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Scenarios" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -291,14 +300,14 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
         "Failed to load route",
       );
     });
-    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Scenarios" })).toBeNull();
     expect(api.scenarios.list).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     await waitFor(() => {
       expect(
-        screen.getByRole("heading", { name: "Scenarios for" }),
+        screen.getByRole("heading", { name: "Scenarios" }),
       ).toBeDefined();
     });
     expect(api.routes.get).toHaveBeenCalledTimes(2);
@@ -323,7 +332,7 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
       );
     });
     expect(
-      screen.getByRole("heading", { name: "Scenarios for" }),
+      screen.getByRole("heading", { name: "Scenarios" }),
     ).toBeDefined();
     expect(
       screen.queryByRole("heading", { name: "No scenarios found" }),
@@ -355,7 +364,7 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
     expect(
       screen.queryByRole("button", { name: "Delete route /users" }),
     ).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Scenarios" })).toBeNull();
   });
 
   it("does not render a route that belongs to a different endpoint", async () => {
@@ -374,7 +383,7 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
     });
 
     expect(screen.queryByText("/users")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Scenarios" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Delete route /users" }),
     ).toBeNull();
@@ -400,9 +409,8 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
 
-    fireEvent.change(within(dialog).getByLabelText(/HTTP Method/i), {
-      target: { value: "PUT" },
-    });
+    fireEvent.click(within(dialog).getByLabelText(/HTTP Method/i));
+    fireEvent.click(within(dialog).getByRole("option", { name: "PUT" }));
     fireEvent.change(within(dialog).getByLabelText(/Path/i), {
       target: { value: "/v2/users" },
     });

@@ -263,28 +263,32 @@ describe("ScenarioConditionFields", () => {
 
     const booleanValue = screen.getByLabelText(
       "Condition 3 Value",
-    ) as HTMLSelectElement;
-    expect(booleanValue.tagName).toBe("SELECT");
+    ) as HTMLButtonElement;
+    expect(booleanValue.getAttribute("role")).toBe("combobox");
     expect(booleanValue.value).toBe("false");
+    fireEvent.click(booleanValue);
     expect(
       screen.getByRole("option", { name: "true" }),
     ).toBeDefined();
+    fireEvent.click(booleanValue);
 
     expect(screen.queryByLabelText("Condition 4 Value")).toBeNull();
-    expect(
-      screen.getByText(/Condition value will be sent as JSON/i),
-    ).toBeDefined();
+    const nullNotice = screen.getByText(
+      (_, element) =>
+        element?.tagName === "P" && element.textContent === "JSON null",
+    );
+    expect(nullNotice).toBeDefined();
+    expect(nullNotice.className).toContain("bg-surface-inset");
+    expect(screen.getAllByText("AND").length).toBe(3);
   });
 
   it("reports source, operator, and body value type changes", () => {
     const props = renderFields();
 
-    fireEvent.change(screen.getByLabelText("Condition 1 Source"), {
-      target: { value: "body" },
-    });
-    fireEvent.change(screen.getByLabelText("Condition 1 Operator"), {
-      target: { value: "not_equals" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Source"));
+    fireEvent.click(screen.getByRole("option", { name: "Request body (body)" }));
+    fireEvent.click(screen.getByLabelText("Condition 1 Operator"));
+    fireEvent.click(screen.getByRole("option", { name: "Not equals (not_equals)" }));
 
     expect(props.onConditionChange).toHaveBeenCalledWith(1, { source: "body" });
     expect(props.onConditionChange).toHaveBeenCalledWith(1, {
@@ -296,9 +300,8 @@ describe("ScenarioConditionFields", () => {
     const bodyProps = renderFields({
       conditions: [conditionDraft({ source: "body" })],
     });
-    fireEvent.change(screen.getByLabelText("Condition 1 Value Type"), {
-      target: { value: "boolean" },
-    });
+    fireEvent.click(screen.getByLabelText("Condition 1 Value Type"));
+    fireEvent.click(screen.getByRole("option", { name: "Boolean" }));
     expect(bodyProps.onConditionChange).toHaveBeenCalledWith(1, {
       bodyValueType: "boolean",
     });

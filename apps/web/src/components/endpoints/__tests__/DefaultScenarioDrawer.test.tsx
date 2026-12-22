@@ -152,9 +152,8 @@ describe("DefaultScenarioDrawer", () => {
     fireEvent.change(screen.getByLabelText(/Artificial Delay/i), {
       target: { value: "0" },
     });
-    fireEvent.change(screen.getByLabelText(/Failure Behavior/i), {
-      target: { value: "http_error" },
-    });
+    fireEvent.click(screen.getByLabelText(/Failure Behavior/i));
+    fireEvent.click(screen.getByRole("option", { name: "HTTP Error" }));
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
 
     await waitFor(() => {
@@ -309,7 +308,7 @@ describe("DefaultScenarioDrawer", () => {
     );
 
     // Remove header 2 and verify empty value on header 1 is allowed
-    fireEvent.click(screen.getByRole("button", { name: "Remove header 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Header 2" }));
     expect(screen.queryByLabelText("Header 2 Name")).toBeNull();
     expect(api.scenarios.update).not.toHaveBeenCalled();
   });
@@ -356,17 +355,17 @@ describe("DefaultScenarioDrawer", () => {
 
     const failureSelect = screen.getByLabelText(/Failure Behavior/i);
 
-    fireEvent.change(failureSelect, { target: { value: "timeout" } });
+    fireEvent.click(failureSelect);
+    fireEvent.click(screen.getByRole("option", { name: "Simulated Timeout" }));
     expect(
-      screen.getByText(
-        /waits for its fixed simulated timeout and returns HTTP 504\. Configured delay, status, headers, and body are ignored\./i,
-      ),
+      screen.getByText(/returns HTTP 504 Gateway Timeout/i),
     ).toBeDefined();
 
-    fireEvent.change(failureSelect, { target: { value: "connection_reset" } });
+    fireEvent.click(failureSelect);
+    fireEvent.click(screen.getByRole("option", { name: "Connection Reset" }));
     expect(
       screen.getByText(
-        /drops the connection without an HTTP response\. Configured delay, status, headers, and body are ignored\./i,
+        /abruptly destroys the underlying socket without sending an HTTP response\./i,
       ),
     ).toBeDefined();
   });
@@ -814,5 +813,55 @@ describe("DefaultScenarioDrawer", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(onUpdated).not.toHaveBeenCalled();
+  });
+
+  it("closes cleanly when unchanged, prompts before discarding dirty changes, and never prompts on save", async () => {
+    const onOpenChange = vi.fn();
+    const onUpdated = vi.fn();
+
+    vi.mocked(api.scenarios.update).mockResolvedValueOnce({
+      ...DEFAULT_SCENARIO,
+      statusCode: 202,
+    });
+
+    const { container } = render(
+      <DefaultScenarioDrawer
+        projectId={PROJECT_ID}
+        endpointId={ENDPOINT_ID}
+        routeId={ROUTE_ID}
+        scenario={DEFAULT_SCENARIO}
+        open={true}
+        onOpenChange={onOpenChange}
+        onUpdated={onUpdated}
+      />,
+    );
+
+    // Clean close via Cancel does not prompt
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    onOpenChange.mockClear();
+
+    // Dirty the form, then attempt Escape -> discard confirmation appears
+    fireEvent.change(screen.getByLabelText(/HTTP Status Code/i), {
+      target: { value: "202" },
+    });
+    const dialog = container.querySelector("dialog") as HTMLDialogElement;
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+
+    expect(screen.getByText("Unsaved changes")).toBeDefined();
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    // Keep Editing dismisses prompt
+    fireEvent.click(screen.getByRole("button", { name: "Keep Editing" }));
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+
+    // Saving succeeds and closes without discard prompt
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => {
+      expect(onUpdated).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

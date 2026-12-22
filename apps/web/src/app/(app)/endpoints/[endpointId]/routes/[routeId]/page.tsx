@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Pencil, Trash2 } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import { Pencil, Terminal, Trash2 } from "lucide-react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -20,7 +21,8 @@ import { EmptyProjectsState } from "../../../../../../components/projects/EmptyP
 import { useProjectDialogs } from "../../../../../../components/shell/AppShell";
 import { useProjectContext } from "../../../../../../components/shell/ProjectProvider";
 import { Badge } from "../../../../../../components/ui/Badge";
-import { Button } from "../../../../../../components/ui/Button";
+import { Button, buttonClassName } from "../../../../../../components/ui/Button";
+import { Skeleton } from "../../../../../../components/ui/Skeleton";
 import {
   api,
   isApiError,
@@ -85,12 +87,14 @@ function resolveErrorMessage(err: unknown, fallback: string): string {
   return isApiError(err) ? err.message : fallback;
 }
 
-export default function RouteDetailPage() {
+function RouteDetailContent() {
   const params = useParams<{
     endpointId?: string | string[];
     routeId?: string | string[];
   }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialEditScenarioId = searchParams?.get("scenarioId") ?? null;
   const endpointId = resolveParam(params?.endpointId);
   const routeId = resolveParam(params?.routeId);
   const isEndpointIdValid = UUID_REGEX.test(endpointId);
@@ -421,15 +425,27 @@ export default function RouteDetailPage() {
             </div>
           </div>
 
-          {visibleRoute && (
+          {visibleRoute && visibleEndpoint && (
             <div
               role="group"
               aria-label="Route actions"
-              className="flex items-center gap-2 lg:shrink-0"
+              className="flex flex-wrap items-center gap-2 lg:shrink-0"
             >
+              <Link
+                href={`/tester?endpointId=${encodeURIComponent(visibleEndpoint.id)}`}
+                className={buttonClassName({
+                  variant: "secondary",
+                  size: "sm",
+                  className: "h-9 px-3.5 whitespace-nowrap lg:h-8 lg:px-3",
+                })}
+              >
+                <Terminal className="h-[15px] w-[15px]" aria-hidden="true" />
+                <span>Request Tester</span>
+              </Link>
               <Button
                 variant="secondary"
                 size="sm"
+                className="h-9 px-3.5 whitespace-nowrap lg:h-8 lg:px-3"
                 aria-label={`Edit route ${visibleRoute.path}`}
                 title="Edit route"
                 onClick={() => setEditDialogOpen(true)}
@@ -440,6 +456,7 @@ export default function RouteDetailPage() {
               <Button
                 variant="destructive"
                 size="sm"
+                className="h-9 px-3.5 whitespace-nowrap lg:h-8 lg:px-3"
                 aria-label={`Delete route ${visibleRoute.path}`}
                 title="Delete route"
                 onClick={() => setDeleteDialogOpen(true)}
@@ -453,9 +470,12 @@ export default function RouteDetailPage() {
       </section>
 
       {isProjectsLoading && projects.length === 0 ? (
-        <section>
-          <div role="status" className="py-2 text-sm font-medium text-muted-foreground">
-            Loading projects...
+        <section role="status" className="space-y-6">
+          <span className="sr-only">Loading projects...</span>
+          <div className="border border-border bg-surface p-5 space-y-3">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
           </div>
         </section>
       ) : projectsError && projects.length === 0 ? (
@@ -503,9 +523,12 @@ export default function RouteDetailPage() {
           </div>
         </section>
       ) : showLoading ? (
-        <section>
-          <div role="status" className="py-2 text-sm font-medium text-muted-foreground">
-            Loading route...
+        <section role="status" className="space-y-6">
+          <span className="sr-only">Loading route...</span>
+          <div className="border border-border bg-surface p-5 space-y-3">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-20 w-full" />
           </div>
         </section>
       ) : visibleEndpointErrorKind === "not_found" ? (
@@ -617,6 +640,7 @@ export default function RouteDetailPage() {
           projectId={activeProjectId}
           endpointId={visibleEndpoint.id}
           route={visibleRoute}
+          initialEditScenarioId={initialEditScenarioId}
         />
       ) : null}
 
@@ -638,5 +662,24 @@ export default function RouteDetailPage() {
         onDeleted={handleRouteDeleted}
       />
     </div>
+  );
+}
+
+export default function RouteDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div role="status" className="space-y-4">
+          <span className="sr-only">Loading route...</span>
+          <div className="border border-border bg-surface p-5 space-y-3">
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-20 w-full" />
+          </div>
+        </div>
+      }
+    >
+      <RouteDetailContent />
+    </Suspense>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import { Pencil, Trash2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -18,18 +19,26 @@ import {
   type ScenarioCondition,
   type ScenarioFailureType,
 } from "../../lib/api";
+import { ActionRail, ActionRailDivider } from "../ui/ActionRail";
+import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
-import { ConditionalScenarioForm } from "./ConditionalScenarioForm";
+import { IconButton } from "../ui/IconButton";
+import { Skeleton } from "../ui/Skeleton";
+import { ConditionalScenarioDrawer } from "./ConditionalScenarioDrawer";
 import { DefaultScenarioDrawer } from "./DefaultScenarioDrawer";
 import { DeleteScenarioDialog } from "./DeleteScenarioDialog";
 
 export const MAX_SCENARIOS_PER_ROUTE = 20;
+export const MAX_VISIBLE_CONDITIONS_SUMMARY = 4;
 
 export interface RouteScenariosSectionProps {
   projectId: string | null;
   endpointId: string | null;
   route: Route | null;
+  /** Optional scenario ID from a deep link (`?scenarioId=...`) to open automatically once loaded. */
+  initialEditScenarioId?: string | null;
+  onInitialEditScenarioHandled?: () => void;
 }
 
 interface ScenarioListState {
@@ -98,22 +107,53 @@ function formatFailureType(failureType: ScenarioFailureType | null): string {
   }
 }
 
+function getStatusBadgeVariant(
+  statusCode: number,
+  failureType: ScenarioFailureType | null,
+): "success" | "warning" | "error" | "info" | "outline" {
+  if (failureType === "timeout" || failureType === "connection_reset") {
+    return "error";
+  }
+  if (statusCode >= 200 && statusCode < 300) {
+    return "success";
+  }
+  if (statusCode >= 300 && statusCode < 400) {
+    return "info";
+  }
+  if (statusCode >= 400 && statusCode < 500) {
+    return "warning";
+  }
+  if (statusCode >= 500) {
+    return "error";
+  }
+  return "outline";
+}
+
 export function RouteScenariosSection({
   projectId,
   endpointId,
   route,
+  initialEditScenarioId = null,
+  onInitialEditScenarioHandled,
 }: RouteScenariosSectionProps) {
   const routeId = route?.id ?? null;
 
   const [scenariosState, setScenariosState] = useState<ScenarioListState>(
     INITIAL_SCENARIO_LIST_STATE,
   );
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [conditionalDrawerState, setConditionalDrawerState] = useState<
+    | { mode: "create"; scenario: null }
+    | { mode: "edit"; scenario: Scenario }
+    | null
+  >(null);
   const [editingDefaultScenario, setEditingDefaultScenario] =
     useState<Scenario | null>(null);
   const [deletingScenario, setDeletingScenario] = useState<Scenario | null>(
     null,
   );
+  const [expandedConditionScenarioIds, setExpandedConditionScenarioIds] =
+    useState<Set<string>>(() => new Set());
+  const [deepLinkNotice, setDeepLinkNotice] = useState<string | null>(null);
 
   const isMountedRef = useRef(true);
   const activeTargetRef = useRef<{
@@ -123,6 +163,7 @@ export function RouteScenariosSection({
   }>({ projectId, endpointId, routeId });
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestGenerationRef = useRef(0);
+  const handledDeepLinkKeyRef = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     activeTargetRef.current = { projectId, endpointId, routeId };
@@ -228,9 +269,12 @@ export function RouteScenariosSection({
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
     requestGenerationRef.current += 1;
-    setIsCreateOpen(false);
+    handledDeepLinkKeyRef.current = null;
+    setConditionalDrawerState(null);
     setEditingDefaultScenario(null);
     setDeletingScenario(null);
+    setExpandedConditionScenarioIds(new Set());
+    setDeepLinkNotice(null);
 
     if (!projectId || !endpointId || !routeId) {
       setScenariosState(INITIAL_SCENARIO_LIST_STATE);
@@ -246,18 +290,82 @@ export function RouteScenariosSection({
     };
   }, [projectId, endpointId, routeId, loadScenarios]);
 
+  const hasCurrentTargetState =
+    projectId !== null &&
+    endpointId !== null &&
+    routeId !== null &&
+    scenariosState.projectId === projectId &&
+    scenariosState.endpointId === endpointId &&
+    scenariosState.routeId === routeId;
+
+  const visibleScenarios = hasCurrentTargetState ? scenariosState.items : [];
+  const visibleError = hasCurrentTargetState ? scenariosState.error : null;
+  const showLoading =
+    Boolean(projectId && endpointId && routeId) &&
+    (!hasCurrentTargetState || scenariosState.isLoading);
+
+  useEffect(() => {
+    if (
+      !initialEditScenarioId ||
+      !hasCurrentTargetState ||
+      scenariosState.isLoading ||
+      scenariosState.error !== null
+    ) {
+      return;
+    }
+
+    const deepLinkKey = `${projectId}:${endpointId}:${routeId}:${initialEditScenarioId}`;
+    if (handledDeepLinkKeyRef.current === deepLinkKey) {
+      return;
+    }
+    handledDeepLinkKeyRef.current = deepLinkKey;
+
+    const target = visibleScenarios.find(
+      (item) => item.id === initialEditScenarioId,
+    );
+
+    if (!target) {
+      setDeepLinkNotice(
+        "The requested scenario was not found on this route or may have been deleted.",
+      );
+      onInitialEditScenarioHandled?.();
+      return;
+    }
+
+    setDeepLinkNotice(null);
+    if (target.isDefault) {
+      setEditingDefaultScenario(target);
+    } else {
+      setConditionalDrawerState({ mode: "edit", scenario: target });
+    }
+    onInitialEditScenarioHandled?.();
+  }, [
+    initialEditScenarioId,
+    hasCurrentTargetState,
+    scenariosState.isLoading,
+    scenariosState.error,
+    projectId,
+    endpointId,
+    routeId,
+    visibleScenarios,
+    onInitialEditScenarioHandled,
+  ]);
+
+  // Presentational split & ordering: conditional rules highest-priority first,
+  // default fallback below. Does not mutate `scenariosState.items`.
+  const { conditionalScenarios, defaultScenarios } = useMemo(() => {
+    const conditional = visibleScenarios
+      .filter((item) => !item.isDefault)
+      .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+    const fallback = visibleScenarios.filter((item) => item.isDefault);
+    return { conditionalScenarios: conditional, defaultScenarios: fallback };
+  }, [visibleScenarios]);
+
   if (!route || !projectId || !endpointId) {
     return null;
   }
 
-  const hasCurrentTargetState =
-    scenariosState.projectId === projectId &&
-    scenariosState.endpointId === endpointId &&
-    scenariosState.routeId === route.id;
-
-  const visibleScenarios = hasCurrentTargetState ? scenariosState.items : [];
-  const visibleError = hasCurrentTargetState ? scenariosState.error : null;
-  const showLoading = !hasCurrentTargetState || scenariosState.isLoading;
+  const isAtCapacity = visibleScenarios.length >= MAX_SCENARIOS_PER_ROUTE;
 
   function handleScenarioUpdated(updated: Scenario) {
     if (
@@ -323,211 +431,295 @@ export function RouteScenariosSection({
     );
   }
 
+  function toggleExpandedConditions(scenarioId: string) {
+    setExpandedConditionScenarioIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(scenarioId)) {
+        next.delete(scenarioId);
+      } else {
+        next.add(scenarioId);
+      }
+      return next;
+    });
+  }
+
+  function renderScenarioRow(scenario: Scenario) {
+    const isExpanded = expandedConditionScenarioIds.has(scenario.id);
+    const hasHiddenConditions =
+      !scenario.isDefault &&
+      scenario.conditions.length > MAX_VISIBLE_CONDITIONS_SUMMARY;
+    const displayedConditions =
+      hasHiddenConditions && !isExpanded
+        ? scenario.conditions.slice(0, MAX_VISIBLE_CONDITIONS_SUMMARY)
+        : scenario.conditions;
+    const hiddenCount =
+      scenario.conditions.length - MAX_VISIBLE_CONDITIONS_SUMMARY;
+
+    return (
+      <li key={scenario.id} className="space-y-2.5 py-3.5 sm:space-y-3 sm:py-4">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 break-words [overflow-wrap:anywhere] font-medium text-foreground">
+              {scenario.name}
+            </span>
+            {scenario.isDefault ? (
+              <Badge variant="default">Default</Badge>
+            ) : (
+              <>
+                <Badge variant="info">Conditional</Badge>
+                <Badge variant="outline">
+                  Priority {scenario.priority ?? "—"}
+                </Badge>
+              </>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 sm:row-span-2">
+            {scenario.isDefault ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-10 px-3.5 whitespace-nowrap sm:h-9 lg:h-8 lg:px-3"
+                aria-label={`Edit ${scenario.name}`}
+                onClick={() => setEditingDefaultScenario(scenario)}
+              >
+                <Pencil className="h-[14px] w-[14px]" aria-hidden="true" />
+                <span>Edit</span>
+              </Button>
+            ) : (
+              <ActionRail emphasis>
+                <IconButton
+                  tone="rail"
+                  className="h-10 w-10 sm:h-9 sm:w-9 lg:h-8 lg:w-8"
+                  aria-label={`Edit ${scenario.name}`}
+                  title={`Edit ${scenario.name}`}
+                  onClick={() =>
+                    setConditionalDrawerState({ mode: "edit", scenario })
+                  }
+                >
+                  <Pencil className="h-[15px] w-[15px]" aria-hidden="true" />
+                </IconButton>
+                <ActionRailDivider />
+                <IconButton
+                  tone="destructive-hover"
+                  className="h-10 w-10 sm:h-9 sm:w-9 lg:h-8 lg:w-8"
+                  aria-label={`Delete ${scenario.name}`}
+                  title={`Delete ${scenario.name}`}
+                  onClick={() => setDeletingScenario(scenario)}
+                >
+                  <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
+                </IconButton>
+              </ActionRail>
+            )}
+          </div>
+
+          <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground sm:col-span-1">
+            <Badge
+              variant={getStatusBadgeVariant(
+                scenario.statusCode,
+                scenario.failureType,
+              )}
+            >
+              HTTP {scenario.statusCode}
+            </Badge>
+            <span className="font-mono">Delay: {scenario.delayMs} ms</span>
+            <span className="font-mono">
+              Failure: {formatFailureType(scenario.failureType)}
+            </span>
+          </div>
+        </div>
+
+        {scenario.isDefault ? (
+          <p className="text-xs text-muted-foreground">
+            Fallback response when no conditional scenario matches.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            <p className="type-technical-label">
+              Conditions (all must match — AND)
+            </p>
+            {scenario.conditions.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No conditions configured.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <ul className="flex flex-wrap gap-2">
+                  {displayedConditions.map((condition) => (
+                    <li key={condition.id} className="max-w-full">
+                      <code className="type-code inline-block max-w-full break-words [overflow-wrap:anywhere] border border-border bg-surface-inset px-2 py-0.5 text-foreground">
+                        {formatConditionSummary(condition)}
+                      </code>
+                    </li>
+                  ))}
+                </ul>
+
+                {hasHiddenConditions && (
+                  <div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={isExpanded}
+                      className="h-9 px-2 text-xs lg:h-7"
+                      onClick={() => toggleExpandedConditions(scenario.id)}
+                    >
+                      {isExpanded
+                        ? "Show fewer conditions"
+                        : `Show ${hiddenCount} more ${hiddenCount === 1 ? "condition" : "conditions"}`}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </li>
+    );
+  }
+
   return (
     <section
       aria-labelledby="route-scenarios-heading"
-      className="space-y-4 border border-border bg-surface p-4 sm:p-6 clip-angular"
+      className="space-y-5 border border-border bg-surface p-4 sm:p-5"
     >
       <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
-            Scenarios
-          </p>
-          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2
               id="route-scenarios-heading"
-              className="font-display text-lg font-semibold text-foreground"
+              className="type-section-title text-foreground"
             >
-              Scenarios for
+              Scenarios
             </h2>
-            <Badge variant="info">{route.method}</Badge>
-            <code className="max-w-full break-all border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
-              {route.path}
-            </code>
-            <Badge variant={route.isEnabled ? "success" : "outline"}>
-              {route.isEnabled ? "Enabled" : "Disabled"}
+            <Badge variant="outline">
+              {visibleScenarios.length} / {MAX_SCENARIOS_PER_ROUTE}
             </Badge>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Conditional scenarios are evaluated by priority; the default
-            scenario is used as the fallback when no conditional scenario matches.
+          <p className="type-supporting">
+            Conditional scenarios are evaluated highest priority first; the
+            default fallback is used when no conditional scenario matches.
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:gap-2">
-          <Badge variant="outline">
-            {visibleScenarios.length} / {MAX_SCENARIOS_PER_ROUTE}
-          </Badge>
+        <div className="flex shrink-0 flex-col items-stretch gap-1.5 sm:items-end">
           <Button
             variant="primary"
             size="sm"
-            className="h-10 px-4 whitespace-nowrap sm:h-8 sm:px-3"
-            aria-expanded={isCreateOpen}
-            disabled={
-              showLoading ||
-              visibleError !== null ||
-              visibleScenarios.length >= MAX_SCENARIOS_PER_ROUTE
+            className="h-10 px-4 whitespace-nowrap lg:h-8 lg:px-3"
+            disabled={showLoading || visibleError !== null || isAtCapacity}
+            onClick={() =>
+              setConditionalDrawerState({ mode: "create", scenario: null })
             }
-            onClick={() => setIsCreateOpen(true)}
           >
             Add Scenario
           </Button>
+          {!showLoading && visibleError === null && isAtCapacity && (
+            <p className="type-technical-label">
+              Maximum of {MAX_SCENARIOS_PER_ROUTE} scenarios per route reached
+            </p>
+          )}
         </div>
       </div>
 
+      {deepLinkNotice && (
+        <Alert variant="warning" description={deepLinkNotice} />
+      )}
+
       {showLoading ? (
-        <div
-          role="status"
-          className="py-6 text-sm font-medium text-muted-foreground"
-        >
-          Loading scenarios...
+        <div role="status" className="space-y-3 py-2">
+          <span className="sr-only">Loading scenarios...</span>
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-16 w-full" />
         </div>
       ) : visibleError ? (
-        <div className="space-y-4 border border-error/40 bg-error/10 p-4">
-          <p role="alert" className="text-sm text-error">
-            {visibleError}
-          </p>
+        <div className="space-y-4">
+          <Alert variant="error" description={visibleError} />
           <Button
             variant="secondary"
             size="sm"
+            className="h-9 lg:h-8"
             onClick={() => void loadScenarios(projectId, endpointId, route.id)}
           >
             Retry
           </Button>
         </div>
       ) : visibleScenarios.length === 0 ? (
-        <div className="border border-border bg-surface-elevated p-6 text-center">
-          <h3 className="font-display text-base font-semibold text-foreground">
+        <div className="py-8 text-center">
+          <h3 className="type-card-title text-foreground">
             No scenarios found
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="type-supporting mt-1">
             This route does not currently have any configured scenarios.
           </p>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {visibleScenarios.map((scenario) => (
-            <li
-              key={scenario.id}
-              className="space-y-3 border border-border bg-surface-elevated p-4"
-            >
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="min-w-0 break-words font-medium text-foreground">
-                    {scenario.name}
-                  </span>
-                  {scenario.isDefault ? (
-                    <Badge variant="default">Default</Badge>
-                  ) : (
-                    <>
-                      <Badge variant="info">Conditional</Badge>
-                      <Badge variant="outline">
-                        Priority {scenario.priority ?? "—"}
-                      </Badge>
-                    </>
-                  )}
-                </div>
+        <div className="space-y-6">
+          {/* 1. Conditional scenarios (highest priority first) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="type-technical-label">Priority-Ordered Rules</h3>
+              <span className="type-technical-label">
+                {conditionalScenarios.length}{" "}
+                {conditionalScenarios.length === 1 ? "rule" : "rules"}
+              </span>
+            </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs text-muted-foreground sm:gap-2">
-                  <Badge variant="outline">HTTP {scenario.statusCode}</Badge>
-                  <span>Delay: {scenario.delayMs} ms</span>
-                  <span>Failure: {formatFailureType(scenario.failureType)}</span>
-                  {scenario.isDefault ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="h-9 px-3.5 whitespace-nowrap sm:h-8 sm:px-3"
-                      onClick={() => setEditingDefaultScenario(scenario)}
-                    >
-                      Edit
-                    </Button>
-                  ) : (
-                    <>
-                      <Link
-                        href={`/endpoints/${encodeURIComponent(endpointId)}/routes/${encodeURIComponent(route.id)}/scenarios/${encodeURIComponent(scenario.id)}`}
-                        className="inline-flex h-9 items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium whitespace-nowrap text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:h-8 sm:px-3"
-                      >
-                        Edit
-                      </Link>
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        className="h-9 px-3.5 whitespace-nowrap sm:h-8 sm:px-3"
-                        onClick={() => setDeletingScenario(scenario)}
-                      >
-                        Delete
-                      </Button>
-                    </>
-                  )}
-                </div>
+            {conditionalScenarios.length === 0 ? (
+              <div className="border-y border-border py-5 text-xs text-muted-foreground">
+                No conditional rules configured. All requests use the default
+                fallback below.
               </div>
-
-              {scenario.isDefault ? (
-                <p className="text-xs text-muted-foreground">
-                  Fallback response when no conditional scenario matches.
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                    Conditions (all must match — AND)
-                  </p>
-                  {scenario.conditions.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      No conditions configured.
-                    </p>
-                  ) : (
-                    <ul className="flex flex-wrap gap-2">
-                      {scenario.conditions.map((condition) => (
-                        <li key={condition.id} className="max-w-full">
-                          <code className="inline-block max-w-full break-all border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground">
-                            {formatConditionSummary(condition)}
-                          </code>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {isCreateOpen && (
-        <section
-          aria-labelledby="create-conditional-scenario-heading"
-          className="space-y-5 border border-border-strong bg-background p-4 sm:p-6"
-        >
-          <div className="space-y-1 border-b border-border pb-4">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
-              New Conditional Scenario
-            </p>
-            <h3
-              id="create-conditional-scenario-heading"
-              className="font-display text-base font-semibold text-foreground"
-            >
-              Create Conditional Scenario
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Configure a priority-ordered conditional scenario and its matching
-              rules.
-            </p>
+            ) : (
+              <ul
+                aria-label="Priority-Ordered Rules"
+                className="divide-y divide-border border-y border-border"
+              >
+                {conditionalScenarios.map((scenario) =>
+                  renderScenarioRow(scenario),
+                )}
+              </ul>
+            )}
           </div>
 
-          <ConditionalScenarioForm
-            mode="create"
-            projectId={projectId}
-            endpointId={endpointId}
-            routeId={route.id}
-            active={isCreateOpen}
-            onCancel={() => setIsCreateOpen(false)}
-            onCreated={(created) => {
-              setIsCreateOpen(false);
-              handleConditionalScenarioMutated(created);
-            }}
-          />
-        </section>
+          {/* 2. Default fallback scenario */}
+          {defaultScenarios.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="type-technical-label">Default Fallback</h3>
+              <ul
+                aria-label="Default Fallback"
+                className="divide-y divide-border border border-border bg-surface-elevated/40 px-3 sm:px-4"
+              >
+                {defaultScenarios.map((scenario) =>
+                  renderScenarioRow(scenario),
+                )}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
+
+      <ConditionalScenarioDrawer
+        mode={conditionalDrawerState?.mode ?? "create"}
+        projectId={projectId}
+        endpointId={endpointId}
+        routeId={route.id}
+        route={route}
+        scenario={
+          conditionalDrawerState?.mode === "edit"
+            ? conditionalDrawerState.scenario
+            : null
+        }
+        open={conditionalDrawerState !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setConditionalDrawerState(null);
+          }
+        }}
+        onCreated={handleConditionalScenarioMutated}
+        onUpdated={handleConditionalScenarioMutated}
+      />
 
       <DefaultScenarioDrawer
         projectId={projectId}
