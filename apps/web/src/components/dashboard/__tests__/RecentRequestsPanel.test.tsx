@@ -8,6 +8,7 @@ import type { Endpoint, RequestHistoryRecord } from "../../../lib/api";
 import {
   MAX_RECENT_REQUESTS,
   RecentRequestsPanel,
+  summarizeRecentRequests,
   UNKNOWN_ENDPOINT_NAME,
 } from "../RecentRequestsPanel";
 
@@ -174,7 +175,92 @@ describe("RecentRequestsPanel", () => {
     const panel = screen.getByRole("region", { name: "Recent Requests" });
     expect(within(panel).getByText(UNKNOWN_ENDPOINT_NAME)).toBeDefined();
     expect(within(panel).getByText("No response")).toBeDefined();
+    expect(within(panel).getByText("Failure: None")).toBeDefined();
     expect(within(panel).getByText("—")).toBeDefined();
+  });
+
+  it("renders matched, unmatched, HTTP failure, network failure, delay, and long endpoint/path rows with mobile-accessible links", () => {
+    const longEndpoint: Endpoint = {
+      id: "ep-long",
+      projectId: PROJECT_ID,
+      name: "Very Long Enterprise Payments Webhook Receiver Endpoint",
+      publicId: "ep_long01",
+      isEnabled: true,
+      createdAt: "2026-12-03T00:00:00.000Z",
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    };
+
+    renderPanel({
+      endpoints: [...ENDPOINTS, longEndpoint],
+      records: [
+        makeRecord({
+          id: "r-matched",
+          endpointId: "ep-1",
+          httpMethod: "GET",
+          path: "/orders",
+          statusCode: 200,
+          matched: true,
+          scenarioName: "Happy Path",
+          durationMs: 14,
+          delayMs: 0,
+          failureType: null,
+        }),
+        makeRecord({
+          id: "r-unmatched",
+          endpointId: "ep-2",
+          httpMethod: "POST",
+          path: "/unmatched",
+          statusCode: 404,
+          matched: false,
+          scenarioName: null,
+          durationMs: 9,
+          delayMs: 0,
+          failureType: null,
+        }),
+        makeRecord({
+          id: "r-http-fail",
+          endpointId: "ep-long",
+          httpMethod: "PUT",
+          path: "/v2/webhooks/stripe/subscriptions/customer_1234567890/invoices/latest",
+          statusCode: 502,
+          matched: true,
+          scenarioName: "Upstream 502",
+          durationMs: 260,
+          delayMs: 250,
+          failureType: "http_error",
+        }),
+        makeRecord({
+          id: "r-net-fail",
+          endpointId: "ep-1",
+          httpMethod: "DELETE",
+          path: "/sessions/active",
+          statusCode: null,
+          matched: true,
+          scenarioName: null,
+          durationMs: 1005,
+          delayMs: 0,
+          failureType: "connection_reset",
+        }),
+      ],
+    });
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    const endpointLink = within(panel).getByRole("link", {
+      name: longEndpoint.name,
+    });
+    expect(endpointLink.className).toContain("min-h-9");
+    expect(within(panel).getByText("Happy Path")).toBeDefined();
+    expect(within(panel).getByText("Unmatched")).toBeDefined();
+    expect(within(panel).getByText("HTTP 502")).toBeDefined();
+    expect(within(panel).getByText("HTTP Error")).toBeDefined();
+    expect(within(panel).getByText("+250 ms delay")).toBeDefined();
+    expect(within(panel).getByText("No response")).toBeDefined();
+    expect(within(panel).getByText("Connection Reset")).toBeDefined();
+    expect(
+      within(panel).getByText(
+        "/v2/webhooks/stripe/subscriptions/customer_1234567890/invoices/latest",
+      ),
+    ).toBeDefined();
   });
 
   it("shows the loading state", () => {
@@ -245,5 +331,90 @@ describe("RecentRequestsPanel", () => {
     expect(within(panel).getByText("No endpoints yet")).toBeDefined();
     expect(within(panel).getByText("Payments Sandbox")).toBeDefined();
     expect(within(panel).queryByRole("table")).toBeNull();
+  });
+
+  it("summarizes sampled response categories and links known endpoints to request history", () => {
+    expect(summarizeRecentRequests([])).toEqual({
+      total: 0,
+      successCount: 0,
+      redirectCount: 0,
+      httpErrorCount: 0,
+      networkFailureCount: 0,
+      otherCount: 0,
+      averageDurationMs: null,
+    });
+
+    const records = [
+      makeRecord({ id: "r1", statusCode: 200, durationMs: 20 }),
+      makeRecord({ id: "r2", statusCode: 302, durationMs: 40 }),
+      makeRecord({ id: "r3", statusCode: 503, durationMs: 60, failureType: "http_error" }),
+      makeRecord({ id: "r4", statusCode: null, durationMs: 80, failureType: "timeout" }),
+      makeRecord({ id: "r5", statusCode: 102, durationMs: 100 }),
+    ];
+
+    expect(summarizeRecentRequests(records)).toEqual({
+      total: 5,
+      successCount: 1,
+      redirectCount: 1,
+      httpErrorCount: 1,
+      networkFailureCount: 1,
+      otherCount: 1,
+      averageDurationMs: 60,
+    });
+
+    renderPanel({ records });
+    const summary = screen.getByLabelText("Sampled requests summary");
+    expect(
+      within(summary).getByText("Outcome distribution (Sample of 5)"),
+    ).toBeDefined();
+    expect(within(summary).getByText("1 ok")).toBeDefined();
+    expect(within(summary).getByText("1 redirect")).toBeDefined();
+    expect(within(summary).getByText("1 HTTP error")).toBeDefined();
+    expect(within(summary).getByText("1 network failure")).toBeDefined();
+    expect(within(summary).getByText("1 other")).toBeDefined();
+    expect(within(summary).getByText("avg 60 ms")).toBeDefined();
+    expect(
+      within(summary).getByRole("list", { name: "Sampled request activity" }),
+    ).toBeDefined();
+
+    const endpointLinks = screen.getAllByRole("link", { name: "Checkout API" });
+    expect(endpointLinks[0].getAttribute("href")).toBe(
+      "/endpoints/ep-1#request-history-heading",
+    );
+    expect(
+      within(summary).getByRole("img", {
+        name: "Sampled request outcomes: 1 ok, 1 redirect, 1 HTTP error, 1 network failure, 1 other",
+      }),
+    ).toBeDefined();
+  });
+
+  it("displays matched scenario name, unmatched state, and simulated delay separately from duration", () => {
+    renderPanel({
+      records: [
+        makeRecord({
+          id: "r-matched",
+          matched: true,
+          scenarioName: "Slow 200 OK",
+          durationMs: 325,
+          delayMs: 300,
+        }),
+        makeRecord({
+          id: "r-unmatched",
+          matched: false,
+          scenarioName: null,
+          statusCode: 404,
+          durationMs: 8,
+          delayMs: 0,
+        }),
+      ],
+    });
+
+    const panel = screen.getByRole("region", { name: "Recent Requests" });
+    expect(within(panel).getByText("Matched")).toBeDefined();
+    expect(within(panel).getByText("Slow 200 OK")).toBeDefined();
+    expect(within(panel).getByText("325 ms")).toBeDefined();
+    expect(within(panel).getByText("+300 ms delay")).toBeDefined();
+    expect(within(panel).getByText("Unmatched")).toBeDefined();
+    expect(within(panel).getByText("8 ms")).toBeDefined();
   });
 });

@@ -11,8 +11,26 @@ import {
 } from "@testing-library/react";
 import { useRouter } from "next/navigation";
 
+import { ThemeProvider } from "../../components/theme/ThemeProvider";
 import { signIn, useSession } from "../../lib/auth-client";
 import SignInPage from "./page";
+
+function renderSignIn() {
+  const result = render(
+    <ThemeProvider>
+      <SignInPage />
+    </ThemeProvider>,
+  );
+  return {
+    ...result,
+    rerender: () =>
+      result.rerender(
+        <ThemeProvider>
+          <SignInPage />
+        </ThemeProvider>,
+      ),
+  };
+}
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
@@ -55,7 +73,7 @@ describe("SignInPage", () => {
   });
 
   it("1. renders ShadowAPI brand mark, heading, description, submit button, and link to sign-up", () => {
-    render(<SignInPage />);
+    renderSignIn();
 
     expect(screen.queryByText("Authentication")).toBeNull();
     expect(screen.getByText("ShadowAPI")).toBeDefined();
@@ -73,7 +91,7 @@ describe("SignInPage", () => {
   });
 
   it("2. renders email and password fields with correct labels, types, and autocomplete attributes", () => {
-    render(<SignInPage />);
+    renderSignIn();
 
     const emailInput = screen.getByLabelText(/^Email/) as HTMLInputElement;
     expect(emailInput).toBeDefined();
@@ -93,7 +111,7 @@ describe("SignInPage", () => {
   });
 
   it("3. enforces required attribute on both email and password inputs", () => {
-    render(<SignInPage />);
+    renderSignIn();
 
     expect((screen.getByLabelText(/^Email/) as HTMLInputElement).required).toBe(
       true,
@@ -111,7 +129,7 @@ describe("SignInPage", () => {
       error: null,
     } as never);
 
-    render(<SignInPage />);
+    renderSignIn();
 
     fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "   jane@example.com   " },
@@ -140,7 +158,7 @@ describe("SignInPage", () => {
       error: null,
     } as never);
 
-    render(<SignInPage />);
+    renderSignIn();
 
     fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
@@ -167,7 +185,7 @@ describe("SignInPage", () => {
       error: { message: "Invalid email or password", status: 401 },
     } as never);
 
-    render(<SignInPage />);
+    renderSignIn();
 
     fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
@@ -193,7 +211,7 @@ describe("SignInPage", () => {
   it("7. displays a user-friendly generic message on network failure", async () => {
     vi.mocked(signIn.email).mockRejectedValue(new Error("Network failed"));
 
-    render(<SignInPage />);
+    renderSignIn();
 
     fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
@@ -226,7 +244,7 @@ describe("SignInPage", () => {
 
     vi.mocked(signIn.email).mockReturnValue(pendingPromise as never);
 
-    render(<SignInPage />);
+    renderSignIn();
 
     fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
@@ -279,7 +297,7 @@ describe("SignInPage", () => {
       } as never)
       .mockReturnValueOnce(new Promise(() => {}) as never);
 
-    render(<SignInPage />);
+    renderSignIn();
 
     fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
@@ -302,7 +320,7 @@ describe("SignInPage", () => {
   });
 
   it("10. validates empty email, malformed email, and whitespace-only password before submitting", () => {
-    render(<SignInPage />);
+    renderSignIn();
 
     const emailInput = screen.getByLabelText(/^Email/) as HTMLInputElement;
     const passwordInput = screen.getByLabelText(
@@ -346,7 +364,7 @@ describe("SignInPage", () => {
   });
 
   it("11. toggles password visibility accessibly without modifying password value or submitting", () => {
-    render(<SignInPage />);
+    renderSignIn();
 
     const passwordInput = screen.getByLabelText(
       /^Password/,
@@ -360,8 +378,8 @@ describe("SignInPage", () => {
       showButton.querySelector("svg")?.getAttribute("aria-hidden"),
     ).toBe("true");
     expect(showButton.getAttribute("aria-pressed")).toBe("false");
-    expect(showButton.className).toContain("focus-visible:ring-2");
-    expect(showButton.className).toContain("focus-visible:ring-primary");
+    expect(showButton.className).not.toContain("focus-visible:outline-none");
+    expect(showButton.className).not.toContain("focus:outline-none");
     expect(showButton.className).toContain("hover:text-foreground");
 
     fireEvent.click(showButton);
@@ -394,7 +412,7 @@ describe("SignInPage", () => {
       refetch: vi.fn(),
     });
 
-    const { rerender } = render(<SignInPage />);
+    const { rerender } = renderSignIn();
 
     expect(screen.getByRole("status").textContent).toBe("Checking session...");
     expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
@@ -427,7 +445,7 @@ describe("SignInPage", () => {
     };
     vi.mocked(useSession).mockReturnValue(authenticatedSession);
 
-    rerender(<SignInPage />);
+    rerender();
 
     expect(screen.getByRole("status").textContent).toBe(
       "Redirecting to dashboard...",
@@ -438,7 +456,7 @@ describe("SignInPage", () => {
     });
 
     // Re-rendering with an authenticated session does not trigger duplicate redirects
-    rerender(<SignInPage />);
+    rerender();
     expect(replaceMock).toHaveBeenCalledTimes(1);
     expect(pushMock).not.toHaveBeenCalled();
   });
@@ -461,7 +479,7 @@ describe("SignInPage", () => {
           }) as never,
       );
 
-    render(<SignInPage />);
+    renderSignIn();
 
     fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
@@ -519,9 +537,11 @@ describe("SignInPage", () => {
       );
 
     const firstRender = render(
-      <StrictMode>
-        <SignInPage />
-      </StrictMode>,
+      <ThemeProvider>
+        <StrictMode>
+          <SignInPage />
+        </StrictMode>
+      </ThemeProvider>,
     );
 
     fireEvent.change(screen.getByLabelText(/^Email/), {
@@ -542,7 +562,7 @@ describe("SignInPage", () => {
     expect(pushMock).not.toHaveBeenCalled();
 
     // Unmount during pending rejection
-    const secondRender = render(<SignInPage />);
+    const secondRender = renderSignIn();
     fireEvent.change(screen.getByLabelText(/^Email/), {
       target: { value: "jane@example.com" },
     });
@@ -598,7 +618,7 @@ describe("SignInPage", () => {
         error: null,
       } as never);
 
-      render(<SignInPage />);
+      renderSignIn();
 
       expect(
         screen.getByRole("link", { name: "Sign up" }).getAttribute("href"),
@@ -625,7 +645,7 @@ describe("SignInPage", () => {
         error: null,
       } as never);
 
-      render(<SignInPage />);
+      renderSignIn();
 
       fireEvent.change(screen.getByLabelText(/^Email/), {
         target: { value: "jane@example.com" },
@@ -651,7 +671,7 @@ describe("SignInPage", () => {
         error: null,
       } as never);
 
-      render(<SignInPage />);
+      renderSignIn();
 
       fireEvent.change(screen.getByLabelText(/^Email/), {
         target: { value: "jane@example.com" },
@@ -677,7 +697,7 @@ describe("SignInPage", () => {
         refetch: vi.fn(),
       } as never);
 
-      render(<SignInPage />);
+      renderSignIn();
 
       expect(replaceMock).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
@@ -686,7 +706,7 @@ describe("SignInPage", () => {
 
   describe("Google sign-in", () => {
     it("renders the Continue with Google button", () => {
-      render(<SignInPage />);
+      renderSignIn();
 
       const button = screen.getByRole("button", {
         name: "Continue with Google",
@@ -702,7 +722,7 @@ describe("SignInPage", () => {
         error: null,
       } as never);
 
-      render(<SignInPage />);
+      renderSignIn();
 
       fireEvent.click(
         screen.getByRole("button", { name: "Continue with Google" }),
@@ -729,7 +749,7 @@ describe("SignInPage", () => {
           }) as never,
       );
 
-      render(<SignInPage />);
+      renderSignIn();
 
       const googleButton = screen.getByRole("button", {
         name: "Continue with Google",
@@ -765,7 +785,7 @@ describe("SignInPage", () => {
         error: { message: "Google provider is unavailable" },
       } as never);
 
-      render(<SignInPage />);
+      renderSignIn();
 
       fireEvent.click(
         screen.getByRole("button", { name: "Continue with Google" }),
@@ -785,7 +805,7 @@ describe("SignInPage", () => {
     it("displays a network error alert when signIn.social rejects", async () => {
       vi.mocked(signIn.social).mockRejectedValueOnce(new Error("Network down"));
 
-      render(<SignInPage />);
+      renderSignIn();
 
       fireEvent.click(
         screen.getByRole("button", { name: "Continue with Google" }),
@@ -796,6 +816,63 @@ describe("SignInPage", () => {
         expect(alert.textContent).toBe(
           "Network error. Please check your connection and try again.",
         );
+      });
+    });
+  });
+
+  describe("Redesigned two-panel layout and tokens", () => {
+    it("renders the theme toggle, semantic error Alert, text-accent link, and no clip-angular container", async () => {
+      vi.mocked(signIn.email).mockResolvedValueOnce({
+        data: null,
+        error: { message: "Invalid credentials" },
+      } as never);
+
+      const { container } = renderSignIn();
+
+      expect(
+        screen.getByRole("button", { name: /Switch to (dark|light) theme/i }),
+      ).toBeDefined();
+      expect(container.querySelector(".clip-angular")).toBeNull();
+
+      const emailInput = screen.getByLabelText(/^Email/) as HTMLInputElement;
+      expect(emailInput.className).toContain("pl-9");
+      expect(
+        emailInput.parentElement
+          ?.querySelector("span[aria-hidden='true'] svg")
+          ?.getAttribute("aria-hidden"),
+      ).toBe("true");
+
+      const passwordInput = screen.getByLabelText(/^Password/) as HTMLInputElement;
+      expect(passwordInput.className).toContain("pl-9");
+      expect(passwordInput.className).not.toContain("focus:outline-none");
+
+      const googleBtn = screen.getByRole("button", {
+        name: "Continue with Google",
+      });
+      const googleSvg = googleBtn.querySelector("svg");
+      expect(googleSvg?.getAttribute("aria-hidden")).toBe("true");
+      expect(googleSvg?.getAttribute("focusable")).toBe("false");
+      const fills = Array.from(googleSvg?.querySelectorAll("path") ?? []).map(
+        (p) => p.getAttribute("fill"),
+      );
+      expect(fills).toEqual(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]);
+
+      expect(
+        screen.getByRole("link", { name: "Sign up" }).className,
+      ).toContain("text-accent");
+
+      fireEvent.change(screen.getByLabelText(/^Email/), {
+        target: { value: "jane@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password/), {
+        target: { value: "Password123!" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+      await waitFor(() => {
+        const alert = screen.getByRole("alert");
+        expect(alert.className).toContain("border-error-border");
+        expect(alert.className).toContain("bg-error-bg");
       });
     });
   });

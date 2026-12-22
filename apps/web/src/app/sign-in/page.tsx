@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Mail } from "lucide-react";
 
-import { BrandMark } from "../../components/BrandMark";
+import { AuthSplitShell } from "../../components/auth/AuthSplitShell";
+import { PasswordField } from "../../components/auth/PasswordField";
+import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { signIn, useSession } from "../../lib/auth-client";
@@ -18,7 +21,6 @@ const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SignInPage() {
   const router = useRouter();
-  const passwordErrorId = useId();
   const { data: session, isPending: isSessionPending } = useSession();
 
   const isMountedRef = useRef(true);
@@ -28,7 +30,6 @@ export default function SignInPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -182,234 +183,136 @@ export default function SignInPage() {
     }
   }
 
-  if (isSessionPending) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8">
-        <div className="w-full max-w-md border border-border bg-surface p-8 text-center clip-angular">
-          <div className="flex justify-center">
-            <BrandMark />
-          </div>
-          <p
-            role="status"
-            className="mt-4 text-sm font-medium text-muted-foreground"
-          >
-            Checking session...
-          </p>
-        </div>
-      </main>
-    );
-  }
-
-  if (!isOAuthFlow && session?.user) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8">
-        <div className="w-full max-w-md border border-border bg-surface p-8 text-center clip-angular">
-          <div className="flex justify-center">
-            <BrandMark />
-          </div>
-          <p
-            role="status"
-            className="mt-4 text-sm font-medium text-muted-foreground"
-          >
-            Redirecting to dashboard...
-          </p>
-        </div>
-      </main>
-    );
-  }
+  const statusMessage = isSessionPending
+    ? "Checking session..."
+    : !isOAuthFlow && session?.user
+      ? "Redirecting to dashboard..."
+      : null;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8">
-      <div className="w-full max-w-md space-y-6 border border-border bg-surface p-8 clip-angular">
-        <div className="space-y-3 text-center">
-          <div className="flex justify-center">
-            <BrandMark />
-          </div>
-          <div className="space-y-1.5">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
-              Sign in
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Enter your credentials to access your account
-            </p>
-          </div>
-        </div>
-
-        {error && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-4 py-3 text-sm text-error"
-          >
-            {error}
-          </div>
-        )}
-
-        <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            label="Email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value);
-              if (emailError) {
-                setEmailError(null);
-              }
-            }}
-            disabled={isBusy}
-            error={emailError ?? undefined}
-            placeholder="jane@example.com"
-          />
-
-          <div className="w-full space-y-1.5">
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-foreground"
-            >
-              Password
-              <span aria-hidden="true" className="ml-1 text-error">
-                *
-              </span>
-            </label>
-
-            <div className="relative flex items-center">
-              <input
-                id="password"
-                name="password"
-                type={showPassword ? "text" : "password"}
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (passwordError) {
-                    setPasswordError(null);
-                  }
-                }}
-                disabled={isBusy}
-                aria-invalid={passwordError ? true : undefined}
-                aria-describedby={passwordError ? passwordErrorId : undefined}
-                placeholder="••••••••"
-                className={`h-9 w-full border bg-surface px-3 pr-10 text-sm text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
-                  passwordError
-                    ? "border-error focus:border-error"
-                    : "border-border-strong focus:border-primary"
-                }`}
-              />
-
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                disabled={isBusy}
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                aria-pressed={showPassword}
-                className="absolute right-2 p-1.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {showPassword ? (
-                  <svg
-                    aria-hidden="true"
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                    <line x1="1" y1="1" x2="23" y2="23" />
-                  </svg>
-                ) : (
-                  <svg
-                    aria-hidden="true"
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                )}
-              </button>
-            </div>
-
-            {passwordError && (
-              <p
-                id={passwordErrorId}
-                role="alert"
-                className="text-xs text-error"
-              >
-                {passwordError}
-              </p>
-            )}
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            disabled={isBusy}
-            loading={loading}
-            loadingText="Signing in..."
-            className="w-full"
-          >
-            Sign in
-          </Button>
-        </form>
-
-        <div className="relative flex items-center py-1" aria-hidden="true">
-          <div className="flex-grow border-t border-border" />
-          <span className="mx-3 shrink-0 text-xs uppercase tracking-wider text-muted-foreground">
-            or
-          </span>
-          <div className="flex-grow border-t border-border" />
-        </div>
-
-        <Button
-          type="button"
-          variant="secondary"
-          size="lg"
-          disabled={isBusy}
-          loading={googleLoading}
-          loadingText="Redirecting to Google..."
-          onClick={() => void handleGoogleSignIn()}
-          className="w-full"
-        >
-          <svg
-            aria-hidden="true"
-            className="h-4 w-4 shrink-0"
-            viewBox="0 0 24 24"
-          >
-            <path
-              fill="currentColor"
-              d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
-            />
-          </svg>
-          Continue with Google
-        </Button>
-
-        <p className="border-t border-border pt-4 text-center text-sm text-muted-foreground">
+    <AuthSplitShell
+      title="Sign in"
+      subtitle="Enter your credentials to access your account"
+      brandHeadline="Deterministic APIs, on demand."
+      brandDescription="Inspect payloads, simulate timeouts and 5xx failures, and verify client resilience before production."
+      specimenVariant="sign-in"
+      statusMessage={statusMessage}
+      footer={
+        <p className="text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
           <Link
             href={buildAuthSwitchHref(
               "/sign-up",
               typeof window !== "undefined" ? window.location.search : "",
             )}
-            className="font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+            className="font-medium text-accent underline underline-offset-4 transition-colors hover:text-primary-hover"
           >
             Sign up
           </Link>
         </p>
+      }
+    >
+      {error && <Alert variant="error">{error}</Alert>}
+
+      <form noValidate onSubmit={handleSubmit} className="space-y-4">
+        <Input
+          id="email"
+          name="email"
+          type="email"
+          label="Email"
+          required
+          autoComplete="email"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (emailError) {
+              setEmailError(null);
+            }
+          }}
+          disabled={isBusy}
+          error={emailError ?? undefined}
+          placeholder="jane@example.com"
+          leadingIcon={
+            <Mail
+              aria-hidden="true"
+              focusable="false"
+              className="h-4 w-4"
+              strokeWidth={1.75}
+            />
+          }
+        />
+
+        <PasswordField
+          id="password"
+          name="password"
+          label="Password"
+          required
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (passwordError) {
+              setPasswordError(null);
+            }
+          }}
+          disabled={isBusy}
+          error={passwordError ?? undefined}
+        />
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          disabled={isBusy}
+          loading={loading}
+          loadingText="Signing in..."
+          className="w-full"
+        >
+          Sign in
+        </Button>
+      </form>
+
+      <div className="relative flex items-center py-1" aria-hidden="true">
+        <div className="flex-grow border-t border-border" />
+        <span className="mx-3 shrink-0 type-technical-label">or</span>
+        <div className="flex-grow border-t border-border" />
       </div>
-    </main>
+
+      <Button
+        type="button"
+        variant="secondary"
+        size="lg"
+        disabled={isBusy}
+        loading={googleLoading}
+        loadingText="Redirecting to Google..."
+        onClick={() => void handleGoogleSignIn()}
+        className="w-full"
+      >
+        <svg
+          aria-hidden="true"
+          focusable="false"
+          className="h-4 w-4 shrink-0"
+          viewBox="0 0 24 24"
+        >
+          <path
+            fill="#4285F4"
+            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+          />
+          <path
+            fill="#34A853"
+            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+          />
+          <path
+            fill="#EA4335"
+            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+          />
+        </svg>
+        Continue with Google
+      </Button>
+    </AuthSplitShell>
   );
 }

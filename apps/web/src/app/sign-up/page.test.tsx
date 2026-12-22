@@ -11,8 +11,26 @@ import {
 } from "@testing-library/react";
 import { useRouter } from "next/navigation";
 
+import { ThemeProvider } from "../../components/theme/ThemeProvider";
 import { signUp, useSession } from "../../lib/auth-client";
 import SignUpPage from "./page";
+
+function renderSignUp() {
+  const result = render(
+    <ThemeProvider>
+      <SignUpPage />
+    </ThemeProvider>,
+  );
+  return {
+    ...result,
+    rerender: () =>
+      result.rerender(
+        <ThemeProvider>
+          <SignUpPage />
+        </ThemeProvider>,
+      ),
+  };
+}
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
@@ -54,7 +72,7 @@ describe("SignUpPage", () => {
   });
 
   it("renders ShadowAPI brand mark, registration form, description, and link to sign-in", () => {
-    render(<SignUpPage />);
+    renderSignUp();
 
     expect(screen.queryByText("Authentication")).toBeNull();
     expect(screen.getByText("ShadowAPI")).toBeDefined();
@@ -72,7 +90,7 @@ describe("SignUpPage", () => {
   });
 
   it("renders name, email, and password fields with accessible labels and correct input types", () => {
-    render(<SignUpPage />);
+    renderSignUp();
 
     const nameInput = screen.getByLabelText(/^Name/) as HTMLInputElement;
     expect(nameInput).toBeDefined();
@@ -99,7 +117,7 @@ describe("SignUpPage", () => {
   });
 
   it("enforces required fields on all inputs", () => {
-    render(<SignUpPage />);
+    renderSignUp();
 
     expect((screen.getByLabelText(/^Name/) as HTMLInputElement).required).toBe(
       true,
@@ -120,7 +138,7 @@ describe("SignUpPage", () => {
       error: null,
     } as never);
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "  Jane Doe  " },
@@ -153,7 +171,7 @@ describe("SignUpPage", () => {
       error: null,
     } as never);
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Jane" },
@@ -183,7 +201,7 @@ describe("SignUpPage", () => {
       error: { message: "Email is already in use", status: 400 },
     } as never);
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Jane" },
@@ -209,7 +227,7 @@ describe("SignUpPage", () => {
   it("displays accessible error message and restores loading state on network failure", async () => {
     vi.mocked(signUp.email).mockRejectedValue(new Error("Connection refused"));
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Jane" },
@@ -245,7 +263,7 @@ describe("SignUpPage", () => {
 
     vi.mocked(signUp.email).mockReturnValue(pendingPromise as never);
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Jane" },
@@ -304,7 +322,7 @@ describe("SignUpPage", () => {
       } as never)
       .mockReturnValueOnce(new Promise(() => {}) as never); // pending second time
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Jane" },
@@ -333,7 +351,7 @@ describe("SignUpPage", () => {
       error: null,
     } as never);
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     const nameInput = screen.getByLabelText(/^Name/) as HTMLInputElement;
     const emailInput = screen.getByLabelText(/^Email/) as HTMLInputElement;
@@ -425,7 +443,7 @@ describe("SignUpPage", () => {
   });
 
   it("toggles password visibility accessibly without modifying value or submitting", () => {
-    render(<SignUpPage />);
+    renderSignUp();
 
     const passwordInput = screen.getByLabelText(
       /^Password/,
@@ -439,8 +457,8 @@ describe("SignUpPage", () => {
       showButton.querySelector("svg")?.getAttribute("aria-hidden"),
     ).toBe("true");
     expect(showButton.getAttribute("aria-pressed")).toBe("false");
-    expect(showButton.className).toContain("focus-visible:ring-2");
-    expect(showButton.className).toContain("focus-visible:ring-primary");
+    expect(showButton.className).not.toContain("focus-visible:outline-none");
+    expect(showButton.className).not.toContain("focus:outline-none");
     expect(showButton.className).toContain("hover:text-foreground");
 
     fireEvent.click(showButton);
@@ -473,7 +491,7 @@ describe("SignUpPage", () => {
       refetch: vi.fn(),
     });
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     expect(screen.getByText("ShadowAPI")).toBeDefined();
     expect(screen.getByRole("status").textContent).toBe("Checking session...");
@@ -494,7 +512,7 @@ describe("SignUpPage", () => {
       refetch: vi.fn(),
     });
 
-    const { rerender } = render(<SignUpPage />);
+    const { rerender } = renderSignUp();
     expect(screen.getByRole("status").textContent).toBe("Checking session...");
 
     const authenticatedSession = {
@@ -523,7 +541,7 @@ describe("SignUpPage", () => {
     };
     vi.mocked(useSession).mockReturnValue(authenticatedSession);
 
-    rerender(<SignUpPage />);
+    rerender();
 
     expect(screen.getByText("ShadowAPI")).toBeDefined();
     expect(screen.getByRole("status").textContent).toBe(
@@ -536,7 +554,7 @@ describe("SignUpPage", () => {
       expect(replaceMock).toHaveBeenCalledWith("/dashboard");
     });
 
-    rerender(<SignUpPage />);
+    rerender();
     expect(replaceMock).toHaveBeenCalledTimes(1);
     expect(pushMock).not.toHaveBeenCalled();
 
@@ -547,7 +565,7 @@ describe("SignUpPage", () => {
       isRefetching: false,
       refetch: vi.fn(),
     });
-    rerender(<SignUpPage />);
+    rerender();
 
     expect(
       screen.getByRole("heading", { name: "Create an account" }),
@@ -573,7 +591,7 @@ describe("SignUpPage", () => {
           }) as never,
       );
 
-    render(<SignUpPage />);
+    renderSignUp();
 
     fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Jane Doe" },
@@ -639,9 +657,11 @@ describe("SignUpPage", () => {
 
     try {
       const strictRender = render(
-        <StrictMode>
-          <SignUpPage />
-        </StrictMode>,
+        <ThemeProvider>
+          <StrictMode>
+            <SignUpPage />
+          </StrictMode>
+        </ThemeProvider>,
       );
 
       fireEvent.change(screen.getByLabelText(/^Name/), {
@@ -663,7 +683,7 @@ describe("SignUpPage", () => {
       await Promise.resolve();
       expect(pushMock).not.toHaveBeenCalled();
 
-      const secondRender = render(<SignUpPage />);
+      const secondRender = renderSignUp();
       fireEvent.change(screen.getByLabelText(/^Name/), {
         target: { value: "Jane Doe" },
       });
@@ -726,7 +746,7 @@ describe("SignUpPage", () => {
         error: null,
       } as never);
 
-      render(<SignUpPage />);
+      renderSignUp();
 
       expect(
         screen.getByRole("link", { name: "Sign in" }).getAttribute("href"),
@@ -756,7 +776,7 @@ describe("SignUpPage", () => {
         error: null,
       } as never);
 
-      render(<SignUpPage />);
+      renderSignUp();
 
       fireEvent.change(screen.getByLabelText(/^Name/), {
         target: { value: "Jane Doe" },
@@ -788,10 +808,68 @@ describe("SignUpPage", () => {
         refetch: vi.fn(),
       } as never);
 
-      render(<SignUpPage />);
+      renderSignUp();
 
       expect(replaceMock).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: "Sign up" })).toBeDefined();
+    });
+  });
+
+  describe("Redesigned two-panel layout and tokens", () => {
+    it("renders the theme toggle, semantic error Alert, text-accent link, and no clip-angular container", async () => {
+      vi.mocked(signUp.email).mockResolvedValueOnce({
+        data: null,
+        error: { message: "Email already in use" },
+      } as never);
+
+      const { container } = renderSignUp();
+
+      expect(
+        screen.getByRole("button", { name: /Switch to (dark|light) theme/i }),
+      ).toBeDefined();
+      expect(container.querySelector(".clip-angular")).toBeNull();
+
+      const nameInput = screen.getByLabelText(/^Name/) as HTMLInputElement;
+      const emailInput = screen.getByLabelText(/^Email/) as HTMLInputElement;
+      const passwordInput = screen.getByLabelText(/^Password/) as HTMLInputElement;
+      expect(nameInput.className).toContain("pl-9");
+      expect(emailInput.className).toContain("pl-9");
+      expect(passwordInput.className).toContain("pl-9");
+      expect(passwordInput.className).not.toContain("focus:outline-none");
+      expect(
+        nameInput.parentElement
+          ?.querySelector("span[aria-hidden='true'] svg")
+          ?.getAttribute("aria-hidden"),
+      ).toBe("true");
+      expect(
+        emailInput.parentElement
+          ?.querySelector("span[aria-hidden='true'] svg")
+          ?.getAttribute("aria-hidden"),
+      ).toBe("true");
+
+      expect(
+        screen.getByRole("link", { name: "Sign in" }).className,
+      ).toContain("text-accent");
+      expect(
+        screen.queryByRole("button", { name: /Continue with Google/i }),
+      ).toBeNull();
+
+      fireEvent.change(screen.getByLabelText(/^Name/), {
+        target: { value: "Jane Doe" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Email/), {
+        target: { value: "jane@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password/), {
+        target: { value: "Password123!" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+
+      await waitFor(() => {
+        const alert = screen.getByRole("alert");
+        expect(alert.className).toContain("border-error-border");
+        expect(alert.className).toContain("bg-error-bg");
+      });
     });
   });
 });

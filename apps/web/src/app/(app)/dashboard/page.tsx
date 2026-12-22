@@ -11,6 +11,7 @@ import {
   type SetStateAction,
 } from "react";
 import Link from "next/link";
+import { Link2, Plus, Terminal } from "lucide-react";
 
 import { DashboardEndpointsPanel } from "../../../components/dashboard/DashboardEndpointsPanel";
 import { DashboardOverviewStats } from "../../../components/dashboard/DashboardOverviewStats";
@@ -25,7 +26,9 @@ import { CreateEndpointDialog } from "../../../components/endpoints/CreateEndpoi
 import { EmptyProjectsState } from "../../../components/projects/EmptyProjectsState";
 import { useProjectDialogs } from "../../../components/shell/AppShell";
 import { useProjectContext } from "../../../components/shell/ProjectProvider";
-import { Button } from "../../../components/ui/Button";
+import { Alert } from "../../../components/ui/Alert";
+import { Button, buttonClassName } from "../../../components/ui/Button";
+import { Skeleton } from "../../../components/ui/Skeleton";
 import {
   api,
   isApiError,
@@ -118,70 +121,21 @@ function mergeRecentRequests(
 }
 
 function PlusIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="square"
-    >
-      <path d="M8 3v10M3 8h10" />
-    </svg>
-  );
-}
-
-function ArrowRightIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="square"
-    >
-      <path d="M3 8H13M13 8L9 4M13 8L9 12" />
-    </svg>
-  );
+  return <Plus aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />;
 }
 
 function LinkIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 text-primary"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M6.5 9.5a3.5 3.5 0 0 0 5 0l1.5-1.5a3.5 3.5 0 0 0-5-5L6.8 4.2" />
-      <path d="M9.5 6.5a3.5 3.5 0 0 0-5 0L3 8a3.5 3.5 0 0 0 5 5l1.2-1.2" />
-    </svg>
+    <Link2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" />
   );
 }
 
 function TerminalIcon() {
   return (
-    <svg
+    <Terminal
       aria-hidden="true"
       className="h-3.5 w-3.5 shrink-0 text-primary"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="m3.5 4.5 3.5 3.5-3.5 3.5" />
-      <path d="M8.5 11.5h4" />
-    </svg>
+    />
   );
 }
 
@@ -568,22 +522,37 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <section className="border-b border-border pb-6">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-          <div>
+      <section className="border-b border-border pb-5">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
             <h1 className="type-page-title text-foreground">Dashboard</h1>
-            <p className="type-supporting mt-2">
-              Welcome back
-              {user ? (
+            <div className="type-supporting mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                Welcome back
+                {user ? (
+                  <>
+                    ,{" "}
+                    <span className="font-medium text-foreground">
+                      {user.name || user.email}
+                    </span>
+                  </>
+                ) : null}
+                .
+              </span>
+              {activeProject && (
                 <>
-                  ,{" "}
-                  <span className="font-medium text-foreground">
-                    {user.name || user.email}
+                  <span aria-hidden="true" className="text-border-strong">
+                    ·
+                  </span>
+                  <span className="type-technical-label text-muted-foreground">
+                    Active workspace:{" "}
+                    <span className="font-medium text-foreground">
+                      {activeProject.name}
+                    </span>
                   </span>
                 </>
-              ) : null}
-              .
-            </p>
+              )}
+            </div>
           </div>
 
           {projects.length > 0 && (
@@ -597,7 +566,6 @@ export default function DashboardPage() {
                 size="sm"
                 className="h-9 w-full sm:h-8 sm:w-auto"
                 leadingIcon={<PlusIcon />}
-                trailingIcon={<ArrowRightIcon />}
                 onClick={openCreateProject}
               >
                 Create Project
@@ -606,7 +574,7 @@ export default function DashboardPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                className="w-full sm:w-auto"
+                className="h-9 w-full sm:h-8 sm:w-auto"
                 leadingIcon={<LinkIcon />}
                 disabled={!activeProjectId}
                 onClick={() => setCreateEndpointOpen(true)}
@@ -616,7 +584,11 @@ export default function DashboardPage() {
 
               <Link
                 href="/tester"
-                className="inline-flex h-8 w-full items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover sm:w-auto"
+                className={buttonClassName({
+                  variant: "secondary",
+                  size: "sm",
+                  className: "h-9 w-full sm:h-8 sm:w-auto",
+                })}
               >
                 <TerminalIcon />
                 <span>Test Request</span>
@@ -627,19 +599,54 @@ export default function DashboardPage() {
       </section>
 
       {isProjectsLoading && projects.length === 0 ? (
-        <section>
-          <div
-            role="status"
-            className="py-2 text-sm font-medium text-muted-foreground"
-          >
-            Loading projects...
+        <section role="status" className="space-y-6">
+          <span className="sr-only">Loading projects...</span>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="border border-border bg-surface p-6 xl:col-span-7">
+              <Skeleton className="h-4 w-32" />
+              <div className="mt-6 flex flex-col items-center gap-6 sm:flex-row">
+                <Skeleton rounded="full" className="h-[120px] w-[120px] shrink-0" />
+                <div className="w-full flex-1 space-y-3">
+                  <Skeleton className="h-8 w-40" />
+                  <Skeleton className="h-4 w-56" />
+                  <div className="grid grid-cols-2 gap-3 pt-2">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:col-span-5 xl:grid-cols-1">
+              <div className="border border-border bg-surface p-5 space-y-3">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-8 w-20" />
+                <Skeleton className="h-3 w-full" />
+              </div>
+              <div className="border border-border bg-surface p-5 space-y-3">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-8 w-20" />
+                <Skeleton className="h-3 w-full" />
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+            <div className="border border-border bg-surface p-5 space-y-3 xl:col-span-4">
+              <Skeleton className="h-5 w-36" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+            <div className="border border-border bg-surface p-5 space-y-3 xl:col-span-8">
+              <Skeleton className="h-5 w-28" />
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
           </div>
         </section>
       ) : projectsError && projects.length === 0 ? (
-        <section className="space-y-4 border border-error-border bg-error-bg p-4">
-          <p role="alert" className="text-sm text-error">
-            {projectsError}
-          </p>
+        <section className="space-y-3">
+          <Alert variant="error">{projectsError}</Alert>
           <Button
             variant="secondary"
             size="sm"
@@ -656,6 +663,8 @@ export default function DashboardPage() {
           <DashboardOverviewStats
             projectName={activeProject?.name ?? null}
             projectCount={projects.length}
+            projects={projects}
+            activeProjectId={activeProjectId}
             usage={visibleUsage}
             usageLoading={showUsageLoading}
             usageError={visibleUsageError}
@@ -666,7 +675,7 @@ export default function DashboardPage() {
             onRetryEndpoints={handleRetryEndpoints}
           />
 
-          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             <RecentProjectsPanel
               projects={projects}
               activeProjectId={activeProjectId}

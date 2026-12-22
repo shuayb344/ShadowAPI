@@ -271,7 +271,9 @@ describe("DashboardPage", () => {
     });
     expect(overviewSection.querySelectorAll("article")).toHaveLength(3);
     expect(within(overviewSection).queryByLabelText("Quick Actions")).toBeNull();
-    expect(within(overviewSection).getByText("Payments Sandbox")).toBeDefined();
+    expect(
+      within(overviewSection).getAllByText("Payments Sandbox").length,
+    ).toBeGreaterThanOrEqual(1);
     const projectsCard = within(overviewSection).getByRole("article", {
       name: "Projects",
     });
@@ -293,9 +295,8 @@ describe("DashboardPage", () => {
       name: "Monthly quota usage",
     });
     expect(progressbar.getAttribute("aria-valuenow")).toBe("34.2");
-    expect((progressbar.firstElementChild as HTMLElement).style.width).toBe(
-      "34.2%",
-    );
+    expect(progressbar.textContent).toContain("34.2%");
+    expect(progressbar.querySelectorAll("circle")).toHaveLength(2);
 
     expect(screen.getByText("3")).toBeDefined();
     expect(screen.getByText("endpoints in this project")).toBeDefined();
@@ -648,8 +649,8 @@ describe("DashboardPage", () => {
     expect(
       within(
         screen.getByRole("region", { name: "Overview Statistics" }),
-      ).getByText("Orders Sandbox"),
-    ).toBeDefined();
+      ).getAllByText("Orders Sandbox").length,
+    ).toBeGreaterThanOrEqual(1);
     expect(
       within(screen.getByRole("region", { name: "Endpoints" })).getByText(
         "Orders Stream",
@@ -719,8 +720,8 @@ describe("DashboardPage", () => {
     expect(
       within(
         screen.getByRole("region", { name: "Overview Statistics" }),
-      ).getByText("Orders Sandbox"),
-    ).toBeDefined();
+      ).getAllByText("Orders Sandbox").length,
+    ).toBeGreaterThanOrEqual(1);
 
     const updatedProjectsCard = screen.getByRole("article", {
       name: "Projects",
@@ -1802,5 +1803,35 @@ describe("DashboardPage", () => {
     expect(
       within(endpointsPanel).getByRole("button", { name: "Retry" }),
     ).toBeDefined();
+  });
+
+  it("links endpoint names to details and provides preselected Test links in Endpoints table", async () => {
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENDPOINT_ONE]);
+
+    render(<DashboardPage />);
+
+    const endpointsPanel = screen.getByRole("region", { name: "Endpoints" });
+    await waitFor(() => {
+      expect(
+        within(endpointsPanel).getByRole("link", { name: ENDPOINT_ONE.name }),
+      ).toBeDefined();
+    });
+
+    expect(
+      within(endpointsPanel)
+        .getByRole("link", { name: ENDPOINT_ONE.name })
+        .getAttribute("href"),
+    ).toBe(`/endpoints/${ENDPOINT_ONE.id}`);
+    expect(
+      within(endpointsPanel)
+        .getByRole("link", { name: "Test" })
+        .getAttribute("href"),
+    ).toBe(`/tester?endpointId=${ENDPOINT_ONE.id}`);
   });
 });

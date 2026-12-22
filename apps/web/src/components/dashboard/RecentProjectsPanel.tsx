@@ -108,7 +108,7 @@ export function RecentProjectsPanel({
   return (
     <section
       aria-labelledby="recent-projects-heading"
-      className="min-w-0 border border-border bg-surface p-5 xl:col-span-5 2xl:col-span-4"
+      className="flex h-full min-w-0 flex-col border border-border bg-surface p-5 xl:col-span-4"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <h2
@@ -123,16 +123,16 @@ export function RecentProjectsPanel({
         </span>
       </div>
 
-      <ul className="mt-4 divide-y divide-border border-t border-border">
+      <ul className="mt-4 divide-y divide-border border-y border-border">
         {recentProjects.map((project) => {
           const isActive = project.id === activeProjectId;
           const updatedLabel = `Updated ${formatUpdatedDateUtc(project)}`;
-          const metadataText =
+          const endpointCountLabel =
             isActive && activeEndpointCount !== null
-              ? `${updatedLabel} · ${NUMBER_FORMATTER.format(activeEndpointCount)} ${
+              ? `${NUMBER_FORMATTER.format(activeEndpointCount)} ${
                   activeEndpointCount === 1 ? "endpoint" : "endpoints"
                 }`
-              : updatedLabel;
+              : null;
 
           return (
             <li key={project.id}>
@@ -146,18 +146,18 @@ export function RecentProjectsPanel({
                 }}
                 className={
                   isActive
-                    ? "flex w-full items-start justify-between gap-3 bg-surface-elevated px-2 py-3.5 text-left transition-colors"
-                    : "flex w-full cursor-pointer items-start justify-between gap-3 px-2 py-3.5 text-left transition-colors hover:bg-surface-hover"
+                    ? "flex w-full items-start justify-between gap-3 border-l-2 border-primary bg-surface-elevated px-3.5 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+                    : "group flex w-full cursor-pointer items-start justify-between gap-3 border-l-2 border-transparent px-3.5 py-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
                 }
               >
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <span
-                    aria-hidden="true"
-                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                      isActive ? "bg-primary" : "bg-muted-foreground"
-                    }`}
-                  />
-                  <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 shrink-0 ${
+                        isActive ? "bg-primary" : "bg-border-strong"
+                      }`}
+                    />
                     <span
                       className={`truncate text-sm text-foreground ${
                         isActive ? "font-semibold" : "font-medium"
@@ -165,17 +165,25 @@ export function RecentProjectsPanel({
                     >
                       {project.name}
                     </span>
-                    <span className="text-[13px] leading-[1.375rem] text-muted-foreground">
-                      {metadataText}
-                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-4 text-[13px] leading-[1.375rem] text-muted-foreground">
+                    <span>{updatedLabel}</span>
+                    {endpointCountLabel && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="type-code text-foreground">
+                          {endpointCountLabel}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 
                 <span
-                  className={`shrink-0 text-xs font-medium tracking-wider ${
+                  className={`shrink-0 pt-0.5 text-xs tracking-wider ${
                     isActive
-                      ? "font-medium text-primary"
-                      : "text-muted-foreground"
+                      ? "font-semibold text-accent"
+                      : "font-medium text-muted-foreground transition-colors group-hover:text-accent"
                   }`}
                 >
                   {isActive ? "ACTIVE" : "SWITCH"}

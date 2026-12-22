@@ -2,10 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Check, Copy, Route, Server, SlidersHorizontal, Terminal } from "lucide-react";
 
 import type { Endpoint } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
-import { Button } from "../ui/Button";
+import { Button, buttonClassName } from "../ui/Button";
+import { Skeleton } from "../ui/Skeleton";
 
 export const MAX_DASHBOARD_ENDPOINTS = 6;
 
@@ -26,45 +29,10 @@ interface CopyFeedbackState {
   status: "copied" | "failed";
 }
 
-function CopyIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="5.5" y="5.5" width="8" height="8" rx="1" />
-      <path d="M10.5 3.5h-7a1 1 0 0 0-1 1v7" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 text-success"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="m3.5 8.5 3 3 6-6.5" />
-    </svg>
-  );
-}
-
 /**
- * Renders Endpoints on the dashboard overview, showing up to six endpoints
- * for the active project with inline Public ID copy controls and deep links
- * to Routes and Request History sections.
+ * Renders Endpoints on the dashboard overview as a three-zone Endpoint
+ * Workbench (identity, Public ID copy-well, and Test/Routes/History actions)
+ * while preserving accessible table semantics and all clipboard/navigation guards.
  */
 export function DashboardEndpointsPanel({
   projectId,
@@ -158,11 +126,12 @@ export function DashboardEndpointsPanel({
 
   const visibleEndpoints = endpoints.slice(0, MAX_DASHBOARD_ENDPOINTS);
   const hasMoreEndpoints = endpoints.length > MAX_DASHBOARD_ENDPOINTS;
+  const primaryEndpoint = visibleEndpoints[0] ?? null;
 
   return (
     <section
       aria-labelledby="dashboard-endpoints-heading"
-      className="min-w-0 border border-border bg-surface p-5 xl:col-span-7 2xl:col-span-8"
+      className="flex h-full min-w-0 flex-col border border-border bg-surface p-5 xl:col-span-8"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <h2
@@ -181,7 +150,7 @@ export function DashboardEndpointsPanel({
             {hasMoreEndpoints && (
               <Link
                 href="/endpoints"
-                className="text-xs font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+                className="text-xs font-medium text-accent underline underline-offset-4 transition-colors hover:text-primary-hover"
               >
                 View all
               </Link>
@@ -191,37 +160,52 @@ export function DashboardEndpointsPanel({
       </div>
 
       {isLoading ? (
-        <div
-          role="status"
-          className="py-6 text-sm font-medium text-muted-foreground"
-        >
-          Loading endpoints summary...
+        <div role="status" className="mt-4 divide-y divide-border border-t border-border">
+          <span className="sr-only">Loading endpoints summary...</span>
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div
+              key={index}
+              className="flex flex-col gap-3 px-2 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-center gap-3">
+                <Skeleton rounded="none" className="h-8 w-8 shrink-0" />
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-5 w-16" />
+              </div>
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-7 w-28" />
+                <Skeleton className="h-8 w-20" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : error ? (
-        <div className="mt-4 space-y-4 border border-error-border bg-error-bg p-4">
-          <p role="alert" className="text-sm text-error">
-            {error}
-          </p>
+        <div className="mt-4 space-y-3">
+          <Alert variant="error">{error}</Alert>
           <Button variant="secondary" size="sm" onClick={onRetry}>
             Retry
           </Button>
         </div>
       ) : visibleEndpoints.length === 0 ? (
-        <div className="py-6 text-center">
-          <h3 className="type-card-title text-foreground">
-            No endpoints yet
-          </h3>
-          <p className="type-supporting mx-auto mt-1 max-w-md">
-            Create an endpoint in{" "}
-            <span className="font-medium text-foreground">
-              {projectName ?? "this project"}
-            </span>{" "}
-            to generate a public routing ID and configure routes.
-          </p>
-          <div className="mt-4">
+        <div className="mt-4 grid grid-cols-1 gap-4 border-t border-border pt-5 sm:grid-cols-12 sm:items-center">
+          <div className="space-y-1.5 sm:col-span-8">
+            <h3 className="type-card-title text-foreground">
+              No endpoints yet
+            </h3>
+            <p className="type-supporting">
+              Create an endpoint in{" "}
+              <span className="font-medium text-foreground">
+                {projectName ?? "this project"}
+              </span>{" "}
+              to generate a public routing ID for mock routes, conditional
+              scenario matching, and failure simulation.
+            </p>
+          </div>
+          <div className="flex sm:col-span-4 sm:justify-end">
             <Button
               variant="primary"
               size="sm"
+              className="h-9 w-full sm:w-auto"
               disabled={!projectId}
               onClick={onCreateEndpoint}
             >
@@ -230,31 +214,12 @@ export function DashboardEndpointsPanel({
           </div>
         </div>
       ) : (
-        <div className="shadowapi-scrollbar mt-4 w-full overflow-x-auto">
+        <div className="mt-4 flex flex-col">
           <table
             aria-label="Endpoints summary"
-            className="w-full min-w-[480px] border-collapse text-left text-sm"
+            className="block w-full border-collapse text-left text-sm"
           >
-            <thead>
-              <tr className="border-b border-border bg-surface-elevated text-left">
-                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
-                  Endpoint Name
-                </th>
-                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
-                  Public ID
-                </th>
-                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">
-                  Status
-                </th>
-                <th
-                  scope="col"
-                  className="type-technical-label px-3 py-3 text-right font-semibold"
-                >
-                  Quick Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="block divide-y divide-border border-t border-border">
               {visibleEndpoints.map((endpoint) => {
                 const isCopied =
                   copyFeedback?.publicId === endpoint.publicId &&
@@ -266,25 +231,66 @@ export function DashboardEndpointsPanel({
                 return (
                   <tr
                     key={endpoint.id}
-                    className="transition-colors hover:bg-surface-hover"
+                    className="flex flex-col gap-3 px-2 py-3.5 transition-colors hover:bg-surface-hover sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-4"
                   >
-                    <td className="px-3 py-3.5 font-medium text-foreground">
-                      {endpoint.name}
+                    {/* 1. Endpoint identity */}
+                    <td className="block min-w-0 p-0">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          aria-hidden="true"
+                          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center border border-border ${
+                            endpoint.isEnabled
+                              ? "bg-surface-elevated text-primary"
+                              : "bg-surface-inset text-muted-foreground opacity-70"
+                          }`}
+                        >
+                          <Server className="h-4 w-4" />
+                        </span>
+
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                          <Link
+                            href={`/endpoints/${endpoint.id}`}
+                            className={`inline-flex min-h-9 items-center truncate font-medium underline-offset-4 transition-colors hover:text-accent hover:underline md:min-h-0 ${
+                              endpoint.isEnabled
+                                ? "text-foreground"
+                                : "text-muted-foreground"
+                            }`}
+                          >
+                            {endpoint.name}
+                          </Link>
+                          <Badge
+                            variant={endpoint.isEnabled ? "success" : "outline"}
+                          >
+                            {endpoint.isEnabled ? "Enabled" : "Disabled"}
+                          </Badge>
+                        </div>
+                      </div>
                     </td>
 
-                    <td className="px-3 py-3.5">
-                      <div className="inline-flex items-center gap-2">
-                        <div className="inline-flex items-center gap-1.5 bg-surface-inset px-2 py-1 text-xs text-foreground">
-                          <code>{endpoint.publicId}</code>
+                    {/* 2. Public ID */}
+                    <td className="block shrink-0 p-0">
+                      <div className="inline-flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center border border-border bg-surface-inset pl-2.5 pr-0.5 text-foreground">
+                          <code className="type-code">{endpoint.publicId}</code>
                           <button
                             type="button"
                             aria-label={`Copy ${endpoint.publicId}`}
                             onClick={() =>
                               void handleCopyPublicId(endpoint.publicId)
                             }
-                            className="cursor-pointer p-0.5 text-muted-foreground transition-colors hover:text-primary"
+                            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-surface-hover hover:text-accent"
                           >
-                            {isCopied ? <CheckIcon /> : <CopyIcon />}
+                            {isCopied ? (
+                              <Check
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5 shrink-0 text-success"
+                              />
+                            ) : (
+                              <Copy
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5 shrink-0"
+                              />
+                            )}
                           </button>
                         </div>
                         {isCopied && (
@@ -306,27 +312,39 @@ export function DashboardEndpointsPanel({
                       </div>
                     </td>
 
-                    <td className="px-3 py-3.5">
-                      <Badge
-                        variant={endpoint.isEnabled ? "success" : "outline"}
-                      >
-                        {endpoint.isEnabled ? "Enabled" : "Disabled"}
-                      </Badge>
-                    </td>
-
-                    <td className="px-3 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                    {/* 3. Actions */}
+                    <td className="block shrink-0 p-0">
+                      <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+                        <div className="inline-flex items-center gap-3 text-xs font-medium text-muted-foreground">
+                          <Link
+                            href={`/endpoints/${endpoint.id}#endpoint-routes-heading`}
+                            className="inline-flex min-h-9 items-center underline-offset-4 transition-colors hover:text-accent hover:underline"
+                          >
+                            Routes
+                          </Link>
+                          <span aria-hidden="true" className="text-border-strong">
+                            /
+                          </span>
+                          <Link
+                            href={`/endpoints/${endpoint.id}#request-history-heading`}
+                            className="inline-flex min-h-9 items-center underline-offset-4 transition-colors hover:text-accent hover:underline"
+                          >
+                            History
+                          </Link>
+                        </div>
                         <Link
-                          href={`/endpoints/${endpoint.id}#endpoint-routes-heading`}
-                          className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+                          href={`/tester?endpointId=${endpoint.id}`}
+                          className={buttonClassName({
+                            variant: "primary",
+                            size: "sm",
+                            className: "h-9 px-3.5",
+                          })}
                         >
-                          Routes
-                        </Link>
-                        <Link
-                          href={`/endpoints/${endpoint.id}#request-history-heading`}
-                          className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
-                        >
-                          History
+                          <Terminal
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0"
+                          />
+                          <span>Test</span>
                         </Link>
                       </div>
                     </td>
@@ -335,6 +353,82 @@ export function DashboardEndpointsPanel({
               })}
             </tbody>
           </table>
+
+          <div
+            aria-label="Endpoint workflow"
+            className="border-t border-border pt-4"
+          >
+            <p className="type-technical-label text-muted-foreground">
+              Endpoint workflow
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="flex items-start gap-2.5">
+                <Route
+                  aria-hidden="true"
+                  className="mt-2.5 h-4 w-4 shrink-0 text-primary md:mt-0.5"
+                />
+                <div className="min-w-0 space-y-1">
+                  <Link
+                    href={
+                      primaryEndpoint
+                        ? `/endpoints/${primaryEndpoint.id}#endpoint-routes-heading`
+                        : "/endpoints"
+                    }
+                    className="flex min-h-9 items-center text-xs font-medium text-foreground underline-offset-4 transition-colors hover:text-accent hover:underline md:block md:min-h-0"
+                  >
+                    1. Configure routes
+                  </Link>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Map HTTP methods and path templates on any endpoint.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5">
+                <SlidersHorizontal
+                  aria-hidden="true"
+                  className="mt-2.5 h-4 w-4 shrink-0 text-primary md:mt-0.5"
+                />
+                <div className="min-w-0 space-y-1">
+                  <Link
+                    href={
+                      primaryEndpoint
+                        ? `/endpoints/${primaryEndpoint.id}`
+                        : "/endpoints"
+                    }
+                    className="flex min-h-9 items-center text-xs font-medium text-foreground underline-offset-4 transition-colors hover:text-accent hover:underline md:block md:min-h-0"
+                  >
+                    2. Add scenarios
+                  </Link>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Define 2xx payloads, artificial delays, and failure modes.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5">
+                <Terminal
+                  aria-hidden="true"
+                  className="mt-2.5 h-4 w-4 shrink-0 text-primary md:mt-0.5"
+                />
+                <div className="min-w-0 space-y-1">
+                  <Link
+                    href={
+                      primaryEndpoint
+                        ? `/tester?endpointId=${primaryEndpoint.id}`
+                        : "/tester"
+                    }
+                    className="flex min-h-9 items-center text-xs font-medium text-foreground underline-offset-4 transition-colors hover:text-accent hover:underline md:block md:min-h-0"
+                  >
+                    3. Test &amp; inspect
+                  </Link>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Send requests and inspect headers, status, and timing.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </section>
