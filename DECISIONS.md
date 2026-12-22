@@ -181,12 +181,11 @@ deployment (Phase 7).
     `auth.api.getSession`. Integration tests (`apps/api/src/auth/auth.integration.test.ts`, 13 tests)
     verify email/password registration, automatic sign-in, separate sign-in, session verification,
     protected endpoint access, and sign-out invalidation against PostgreSQL.
-  - **Management API proxy — not implemented.** Only `/api/auth/*` is forwarded.
+  - **Management API proxy — implemented and verified.** `apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts` forward management requests same-origin to Express; verified in unit tests and real-browser Playwright E2E (`e2e/core-workflow.spec.ts`).
   - **Google OAuth — conditionally configured, not verified end-to-end.** The backend factory
     registers the Google social provider if credentials are present, but credentials, callback,
     and live OAuth flow are unverified.
-  - **End-to-end multi-process browser validation — not done.** A combined browser-to-proxy-to-Express
-    live test suite has not been executed, and nothing is deployed.
+  - **End-to-end multi-process browser validation — locally verified (`e2e/auth-lifecycle.spec.ts`, `e2e/core-workflow.spec.ts`).** Hosted deployment remains unverified and nothing is deployed.
 - **Requirements (pending unless marked implemented):**
   - **Base URL:** set to the frontend's public origin so the OAuth callback URL is correct.
   - **Trusted origins:** include the frontend origin (and the Express public origin for mock
@@ -205,9 +204,8 @@ deployment (Phase 7).
     middleware in `apps/api/src/app.ts`.
 - **Consequences / open questions:** Self-hosting Better Auth inside Express is accepted in
   ADR-016, and the proxy architecture is accepted. The forwarding route, frontend client and pages,
-  Express mounting, session middleware, and database integration tests are implemented. Live
-  end-to-end browser testing through the proxy, Google OAuth callback verification, and management
-  API proxying remain to be completed.
+  Express mounting, session middleware, management proxy, and database integration tests are implemented.
+  Live local end-to-end browser testing through the proxy is verified (`auth-lifecycle.spec.ts` and `core-workflow.spec.ts`), while hosted Google OAuth callback and production deployment verification remain to be completed.
 
 ## ADR-005 — Named scenarios selected via a URL query parameter
 

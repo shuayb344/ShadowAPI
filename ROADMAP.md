@@ -343,7 +343,7 @@ Tasks:
 - Complete integration and end-to-end coverage for critical workflows.
 - Improve user-facing errors.
 - Document the API and configuration behavior.
-- Migration safety and recovery (Task 1J): a dedicated runner (`apps/api/src/db/migrate.ts`) uses one direct `pg` connection and a session advisory lock, fails fast when another process holds the lock, releases the lock on success and failure, and returns distinct exit codes. `db:generate` and `db:migrate` load the local root `.env`. The runbook is `MIGRATIONS.md`. (complete locally / uncommitted: verified with 17 unit tests, 4 PostgreSQL integration tests, and 3 PostgreSQL recovery tests covering same-session execution and `SIGINT`/`SIGTERM` lock release, a no-change `db:generate` run, a no-op local `db:migrate` run, API typecheck, API production build, and `git diff --check`; no production migration or deployment).
+- Migration safety and recovery (Task 1J): a dedicated runner (`apps/api/src/db/migrate.ts`) uses one direct `pg` connection and a session advisory lock, fails fast when another process holds the lock, releases the lock on success and failure, and returns distinct exit codes. `db:generate` and `db:migrate` load the local root `.env`. The runbook is `MIGRATIONS.md`. (complete and committed locally; verified with 17 unit tests, 4 PostgreSQL integration tests, and 3 PostgreSQL recovery tests; no production migration or deployment).
 - Add/verify CI: Task 7 CI configuration authored (`.github/workflows/ci.yml`) with parallel `api` and `web` jobs, PostgreSQL 17 service container, Drizzle migrations, typecheck, production builds, and full test suites; locally validated (remote execution on GitHub Actions unverified).
 
 **Exit criteria**
@@ -355,7 +355,7 @@ Tasks:
 - [x] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d`; ADR-023; hosted header and deployment smoke tests remain pending in Phase 7).
 - [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
-- [ ] Critical end-to-end workflows are covered by automated tests (E2E-1 authentication lifecycle in `e2e/auth-lifecycle.spec.ts` passes in CI run #23; additional product-workflow E2E tests remain open).
+- [x] Critical end-to-end workflows are covered by automated tests (E2E-1 authentication lifecycle in `e2e/auth-lifecycle.spec.ts` and E2E-2 core product workflow in `e2e/core-workflow.spec.ts` pass locally against real Next.js + Express + PostgreSQL; E2E-2 is committed locally in `59baed9` and not yet pushed to CI).
 - [x] API and configuration behavior is documented (user-facing documentation routes `/docs` at `apps/web/src/app/docs/page.tsx` and `/docs/mcp` at `apps/web/src/app/docs/mcp/page.tsx` are implemented, locally verified, and committed/pushed in `d83c751`; alongside `apps/mcp/README.md`, `MIGRATIONS.md`, and `DECISIONS.md`).
 - [ ] CI runs formatting/linting, type checking, tests, and builds successfully (GitHub Actions CI run #23 passed all four jobs — `api`, `web`, `mcp`, `e2e` — on commit `67960c1`; linting/formatting tooling remains outstanding).
 
