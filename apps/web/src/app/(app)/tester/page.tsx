@@ -14,7 +14,9 @@ import { useProjectDialogs } from "../../../components/shell/AppShell";
 import { useProjectContext } from "../../../components/shell/ProjectProvider";
 import { RequestBuilder } from "../../../components/tester/RequestBuilder";
 import { ResponseInspector } from "../../../components/tester/ResponseInspector";
+import { Alert } from "../../../components/ui/Alert";
 import { Button } from "../../../components/ui/Button";
+import { Skeleton } from "../../../components/ui/Skeleton";
 import {
   api,
   isApiError,
@@ -42,7 +44,6 @@ function RequestTesterWorkbench() {
 
   const {
     projects,
-    activeProject,
     activeProjectId,
     isLoading: isProjectsLoading,
     error: projectsError,
@@ -206,33 +207,31 @@ function RequestTesterWorkbench() {
 
   return (
     <div className="space-y-6">
-      <section className="border border-border bg-surface p-6 clip-angular">
-        <p className="font-mono text-xs uppercase tracking-wider text-primary">
-          {activeProject ? `Project: ${activeProject.name}` : "Testing"}
-        </p>
-        <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-foreground">
-          Request Tester
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+      <section className="border-b border-border pb-6">
+        <h1 className="type-page-title text-foreground">Request Tester</h1>
+        <p className="type-supporting mt-2">
           Execute test requests against your active project&apos;s mock
           endpoints and inspect responses and failure simulations.
         </p>
       </section>
 
       {isProjectsLoading && projects.length === 0 ? (
-        <section className="border border-border bg-surface p-6 clip-angular">
-          <div
-            role="status"
-            className="text-sm font-medium text-muted-foreground"
-          >
-            Loading projects...
+        <section role="status" className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <span className="sr-only">Loading projects...</span>
+          <div className="border border-border bg-surface p-5 space-y-4 xl:col-span-6">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+          <div className="border border-border bg-surface p-5 space-y-4 xl:col-span-6">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-32 w-full" />
           </div>
         </section>
       ) : projectsError && projects.length === 0 ? (
-        <section className="space-y-4 border border-error/40 bg-error/10 p-6 clip-angular">
-          <p role="alert" className="text-sm text-error">
-            {projectsError}
-          </p>
+        <section className="space-y-4">
+          <Alert variant="error" description={projectsError} />
           <Button
             variant="secondary"
             size="sm"
@@ -276,9 +275,16 @@ export default function RequestTesterPage() {
   return (
     <Suspense
       fallback={
-        <div className="border border-border bg-surface p-6 clip-angular">
-          <div role="status" className="text-sm font-medium text-muted-foreground">
-            Loading Request Tester...
+        <div role="status" className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <span className="sr-only">Loading Request Tester...</span>
+          <div className="border border-border bg-surface p-5 space-y-4 xl:col-span-6">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+          <div className="border border-border bg-surface p-5 space-y-4 xl:col-span-6">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-32 w-full" />
           </div>
         </div>
       }

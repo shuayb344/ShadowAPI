@@ -304,4 +304,33 @@ describe("Dialog", () => {
     expect(footerRow.className).toContain("px-4");
     expect(footerRow.className).toContain("sm:px-6");
   });
+
+  it("uses semantic overlay tokens, rounded-overlay, and sentence-case technical eyebrow", () => {
+    render(
+      <Dialog
+        open={true}
+        onOpenChange={vi.fn()}
+        eyebrow="Endpoint"
+        title="Rename endpoint"
+      >
+        <p>Body</p>
+      </Dialog>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).toContain("bg-surface");
+    expect(dialog.className).toContain("border-border");
+    expect(dialog.className).toContain("shadow-overlay");
+    expect(dialog.className).toContain("backdrop:bg-overlay");
+    expect(dialog.className).toContain("rounded-overlay");
+    expect(dialog.className).not.toContain("bg-surface-elevated");
+    expect(dialog.className).not.toContain("border-border-strong");
+    expect(dialog.className).not.toContain("shadow-2xl");
+    expect(dialog.className).not.toContain("backdrop:bg-background/80");
+
+    const eyebrow = screen.getByText("Endpoint");
+    expect(eyebrow.className).toContain("type-technical-label");
+    expect(eyebrow.className).not.toContain("font-mono");
+    expect(eyebrow.className).not.toContain("uppercase");
+  });
 });

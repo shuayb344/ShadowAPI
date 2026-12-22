@@ -141,6 +141,13 @@ describe("Drawer", () => {
       </Drawer>,
     );
     expect(dialog.className).toContain("max-w-[680px]");
+
+    rerender(
+      <Drawer open={true} onOpenChange={vi.fn()} title="Drawer" size="xl">
+        <p>Body</p>
+      </Drawer>,
+    );
+    expect(dialog.className).toContain("max-w-[720px]");
   });
 
   it("closes cleanly when unmounted while open", () => {
@@ -155,5 +162,55 @@ describe("Drawer", () => {
     closeSpy.mockClear();
     unmount();
     expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses semantic overlay tokens, technical eyebrow label, and mobile close target", () => {
+    render(
+      <Drawer
+        open={true}
+        onOpenChange={vi.fn()}
+        eyebrow="Default scenario"
+        title="Edit response"
+      >
+        <p>Body</p>
+      </Drawer>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).toContain("bg-surface");
+    expect(dialog.className).toContain("border-border");
+    expect(dialog.className).toContain("shadow-overlay");
+    expect(dialog.className).toContain("backdrop:bg-overlay");
+    expect(dialog.className).not.toContain("bg-surface-elevated");
+    expect(dialog.className).not.toContain("border-border-strong");
+    expect(dialog.className).not.toContain("shadow-2xl");
+    expect(dialog.className).not.toContain("backdrop:bg-background/80");
+
+    const eyebrow = screen.getByText("Default scenario");
+    expect(eyebrow.className).toContain("type-technical-label");
+    expect(eyebrow.className).not.toContain("font-mono");
+    expect(eyebrow.className).not.toContain("uppercase");
+
+    expect(dialog.className).toContain("border-l-0");
+    expect(dialog.className).toContain("sm:border-l");
+
+    const heading = screen.getByRole("heading", { name: "Edit response" });
+    expect(heading.className).toContain("break-words");
+    expect(heading.className).toContain("[overflow-wrap:anywhere]");
+    expect(heading.parentElement?.className).toContain("min-w-0");
+    expect(heading.parentElement?.className).toContain("flex-1");
+
+    const closeButton = screen.getByRole("button", { name: "Close" });
+    expect(closeButton.className).toContain("min-h-[40px]");
+    expect(closeButton.className).toContain("min-w-[40px]");
+    expect(closeButton.className).toContain("h-10");
+    expect(closeButton.className).toContain("sm:h-8");
+    expect(closeButton.className).toContain("sm:min-h-0");
+    expect(closeButton.className).toContain("sm:min-w-0");
+
+    const bodyClass =
+      screen.getByText("Body").parentElement?.className ?? "";
+    expect(bodyClass).toContain("px-4");
+    expect(bodyClass).toContain("sm:px-6");
   });
 });

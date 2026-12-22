@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -17,10 +18,13 @@ import {
   type RouteMethod,
   type ScenarioFailureType,
 } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
+import { Skeleton } from "../ui/Skeleton";
+import { Tracker, type TrackerItem, type TrackerStatus } from "../ui/Tracker";
 import { formatEndpointTimestamp } from "./EndpointMetadataCard";
 
 export const HISTORY_PAGE_SIZE = 20;
@@ -116,6 +120,20 @@ function formatFailureType(failureType: ScenarioFailureType): string {
   }
 }
 
+function formatDelaySummary(delayMs: number): string {
+  return delayMs > 0 ? `+${delayMs} ms delay` : "0 ms delay";
+}
+
+function trackerStatusForRecord(statusCode: number | null): TrackerStatus {
+  if (statusCode === null || statusCode >= 500) {
+    return "error";
+  }
+  if (statusCode >= 400) {
+    return "warning";
+  }
+  return "success";
+}
+
 function statusBadgeVariant(
   statusCode: number | null,
 ): "success" | "warning" | "error" | "outline" {
@@ -132,6 +150,20 @@ function statusBadgeVariant(
     return "success";
   }
   return "outline";
+}
+
+function renderWrappablePath(requestPath: string) {
+  const segments = requestPath.split("/");
+  return segments.map((segment, index) => (
+    <Fragment key={`${index}-${segment}`}>
+      {index > 0 && (
+        <>
+          /<wbr />
+        </>
+      )}
+      {segment}
+    </Fragment>
+  ));
 }
 
 export function RequestHistorySection({
@@ -387,16 +419,33 @@ export function RequestHistorySection({
   const hasPrevious = currentOffset > 0;
   const hasNext = Boolean(visiblePagination?.hasMore);
 
+  const trackerItems: TrackerItem[] = visibleItems.map((record) => {
+    const statusLabel =
+      record.statusCode !== null ? `HTTP ${record.statusCode}` : "No response";
+    const timingLabel =
+      record.delayMs > 0
+        ? `${record.durationMs} ms (${formatDelaySummary(record.delayMs)})`
+        : `${record.durationMs} ms`;
+    return {
+      key: record.id,
+      status: trackerStatusForRecord(record.statusCode),
+      label: `${record.httpMethod} ${record.path} · ${statusLabel}`,
+      detail: record.scenarioName
+        ? `${timingLabel} · ${record.scenarioName}`
+        : timingLabel,
+    };
+  });
+
   return (
     <section
       aria-labelledby="request-history-heading"
-      className="space-y-4 border border-border bg-surface p-5"
+      className="min-w-0 border border-border bg-surface"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div className="min-w-0 flex-1">
           <h2
             id="request-history-heading"
-            className="type-section-title text-foreground"
+            className="type-section-title scroll-mt-20 text-foreground"
           >
             Request History
           </h2>
@@ -412,109 +461,120 @@ export function RequestHistorySection({
         )}
       </div>
 
-      <div className="-mx-5 border-y border-border px-5 py-3">
-      <form
-        aria-label="Filter request history"
-        className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
-        onSubmit={(event) => {
-          event.preventDefault();
-          handleApplyFilters();
-        }}
-      >
-        <div className="w-full sm:w-36">
-          <Select
-            label="Method"
-            name="historyMethodFilter"
-            value={filters.httpMethod}
-            onChange={(event) =>
-              setFilters((prev) => ({
-                ...prev,
-                httpMethod: event.target.value as RouteMethod | "",
-              }))
-            }
-          >
-            <option value="">All methods</option>
-            {HISTORY_METHODS.map((method) => (
-              <option key={method} value={method}>
-                {method}
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        <div className="w-full sm:w-28">
-          <Input
-            label="Status code"
-            name="historyStatusFilter"
-            inputMode="numeric"
-            placeholder="e.g. 200"
-            value={filters.statusCodeInput}
-            error={statusCodeError ?? undefined}
-            onChange={(event) => {
-              setStatusCodeError(null);
-              setFilters((prev) => ({
-                ...prev,
-                statusCodeInput: event.target.value,
-              }));
-            }}
-          />
-        </div>
-
-        <div className="w-full sm:w-40">
-          <Select
-            label="Failure"
-            name="historyFailureFilter"
-            value={filters.failureType}
-            onChange={(event) =>
-              setFilters((prev) => ({
-                ...prev,
-                failureType: event.target.value as ScenarioFailureType | "",
-              }))
-            }
-          >
-            <option value="">All outcomes</option>
-            {HISTORY_FAILURE_TYPES.map((failureType) => (
-              <option key={failureType} value={failureType}>
-                {formatFailureType(failureType)}
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-          <Button type="submit" variant="secondary" size="sm" className="h-9 whitespace-nowrap px-3 text-xs">
-            Apply Filters
-          </Button>
-          {hasActiveFilters && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-9 whitespace-nowrap px-3 text-xs"
-              onClick={handleClearFilters}
+      <div className="border-b border-border p-4 sm:px-5">
+        <form
+          aria-label="Filter request history"
+          className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleApplyFilters();
+          }}
+        >
+          <div className="w-full sm:w-36">
+            <Select
+              label="Method"
+              name="historyMethodFilter"
+              value={filters.httpMethod}
+              onChange={(event) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  httpMethod: event.target.value as RouteMethod | "",
+                }))
+              }
             >
-              Clear Filters
+              <option value="">All methods</option>
+              {HISTORY_METHODS.map((method) => (
+                <option key={method} value={method}>
+                  {method}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="w-full sm:w-28">
+            <Input
+              label="Status code"
+              name="historyStatusFilter"
+              inputMode="numeric"
+              placeholder="e.g. 200"
+              value={filters.statusCodeInput}
+              error={statusCodeError ?? undefined}
+              onChange={(event) => {
+                setStatusCodeError(null);
+                setFilters((prev) => ({
+                  ...prev,
+                  statusCodeInput: event.target.value,
+                }));
+              }}
+            />
+          </div>
+
+          <div className="w-full sm:w-40">
+            <Select
+              label="Failure"
+              name="historyFailureFilter"
+              value={filters.failureType}
+              onChange={(event) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  failureType: event.target.value as ScenarioFailureType | "",
+                }))
+              }
+            >
+              <option value="">All outcomes</option>
+              {HISTORY_FAILURE_TYPES.map((failureType) => (
+                <option key={failureType} value={failureType}>
+                  {formatFailureType(failureType)}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+            <Button
+              type="submit"
+              variant="secondary"
+              size="sm"
+              className="h-9 whitespace-nowrap px-3 text-xs lg:h-8"
+            >
+              Apply Filters
             </Button>
-          )}
-        </div>
-      </form>
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 whitespace-nowrap px-3 text-xs lg:h-8"
+                onClick={handleClearFilters}
+              >
+                Clear Filters
+              </Button>
+            )}
+          </div>
+        </form>
       </div>
 
       {showLoading ? (
-        <div
-          role="status"
-          className="py-8 text-sm font-medium text-muted-foreground"
-        >
-          Loading request history...
+        <div role="status" className="divide-y divide-border">
+          <span className="sr-only">Loading request history...</span>
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-5 w-14" />
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-5 w-16" />
+              </div>
+              <Skeleton className="h-4 w-24" />
+            </div>
+          ))}
         </div>
       ) : visibleError ? (
-        <div className="space-y-4 border border-error-border bg-error-bg p-4">
-          <p role="alert" className="text-sm text-error">
-            {visibleError}
-          </p>
+        <div className="space-y-4 p-4 sm:p-5">
+          <Alert variant="error" description={visibleError} />
           <Button
             variant="secondary"
             size="sm"
+            className="h-9 lg:h-8"
             onClick={() =>
               void loadHistory(projectId, endpointId, visibleOffset)
             }
@@ -524,7 +584,7 @@ export function RequestHistorySection({
         </div>
       ) : visibleItems.length === 0 ? (
         currentOffset > 0 ? (
-          <div className="space-y-4 border border-border bg-surface-elevated p-6 text-center">
+          <div className="space-y-4 px-5 py-10 text-center">
             <div>
               <h3 className="type-card-title text-foreground">
                 No request history on this page
@@ -538,7 +598,7 @@ export function RequestHistorySection({
               <Button
                 variant="secondary"
                 size="sm"
-                className="h-9 sm:h-8"
+                className="h-9 lg:h-8"
                 disabled={showLoading}
                 onClick={() =>
                   void loadHistory(
@@ -553,7 +613,7 @@ export function RequestHistorySection({
               <Button
                 variant="secondary"
                 size="sm"
-                className="h-9 sm:h-8"
+                className="h-9 lg:h-8"
                 disabled={showLoading}
                 onClick={() => void loadHistory(projectId, endpointId, 0)}
               >
@@ -562,7 +622,7 @@ export function RequestHistorySection({
             </div>
           </div>
         ) : (
-          <div className="border border-border bg-surface-elevated p-6 text-center">
+          <div className="px-5 py-10 text-center">
             <h3 className="type-card-title text-foreground">
               No request history yet
             </h3>
@@ -572,88 +632,202 @@ export function RequestHistorySection({
           </div>
         )
       ) : (
-        <div className="space-y-4">
-          <div className="shadowapi-scrollbar overflow-x-auto border border-border">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-border bg-surface-elevated text-left">
-                  <th className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">
-                    Method
-                  </th>
-                  <th className="type-technical-label px-3 py-3 font-semibold">Path</th>
-                  <th className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">
-                    Status
-                  </th>
-                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold xl:table-cell">
-                    Match
-                  </th>
-                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold xl:table-cell">
-                    Failure
-                  </th>
-                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold md:table-cell">
-                    Duration
-                  </th>
-                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold xl:table-cell">
-                    Delay
-                  </th>
-                  <th className="type-technical-label hidden whitespace-nowrap px-3 py-3 font-semibold sm:table-cell">
-                    Timestamp
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border bg-surface">
-                {visibleItems.map((record) => (
-                  <tr
-                    key={record.id}
-                    className="transition-colors hover:bg-surface-hover"
-                  >
-                    <td className="px-3 py-3.5 whitespace-nowrap">
-                      <Badge variant="info">{record.httpMethod}</Badge>
-                    </td>
-                    <td className="px-3 py-3.5">
-                      <code className="type-code inline-block max-w-[115px] break-all text-foreground sm:max-w-[170px] xl:max-w-[260px]">
-                        {record.path}
-                      </code>
-                    </td>
-                    <td className="px-3 py-3.5 whitespace-nowrap">
-                      <Badge variant={statusBadgeVariant(record.statusCode)}>
-                        {record.statusCode !== null
-                          ? `HTTP ${record.statusCode}`
-                          : "No response"}
-                      </Badge>
-                    </td>
-                    <td className="hidden px-3 py-3.5 whitespace-nowrap xl:table-cell">
-                      <Badge variant={record.matched ? "success" : "outline"}>
-                        {record.matched ? "Matched" : "Unmatched"}
-                      </Badge>
-                    </td>
-                    <td className="hidden px-3 py-3.5 whitespace-nowrap xl:table-cell">
-                      {record.failureType ? (
-                        <Badge variant="warning">
-                          {formatFailureType(record.failureType)}
-                        </Badge>
-                      ) : (
-                        <span className="type-code text-muted-foreground">
-                          —
-                        </span>
-                      )}
-                    </td>
-                    <td className="type-code hidden px-3 py-3.5 whitespace-nowrap text-foreground md:table-cell">
-                      {record.durationMs} ms
-                    </td>
-                    <td className="type-code hidden px-3 py-3.5 whitespace-nowrap text-muted-foreground xl:table-cell">
-                      {record.delayMs} ms
-                    </td>
-                    <td className="type-code hidden px-3 py-3.5 whitespace-nowrap text-muted-foreground sm:table-cell">
-                      {formatEndpointTimestamp(record.createdAt)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <>
+          <div className="border-b border-border px-4 py-3 sm:px-5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="type-technical-label text-muted-foreground">
+                Current page outcome distribution
+              </span>
+              <span className="type-code text-muted-foreground">
+                {visibleItems.length}{" "}
+                {visibleItems.length === 1 ? "record" : "records"} on this page
+              </span>
+            </div>
+            <Tracker
+              data={trackerItems}
+              aria-label="Current page request outcomes"
+            />
           </div>
 
-          <div className="flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <table
+            role="table"
+            aria-label="Request history"
+            className="block w-full border-collapse text-left text-sm lg:table"
+          >
+            <thead
+              role="rowgroup"
+              className="hidden lg:table-header-group"
+            >
+              <tr
+                role="row"
+                className="border-b border-border bg-surface-elevated text-left"
+              >
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="type-technical-label py-3 font-semibold lg:px-2 xl:px-3"
+                >
+                  Request
+                </th>
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="type-technical-label py-3 font-semibold whitespace-nowrap lg:px-2 xl:px-3"
+                >
+                  Status
+                </th>
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="type-technical-label py-3 font-semibold whitespace-nowrap lg:px-2 xl:px-3"
+                >
+                  Execution
+                </th>
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="type-technical-label py-3 font-semibold whitespace-nowrap lg:px-2 xl:px-3"
+                >
+                  Failure
+                </th>
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="type-technical-label py-3 font-semibold whitespace-nowrap lg:px-2 xl:px-3"
+                >
+                  Timing
+                </th>
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="type-technical-label py-3 font-semibold whitespace-nowrap lg:px-2 xl:px-3"
+                >
+                  Timestamp
+                </th>
+              </tr>
+            </thead>
+            <tbody
+              role="rowgroup"
+              className="block divide-y divide-border lg:table-row-group"
+            >
+              {visibleItems.map((record) => (
+                <tr
+                  key={record.id}
+                  role="row"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3.5 transition-colors hover:bg-surface-hover sm:px-5 lg:table-row lg:px-0 lg:py-0"
+                >
+                  <td
+                    role="cell"
+                    className="col-start-1 row-start-1 block min-w-0 p-0 lg:table-cell lg:px-2 lg:py-3.5 xl:px-3"
+                  >
+                    <div className="flex min-w-0 items-start gap-2.5 lg:items-center lg:gap-2">
+                      <span className="type-code shrink-0 font-semibold text-foreground">
+                        {record.httpMethod}
+                      </span>
+                      <code
+                        title={record.path}
+                        className="type-code min-w-0 flex-1 whitespace-normal break-words text-foreground lg:max-w-[115px] lg:truncate xl:max-w-[190px] 2xl:max-w-[260px]"
+                      >
+                        {renderWrappablePath(record.path)}
+                      </code>
+                    </div>
+                  </td>
+
+                  <td
+                    role="cell"
+                    className="col-start-2 row-start-1 block justify-self-end p-0 whitespace-nowrap lg:table-cell lg:px-2 lg:py-3.5 xl:px-3"
+                  >
+                    <Badge variant={statusBadgeVariant(record.statusCode)}>
+                      {record.statusCode !== null
+                        ? `HTTP ${record.statusCode}`
+                        : "No response"}
+                    </Badge>
+                  </td>
+
+                  <td
+                    role="cell"
+                    className="col-span-2 block min-w-0 p-0 lg:table-cell lg:px-2 lg:py-3.5 xl:px-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        variant={record.matched ? "success" : "outline"}
+                        className="shrink-0"
+                      >
+                        {record.matched ? "Matched" : "Unmatched"}
+                      </Badge>
+                      {record.scenarioName && (
+                        <span
+                          title={record.scenarioName}
+                          className="truncate text-xs text-muted-foreground lg:max-w-[110px]"
+                        >
+                          {record.scenarioName}
+                        </span>
+                      )}
+                      <span className="lg:hidden">
+                        {record.failureType ? (
+                          <Badge variant="warning" className="shrink-0">
+                            {formatFailureType(record.failureType)}
+                          </Badge>
+                        ) : (
+                          <span className="text-xs whitespace-nowrap text-muted-foreground">
+                            Failure: None
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  </td>
+
+                  <td
+                    role="cell"
+                    className="hidden p-0 whitespace-nowrap lg:table-cell lg:px-2 lg:py-3.5 xl:px-3"
+                  >
+                    {record.failureType ? (
+                      <Badge variant="warning">
+                        {formatFailureType(record.failureType)}
+                      </Badge>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        Failure: None
+                      </span>
+                    )}
+                  </td>
+
+                  <td
+                    role="cell"
+                    className="col-span-2 block p-0 lg:table-cell lg:px-2 lg:py-3.5 xl:px-3"
+                  >
+                    <div className="type-code flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground lg:block lg:whitespace-nowrap">
+                      <div className="flex items-center gap-2 lg:flex-col lg:items-start lg:gap-0.5">
+                        <span className="text-foreground">
+                          {record.durationMs} ms
+                        </span>
+                        <span className="text-muted-foreground">
+                          ({formatDelaySummary(record.delayMs)})
+                        </span>
+                      </div>
+                      <time
+                        dateTime={record.createdAt}
+                        className="whitespace-nowrap lg:hidden"
+                      >
+                        {formatEndpointTimestamp(record.createdAt)}
+                      </time>
+                    </div>
+                  </td>
+
+                  <td
+                    role="cell"
+                    className="type-code hidden text-muted-foreground lg:table-cell lg:px-2 lg:py-3.5 xl:px-3 xl:whitespace-nowrap"
+                  >
+                    <time dateTime={record.createdAt}>
+                      {formatEndpointTimestamp(record.createdAt)}
+                    </time>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <div className="flex flex-col gap-3 border-t border-border p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <p className="type-code text-muted-foreground">
               Showing {currentOffset + 1}–{currentOffset + visibleItems.length}{" "}
               of {totalCount}
@@ -662,7 +836,7 @@ export function RequestHistorySection({
               <Button
                 variant="secondary"
                 size="sm"
-                className="h-9 sm:h-8"
+                className="h-9 lg:h-8"
                 disabled={!hasPrevious || showLoading}
                 onClick={() =>
                   void loadHistory(
@@ -677,7 +851,7 @@ export function RequestHistorySection({
               <Button
                 variant="secondary"
                 size="sm"
-                className="h-9 sm:h-8"
+                className="h-9 lg:h-8"
                 disabled={!hasNext || showLoading}
                 onClick={() =>
                   void loadHistory(
@@ -691,7 +865,7 @@ export function RequestHistorySection({
               </Button>
             </div>
           </div>
-        </div>
+        </>
       )}
     </section>
   );

@@ -193,9 +193,8 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Add Route" })[0]);
     const dialog = screen.getByRole("dialog", { name: "Add Route" });
 
-    fireEvent.change(within(dialog).getByLabelText(/HTTP Method/i), {
-      target: { value: "POST" },
-    });
+    fireEvent.click(within(dialog).getByLabelText(/HTTP Method/i));
+    fireEvent.click(within(dialog).getByRole("option", { name: "POST" }));
     fireEvent.change(within(dialog).getByLabelText(/Path/i), {
       target: { value: "/payments" },
     });
@@ -259,15 +258,13 @@ describe("EndpointRoutesSection", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
 
-    fireEvent.change(within(dialog).getByLabelText(/HTTP Method/i), {
-      target: { value: "PUT" },
-    });
+    fireEvent.click(within(dialog).getByLabelText(/HTTP Method/i));
+    fireEvent.click(within(dialog).getByRole("option", { name: "PUT" }));
     fireEvent.change(within(dialog).getByLabelText(/Path/i), {
       target: { value: "/v2/users" },
     });
-    fireEvent.change(within(dialog).getByLabelText(/Status/i), {
-      target: { value: "disabled" },
-    });
+    fireEvent.click(within(dialog).getByLabelText(/Status/i));
+    fireEvent.click(within(dialog).getByRole("option", { name: "Disabled" }));
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
 
@@ -706,9 +703,8 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(within(firstRow).getByRole("button", { name: /Edit route/i }));
 
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
-    fireEvent.change(within(dialog).getByLabelText(/HTTP Method/i), {
-      target: { value: "POST" },
-    });
+    fireEvent.click(within(dialog).getByLabelText(/HTTP Method/i));
+    fireEvent.click(within(dialog).getByRole("option", { name: "POST" }));
     fireEvent.change(within(dialog).getByLabelText(/Path/i), {
       target: { value: "/orders" },
     });
@@ -994,46 +990,7 @@ describe("EndpointRoutesSection", () => {
     expect(api.scenarios.list).not.toHaveBeenCalled();
   });
 
-  it("links each mobile card to its route detail page and keeps the first-row layout", async () => {
-    vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE, ROUTE_TWO]);
-
-    render(
-      <EndpointRoutesSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    const mobileList = await waitFor(() =>
-      screen.getByRole("list", { name: "Routes cards" }),
-    );
-    const cards = within(mobileList).getAllByRole("listitem");
-    const cardOne = cards[0];
-    const cardTwo = cards[1];
-
-    const linkOne = within(cardOne).getByRole("link", { name: "Scenarios" });
-    const linkTwo = within(cardTwo).getByRole("link", { name: "Scenarios" });
-
-    expect(linkOne.getAttribute("href")).toBe(
-      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}`,
-    );
-    expect(linkTwo.getAttribute("href")).toBe(
-      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_TWO.id}`,
-    );
-
-    // Scenarios sits in the same two-column first row as Enable/Disable.
-    const firstRow = linkOne.parentElement as HTMLElement;
-    expect(firstRow.className).toContain("grid-cols-2");
-    expect(within(firstRow).getByRole("button", { name: "Disable" })).toBeDefined();
-    expect(linkOne.className).toContain("h-10");
-    expect(linkOne.className).toContain("w-full");
-    expect(linkOne.className).toContain("whitespace-nowrap");
-
-    expect(screen.queryByRole("heading", { name: "Scenarios for" })).toBeNull();
-    expect(api.scenarios.list).not.toHaveBeenCalled();
-  });
-
-  it("renders mobile route cards below sm and desktop table at sm+ from shared handlers", async () => {
+  it("renders a single cohesive workbench with two-band mobile rows and single-row lg+ layout", async () => {
     const longPath = "/v2/organizations/unbroken-route-path-segment/webhooks";
     vi.mocked(api.routes.list).mockResolvedValueOnce([
       { ...ROUTE_ONE, path: longPath },
@@ -1046,128 +1003,60 @@ describe("EndpointRoutesSection", () => {
       />,
     );
 
-    const mobileList = await waitFor(() =>
-      screen.getByRole("list", { name: "Routes cards" }),
+    const table = await waitFor(() =>
+      screen.getByRole("table", { name: "Routes" }),
     );
-    expect(mobileList.className).toContain("sm:hidden");
+    expect(screen.queryByRole("list", { name: "Routes cards" })).toBeNull();
 
-    const card = within(mobileList).getByRole("listitem");
-    expect(within(card).getByText("GET")).toBeDefined();
-    expect(within(card).getByText("Enabled")).toBeDefined();
-    const cardPath = within(card).getByText(longPath);
-    expect(cardPath.className).toContain("block");
-    expect(cardPath.className).toContain("w-full");
-    expect(cardPath.className).toContain("break-all");
+    const section = table.closest("section") as HTMLElement;
+    expect(section.className).toContain("border-border");
+    expect(section.className).toContain("bg-surface");
+    expect(section.getAttribute("aria-labelledby")).toBe(
+      "endpoint-routes-heading",
+    );
 
-    const scenariosLink = within(card).getByRole("link", { name: "Scenarios" });
+    const row = within(table).getByText(longPath).closest("tr") as HTMLElement;
+    expect(row.className).toContain("flex-col");
+    expect(row.className).toContain("lg:grid");
+    expect(row.className).toContain("lg:grid-cols-[minmax(0,1fr)_auto]");
+
+    const pathEl = within(row).getByText(longPath);
+    expect(pathEl.textContent).toBe(longPath);
+    expect(pathEl.className).toContain("whitespace-normal");
+    expect(pathEl.className).toContain("break-words");
+    expect(pathEl.className).toContain("lg:truncate");
+    expect(pathEl.className).not.toContain("break-all");
+    expect(pathEl.getAttribute("title")).toBe(longPath);
+    // Slash-boundary <wbr> opportunities let mobile wrap cleanly without mid-word breaks.
+    expect(pathEl.querySelectorAll("wbr").length).toBe(
+      longPath.split("/").length - 1,
+    );
+
+    const scenariosLink = within(row).getByRole("link", { name: "Scenarios" });
     expect(scenariosLink.getAttribute("href")).toBe(
       `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}`,
     );
-    const cardButtons = within(card).getAllByRole("button");
-    expect(cardButtons.length).toBe(3);
-    expect(cardButtons[0]?.getAttribute("aria-label")).toBe("Disable");
-    expect(cardButtons[1]?.getAttribute("aria-label")).toMatch(/Edit route/i);
-    expect(cardButtons[2]?.getAttribute("aria-label")).toMatch(/Delete route/i);
-    expect(cardButtons[1]?.textContent).toMatch(/Edit route/i);
-    expect(cardButtons[2]?.textContent).toMatch(/Delete route/i);
-    const actionGrid = scenariosLink.parentElement as HTMLElement;
-    expect(actionGrid.className).toContain("grid-cols-2");
-    expect(actionGrid.className).toContain("gap-2");
-    // A dedicated action block below a divider, with one row for the route
-    // state and one row for the destructive and edit actions.
-    const actionBlock = actionGrid.parentElement as HTMLElement;
-    expect(actionBlock.className).toContain("border-t");
-    expect(actionBlock.className).toContain("space-y-2");
-    expect(cardButtons[1]?.parentElement).not.toBe(actionGrid);
-    expect(cardButtons[1]?.parentElement).toBe(cardButtons[2]?.parentElement);
-    for (const btn of [...cardButtons, scenariosLink]) {
-      expect(btn.className).toContain("h-10");
-      expect(btn.className).toContain("w-full");
-      expect(btn.className).toContain("whitespace-nowrap");
-    }
-    // Delete is destructive at rest, not only on hover, so touch users see it.
-    expect(cardButtons[2]?.className).toContain("text-destructive");
-    expect(cardButtons[2]?.className).toContain("border-destructive-border");
-    expect(cardButtons[2]?.className).toContain("hover:bg-destructive-bg");
-    expect(cardButtons[1]?.className).toContain("text-muted-foreground");
-    // Disable keeps its warning tone and name on mobile.
-    expect(cardButtons[0]?.className).toContain("border-warning-border");
-    expect(cardButtons[0]?.className).toContain("text-warning");
-    expect(cardButtons[0]?.getAttribute("aria-label")).toBe("Disable");
+    expect(scenariosLink.className).toContain("h-9");
+    expect(scenariosLink.className).toContain("lg:h-8");
 
-    const table = screen.getByRole("table", { name: "Routes" });
-    const desktopWrapper = table.parentElement as HTMLElement;
-    expect(desktopWrapper.className).toContain("hidden");
-    expect(desktopWrapper.className).toContain("sm:block");
-    expect(desktopWrapper.className).toContain("shadowapi-scrollbar");
-    expect(desktopWrapper.className).toContain("overflow-x-auto");
-    expect(table.className).not.toContain("min-w-[600px]");
-
-    const headers = within(table).getAllByRole("columnheader");
-    expect(headers.map((h) => h.textContent)).toEqual([
-      "Method",
-      "Path",
-      "Status",
-      "Actions",
-    ]);
-    for (const h of headers) {
-      expect(h.className).not.toContain("hidden");
+    const toggleBtn = within(row).getByRole("button", {
+      name: `Disable route ${longPath}`,
+    });
+    const editBtn = within(row).getByRole("button", {
+      name: `Edit route ${longPath}`,
+    });
+    const deleteBtn = within(row).getByRole("button", {
+      name: `Delete route ${longPath}`,
+    });
+    for (const btn of [toggleBtn, editBtn, deleteBtn]) {
+      expect(btn.className).toContain("h-9");
+      expect(btn.className).toContain("w-9");
+      expect(btn.className).toContain("lg:h-8");
+      expect(btn.className).toContain("lg:w-8");
     }
 
     const addRouteBtn = screen.getByRole("button", { name: "Add Route" });
     expect(addRouteBtn.className).toContain("h-10");
-    expect(addRouteBtn.className).toContain("sm:h-8");
-  });
-
-  it("links scenarios and keeps Disable, Edit, and Delete handlers accurate from mobile route cards", async () => {
-    const toggledRoute: Route = { ...ROUTE_ONE, isEnabled: false };
-    vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE]);
-    vi.mocked(api.routes.update).mockResolvedValueOnce(toggledRoute);
-
-    render(
-      <EndpointRoutesSection
-        projectId={PROJECT_ONE_ID}
-        endpointId={ENDPOINT_ONE_ID}
-      />,
-    );
-
-    const mobileList = await waitFor(() =>
-      screen.getByRole("list", { name: "Routes cards" }),
-    );
-    const card = within(mobileList).getByRole("listitem");
-
-    const scenariosLink = within(card).getByRole("link", { name: "Scenarios" });
-    expect(scenariosLink.getAttribute("href")).toBe(
-      `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}`,
-    );
-    expect(api.scenarios.list).not.toHaveBeenCalled();
-
-    fireEvent.click(within(card).getByRole("button", { name: "Disable" }));
-    await waitFor(() => {
-      expect(api.routes.update).toHaveBeenCalledWith(
-        PROJECT_ONE_ID,
-        ENDPOINT_ONE_ID,
-        ROUTE_ONE.id,
-        { isEnabled: false },
-      );
-    });
-    await waitFor(() => {
-      expect(within(card).getByRole("button", { name: "Enable" })).toBeDefined();
-    });
-    const enableBtn = within(card).getByRole("button", { name: "Enable" });
-    expect(enableBtn.className).toContain("border-success-border");
-    expect(enableBtn.className).toContain("text-success");
-
-    fireEvent.click(within(card).getByRole("button", { name: /Edit route/i }));
-    expect(screen.getByRole("dialog", { name: "Edit Route" })).toBeDefined();
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Edit Route" })).getByRole(
-        "button",
-        { name: "Cancel" },
-      ),
-    );
-
-    fireEvent.click(within(card).getByRole("button", { name: /Delete route/i }));
-    expect(screen.getByRole("dialog", { name: "Delete Route?" })).toBeDefined();
+    expect(addRouteBtn.className).toContain("lg:h-8");
   });
 });

@@ -13,7 +13,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const BASE_CLASSES =
-  "inline-flex items-center justify-center gap-2 font-medium transition-colors duration-150 select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 font-medium transition-colors duration-150 motion-reduce:transition-none select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
@@ -34,6 +34,29 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
 
 function joinClasses(...classes: Array<string | undefined | false>): string {
   return classes.filter(Boolean).join(" ");
+}
+
+export interface ButtonClassNameOptions {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  className?: string;
+}
+
+/**
+ * Shared classes for button-styled controls and navigation links (`<Link>` / `<a>`).
+ * Keeps primary cut-corner, secondary, destructive, and ghost surfaces aligned with `Button`.
+ */
+export function buttonClassName({
+  variant = "primary",
+  size = "md",
+  className,
+}: ButtonClassNameOptions = {}): string {
+  return joinClasses(
+    BASE_CLASSES,
+    VARIANT_CLASSES[variant],
+    SIZE_CLASSES[size],
+    className,
+  );
 }
 
 function LoadingSpinner() {
@@ -85,12 +108,7 @@ export function Button({
       type={type}
       disabled={isDisabled}
       aria-busy={loading || undefined}
-      className={joinClasses(
-        BASE_CLASSES,
-        VARIANT_CLASSES[variant],
-        SIZE_CLASSES[size],
-        className,
-      )}
+      className={buttonClassName({ variant, size, className })}
       {...rest}
     >
       {loading ? (

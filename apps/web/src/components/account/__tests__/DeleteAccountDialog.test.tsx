@@ -294,4 +294,35 @@ describe("DeleteAccountDialog", () => {
     ).toBe("");
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("uses semantic error tokens for the warning summary and Alert for API errors", async () => {
+    vi.mocked(api.account.delete).mockRejectedValueOnce(
+      new ApiError({
+        status: 500,
+        message: "Server error",
+        isNetworkError: false,
+      }),
+    );
+
+    render(
+      <DeleteAccountDialog email={EMAIL} open={true} onOpenChange={vi.fn()} />,
+    );
+
+    const warningCopy = screen.getByText("This action cannot be undone.");
+    const warningBox = warningCopy.closest("div") as HTMLElement;
+    expect(warningBox.className).toContain("border-error-border");
+    expect(warningBox.className).toContain("bg-error-bg");
+    expect(warningBox.className).not.toContain("bg-error/10");
+
+    const input = screen.getByLabelText(
+      new RegExp(`Type ${EMAIL} to confirm deletion`),
+    );
+    fireEvent.change(input, { target: { value: EMAIL } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.className).toContain("border-error-border");
+    expect(alert.className).toContain("bg-error-bg");
+    expect(alert.className).not.toContain("bg-error/10");
+  });
 });

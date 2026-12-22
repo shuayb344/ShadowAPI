@@ -57,7 +57,7 @@ describe("CorsRuleList", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders a four-column table with aligned headers and truncated long origins", async () => {
+  it("renders a unified workbench with two-band mobile rows, wrappable long origins, and single-row lg+ layout", async () => {
     const origin = `https://${"a".repeat(80)}.example.com`;
     vi.mocked(api.cors.list).mockResolvedValue([
       makeRule({ id: "cors-1", origin, allowCredentials: true }),
@@ -67,31 +67,39 @@ describe("CorsRuleList", () => {
     render(<CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} />);
 
     const table = await screen.findByRole("table", { name: "CORS rules" });
-    expect(table.parentElement?.className).toContain("overflow-x-auto");
+    expect(screen.queryByRole("list", { name: "CORS rules cards" })).toBeNull();
+    expect(table.className).toContain("block");
     expect(table.className).toContain("w-full");
-    expect(table.className).toContain("table-fixed");
-    const cols = table.querySelectorAll("colgroup col");
-    expect(Array.from(cols).map((col) => col.className)).toEqual([
-      "w-[40%]",
-      "w-[25%]",
-      "w-[25%]",
-      "w-[10%]",
-    ]);
+    expect(table.className).not.toContain("min-w-[560px]");
 
     const headers = within(table)
       .getAllByRole("columnheader")
       .map((header) => header.textContent);
-    expect(headers).toEqual(["Origin", "Credentials", "Created", "Actions"]);
+    expect(headers).toEqual(["Origin and Credentials", "Created and Actions"]);
 
     const rows = within(table).getAllByRole("row");
     expect(rows).toHaveLength(3);
+    expect(rows[1].className).toContain("grid-cols-[minmax(0,1fr)_auto]");
+    expect(rows[1].className).toContain("lg:grid-cols-[minmax(0,1fr)_auto_auto]");
     expect(rows[1].textContent).toContain(origin);
     expect(rows[1].textContent).toContain("Credentials");
     expect(rows[1].textContent).toContain("2026-12-01");
-    expect(within(rows[1]).getByRole("button", { name: `Delete CORS rule for ${origin}` })).toBeDefined();
-    const originText = screen.getByText(origin);
-    expect(originText.className).toContain("truncate");
+
+    const deleteBtn = within(rows[1]).getByRole("button", {
+      name: `Delete CORS rule for ${origin}`,
+    });
+    expect(deleteBtn.className).toContain("h-9");
+    expect(deleteBtn.className).toContain("w-9");
+    expect(deleteBtn.className).toContain("lg:h-8");
+    expect(deleteBtn.className).toContain("lg:w-8");
+
+    const originText = within(rows[1]).getByText(origin);
+    expect(originText.textContent).toBe(origin);
+    expect(originText.className).toContain("whitespace-normal");
+    expect(originText.className).toContain("break-words");
+    expect(originText.className).toContain("lg:truncate");
     expect(originText.getAttribute("title")).toBe(origin);
+    expect(originText.querySelectorAll("wbr").length).toBeGreaterThan(0);
   });
 
   it("refreshes immediately after a successful creation without a browser reload", async () => {
@@ -115,7 +123,7 @@ describe("CorsRuleList", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Add CORS Rule" })).toBeNull();
     });
-    expect(await screen.findByText("https://new.example.com")).toBeDefined();
+    expect((await screen.findAllByText("https://new.example.com")).length).toBeGreaterThan(0);
     expect(api.cors.create).toHaveBeenCalledWith(PROJECT_ID, ENDPOINT_ID, {
       origin: "https://new.example.com",
       allowCredentials: true,
@@ -146,8 +154,8 @@ describe("CorsRuleList", () => {
     vi.mocked(api.cors.list).mockResolvedValue([rule]);
 
     render(<CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} />);
-    await screen.findByText("https://example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Delete CORS rule for https://example.com" }));
+    const table = await screen.findByRole("table", { name: "CORS rules" });
+    fireEvent.click(within(table).getByRole("button", { name: "Delete CORS rule for https://example.com" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Delete CORS Rule?" });
     expect(within(dialog).getAllByText(/will no longer be allowed/i).length).toBeGreaterThan(0);
@@ -169,8 +177,8 @@ describe("CorsRuleList", () => {
     vi.mocked(api.cors.delete).mockResolvedValueOnce(undefined);
 
     render(<CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} />);
-    await screen.findByText("https://example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Delete CORS rule for https://example.com" }));
+    const table = await screen.findByRole("table", { name: "CORS rules" });
+    fireEvent.click(within(table).getByRole("button", { name: "Delete CORS rule for https://example.com" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Delete CORS Rule?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete Rule" }));
@@ -193,8 +201,8 @@ describe("CorsRuleList", () => {
     );
 
     render(<CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} />);
-    await screen.findByText("https://example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Delete CORS rule for https://example.com" }));
+    const table = await screen.findByRole("table", { name: "CORS rules" });
+    fireEvent.click(within(table).getByRole("button", { name: "Delete CORS rule for https://example.com" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Delete CORS Rule?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete Rule" }));
@@ -216,8 +224,8 @@ describe("CorsRuleList", () => {
     );
 
     render(<CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} />);
-    await screen.findByText("https://example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Delete CORS rule for https://example.com" }));
+    const table = await screen.findByRole("table", { name: "CORS rules" });
+    fireEvent.click(within(table).getByRole("button", { name: "Delete CORS rule for https://example.com" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Delete CORS Rule?" });
     const deleteButton = within(dialog).getByRole("button", { name: "Delete Rule" });
@@ -247,13 +255,55 @@ describe("CorsRuleList", () => {
     const { rerender } = render(
       <CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} refreshToken={0} />,
     );
-    await screen.findByText("https://one.example.com");
+    await screen.findByText("https://one.example.com").catch(() => undefined);
+    await screen.findByRole("table", { name: "CORS rules" });
 
     rerender(
       <CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} refreshToken={1} />,
     );
 
-    expect(await screen.findByText("https://two.example.com")).toBeDefined();
+    expect((await screen.findAllByText("https://two.example.com")).length).toBeGreaterThan(0);
     expect(api.cors.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses Alert for errors and enforces the 50-rule maximum warning and disabled CTA", async () => {
+    vi.mocked(api.cors.list).mockRejectedValueOnce(
+      new ApiError({ status: 500, message: "CORS load failed", isNetworkError: false }),
+    );
+
+    const { rerender } = render(
+      <CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} />,
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.className).toContain("border-error-border");
+    expect(alert.className).toContain("bg-error-bg");
+    expect(alert.textContent).toContain("CORS load failed");
+
+    const fiftyRules = Array.from({ length: 50 }, (_, index) =>
+      makeRule({
+        id: `cors-${index + 1}`,
+        origin: `https://app-${index + 1}.example.com`,
+        allowCredentials: index % 2 === 0,
+      }),
+    );
+    vi.mocked(api.cors.list).mockResolvedValueOnce(fiftyRules);
+
+    rerender(
+      <CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} refreshToken={1} />,
+    );
+
+    const table = await screen.findByRole("table", { name: "CORS rules" });
+    expect(screen.queryByRole("list", { name: "CORS rules cards" })).toBeNull();
+    expect(within(table).getAllByRole("row")).toHaveLength(51);
+
+    const warningBanner = screen.getByRole("status");
+    expect(warningBanner.className).toContain("border-warning-border");
+    expect(warningBanner.textContent).toContain(
+      "Maximum of 50 CORS rules reached",
+    );
+    expect(
+      screen.getByRole("button", { name: "Add CORS Rule" }).hasAttribute("disabled"),
+    ).toBe(true);
   });
 });

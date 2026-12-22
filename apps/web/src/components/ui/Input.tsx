@@ -74,7 +74,7 @@ export function Input({
           aria-invalid={isInvalid}
           aria-describedby={describedBy}
           className={joinClasses(
-            "h-9 w-full border bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+            "h-9 w-full rounded-control border bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50",
             error
               ? "border-error focus:border-error"
               : "border-border-strong focus:border-primary",

@@ -14,9 +14,11 @@ import { useRouter } from "next/navigation";
 
 import type { Project } from "../../lib/api";
 import { useSession } from "../../lib/auth-client";
+import { Alert } from "../ui/Alert";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { DeleteProjectDialog } from "../projects/DeleteProjectDialog";
 import { RenameProjectDialog } from "../projects/RenameProjectDialog";
+import { AppInitScreen } from "./AppInitScreen";
 import { MobileNav } from "./MobileNav";
 import { ProjectProvider } from "./ProjectProvider";
 import {
@@ -125,7 +127,7 @@ function AuthenticatedShell({ user, children }: AuthenticatedShellProps) {
       <div className="min-h-screen bg-background text-foreground">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-background"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-primary-foreground"
         >
           Skip to main content
         </a>
@@ -209,36 +211,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [isPending, session, error, router]);
 
   if (isPending) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-        <div role="status" className="text-sm font-medium text-muted-foreground">
-          Loading session...
-        </div>
-      </div>
-    );
+    return <AppInitScreen message="Loading session..." />;
   }
 
   if (error) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-        <div
-          role="alert"
-          className="w-full max-w-md border border-error/40 bg-error/10 p-6 text-center text-sm text-error clip-angular"
-        >
-          Failed to verify session. Please try refreshing or signing in again.
-        </div>
+        <Alert
+          variant="error"
+          className="w-full max-w-md"
+          description="Failed to verify session. Please try refreshing or signing in again."
+        />
       </div>
     );
   }
 
   if (!session?.user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-        <div role="status" className="text-sm font-medium text-muted-foreground">
-          Redirecting to sign in...
-        </div>
-      </div>
-    );
+    return <AppInitScreen message="Redirecting to sign in..." />;
   }
 
   return (

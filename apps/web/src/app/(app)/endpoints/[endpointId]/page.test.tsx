@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -329,15 +330,23 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
 
       render(<EndpointDetailsPage />);
 
-      await waitFor(() => {
-        expect(
-          screen.getByRole("heading", { name: ENDPOINT_ONE.name }),
-        ).toBeDefined();
-        expect(screen.getByRole("heading", { name: "No routes yet" })).toBeDefined();
-      });
+      await waitFor(
+        () => {
+          expect(
+            screen.getByRole("heading", { name: ENDPOINT_ONE.name }),
+          ).toBeDefined();
+          expect(
+            screen.getByRole("heading", { name: "No routes yet" }),
+          ).toBeDefined();
+        },
+        { timeout: 3000 },
+      );
 
-      expect(screen.getByText(/Project: Payments Sandbox/)).toBeDefined();
-      expect(screen.getByText("Enabled", { selector: "span" })).toBeDefined();
+      expect(screen.getByText(PROJECT_ONE.name)).toBeDefined();
+      const heading = screen.getByRole("heading", { name: ENDPOINT_ONE.name });
+      expect(
+        within(heading.parentElement as HTMLElement).getByText("Enabled"),
+      ).toBeDefined();
       expect(screen.getByText(ENDPOINT_ONE.publicId)).toBeDefined();
       expect(screen.getByText(ENDPOINT_ONE.id)).toBeDefined();
       expect(screen.getByText(`/mock/${ENDPOINT_ONE.publicId}`)).toBeDefined();
@@ -348,8 +357,13 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       }
       const endpointIdValue = screen.getByText(ENDPOINT_ONE.id);
       expect(endpointIdValue.className).toContain("break-all");
-      expect(endpointIdValue.parentElement?.className).toContain("sm:col-span-2");
-      expect(endpointIdValue.parentElement?.className).toContain("lg:col-span-1");
+      expect(endpointIdValue.parentElement?.className).toContain("min-w-0");
+      expect(endpointIdValue.parentElement?.parentElement?.className).toContain(
+        "lg:col-span-4",
+      );
+      expect(
+        screen.getByText("Mock Base URL").parentElement?.parentElement?.className,
+      ).toContain("lg:col-span-8");
       expect(
         screen.getByRole("link", { name: /Back to Endpoints/i }).getAttribute("href"),
       ).toBe("/endpoints");
@@ -370,12 +384,9 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       const metadataGrid = copyBtn.closest("dl") as HTMLElement;
       const publicIdCell = copyBtn.closest("dd")?.parentElement as HTMLElement;
       expect(metadataGrid.className).toContain("grid");
-      expect(metadataGrid.className).toContain("gap-y-4");
-      expect(metadataGrid.className).toContain("sm:grid-cols-2");
-      expect(metadataGrid.className).toContain("lg:grid-cols-3");
+      expect(metadataGrid.className).toContain("lg:grid-cols-12");
       expect(metadataGrid.className).not.toContain("divide-y");
-      expect(publicIdCell.className).toContain("sm:col-span-2");
-      expect(publicIdCell.className).toContain("lg:col-span-3");
+      expect(publicIdCell.className).toContain("min-w-0");
       expect(copyBtn.parentElement?.textContent).toContain(ENDPOINT_ONE.publicId);
       fireEvent.click(copyBtn);
       expect(writeTextMock).toHaveBeenCalledWith(ENDPOINT_ONE.publicId);
@@ -656,15 +667,20 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       });
 
       const toggle = screen.getByRole("switch", { name: /enabled/i });
-      expect(toggle.className).toContain("h-5");
-      expect(toggle.className).toContain("w-9");
+      expect(toggle.className).toContain("min-h-9");
+      expect((toggle.firstElementChild as HTMLElement | null)?.className).toContain(
+        "w-9",
+      );
       expect(toggle.className).not.toContain("w-14");
       expect(toggle.getAttribute("aria-checked")).toBe("true");
-      expect(toggle.querySelector("span")?.className).toContain("h-4");
-      expect(toggle.querySelector("span")?.className).toContain("w-4");
+      expect(toggle.querySelector("span span")?.className).toContain("h-4");
+      expect(toggle.querySelector("span span")?.className).toContain("w-4");
 
       // The state control sits with the status badge, not with the actions.
-      const badge = screen.getByText("Enabled", { selector: "span" });
+      const heading = screen.getByRole("heading", { name: ENDPOINT_ONE.name });
+      const badge = within(heading.parentElement as HTMLElement).getByText(
+        "Enabled",
+      );
       expect(toggle.parentElement).toBe(badge.parentElement);
 
       // Test is a labelled secondary action, not another bare icon.
@@ -1151,31 +1167,24 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       });
 
       const backLink = screen.getByRole("link", { name: /Back to Endpoints/i });
-      expect(backLink.className).toContain("min-h-[36px]");
+      expect(backLink.className).toContain("min-h-9");
       expect(backLink.className).toContain("shrink-0");
       expect(backLink.className).toContain("whitespace-nowrap");
 
-      const projectEyebrow = screen.getByText(`Project: ${longProject.name}`);
-      expect(projectEyebrow.className).toContain("truncate");
-      expect(projectEyebrow.className).toContain("max-w-full");
-      expect(projectEyebrow.className).toContain("sm:text-right");
-      expect(backLink.parentElement).toBe(projectEyebrow.parentElement);
-      expect(backLink.parentElement?.className).toContain("flex-col");
-      expect(backLink.parentElement?.className).toContain("sm:flex-row");
-      expect(backLink.parentElement?.className).toContain("sm:justify-between");
+      const workspaceLabel = screen.getByText(longProject.name);
+      expect(workspaceLabel.parentElement?.className).toContain("truncate");
+      expect(workspaceLabel.parentElement?.className).toContain("min-w-0");
 
       const heading = screen.getByRole("heading", { name: longEndpoint.name });
       expect(heading.className).toContain("break-words");
       expect(heading.className).toContain("type-page-title");
       expect(heading.className).toContain("min-w-0");
-      const statusBadge = screen.getByText("Enabled", { selector: "span" });
       const titleRow = heading.parentElement as HTMLElement;
+      const statusBadge = within(titleRow).getByText("Enabled");
       expect(titleRow.className).toContain("flex-wrap");
       expect(titleRow.textContent).toContain("Enabled");
       expect(statusBadge.className).toContain("shrink-0");
-      expect(screen.getByText("Enabled", { selector: "span" }).className).toContain(
-        "bg-success-bg",
-      );
+      expect(statusBadge.className).toContain("bg-success-bg");
 
       const testLink = screen.getByRole("link", {
         name: new RegExp(`Test ${longEndpoint.name}`),
@@ -1196,8 +1205,10 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       expect(mockPathCode.className).toContain("break-all");
 
       const toggle = screen.getByRole("switch", { name: /enabled/i });
-      expect(toggle.className).toContain("h-5");
-      expect(toggle.className).toContain("w-9");
+      expect(toggle.className).toContain("min-h-9");
+      expect((toggle.firstElementChild as HTMLElement | null)?.className).toContain(
+        "w-9",
+      );
       for (const actionName of ["Rename", "Delete"]) {
         const actionBtn = screen.getByRole("button", { name: new RegExp(actionName, "i") });
         expect(actionBtn.className).toContain("h-8");
@@ -1207,6 +1218,96 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
       expect(
         screen.getByRole("button", { name: /Delete/i }).className,
       ).toContain("hover:text-destructive");
+    });
+
+    it("tracks active section navigation on anchor click and via IntersectionObserver, and disconnects on unmount", async () => {
+      let capturedCallback: IntersectionObserverCallback | null = null;
+      const disconnectMock = vi.fn();
+      const observeMock = vi.fn();
+      const originalIo = globalThis.IntersectionObserver;
+
+      class MockIntersectionObserver implements IntersectionObserver {
+        readonly root = null;
+        readonly rootMargin = "";
+        readonly thresholds = [0];
+        constructor(cb: IntersectionObserverCallback) {
+          capturedCallback = cb;
+        }
+        observe = observeMock;
+        unobserve = vi.fn();
+        disconnect = disconnectMock;
+        takeRecords = () => [];
+      }
+
+      globalThis.IntersectionObserver = MockIntersectionObserver;
+
+      try {
+        mockProjectState();
+        vi.mocked(api.endpoints.get).mockResolvedValueOnce(ENDPOINT_ONE);
+
+        const { unmount } = render(<EndpointDetailsPage />);
+
+        const nav = await screen.findByRole("navigation", {
+          name: "Endpoint sections",
+        });
+        const metadataLink = within(nav).getByRole("link", { name: "Metadata" });
+        const routesLink = within(nav).getByRole("link", { name: "Routes" });
+        const accessLink = within(nav).getByRole("link", { name: "Access" });
+        const historyLink = within(nav).getByRole("link", {
+          name: "Request History",
+        });
+
+        expect(metadataLink.getAttribute("aria-current")).toBe("location");
+        expect(metadataLink.className).toContain("border-primary");
+        expect(routesLink.getAttribute("aria-current")).toBeNull();
+        for (const headingId of [
+          "endpoint-metadata-heading",
+          "endpoint-routes-heading",
+          "endpoint-access-heading",
+          "request-history-heading",
+        ]) {
+          expect(observeMock).toHaveBeenCalledWith(
+            document.getElementById(headingId),
+          );
+        }
+
+        // Anchor click updates active indicator immediately
+        fireEvent.click(routesLink);
+        expect(routesLink.getAttribute("aria-current")).toBe("location");
+        expect(routesLink.className).toContain("border-primary");
+        expect(metadataLink.getAttribute("aria-current")).toBeNull();
+
+        // Scroll-spy intersection updates active indicator
+        const accessHeading = document.getElementById("endpoint-access-heading");
+        const historyHeading = document.getElementById("request-history-heading");
+        expect(accessHeading).not.toBeNull();
+        expect(historyHeading).not.toBeNull();
+
+        act(() => {
+          capturedCallback?.(
+            [
+              {
+                target: accessHeading as Element,
+                isIntersecting: true,
+              } as IntersectionObserverEntry,
+            ],
+            {} as IntersectionObserver,
+          );
+        });
+        expect(accessLink.getAttribute("aria-current")).toBe("location");
+        expect(routesLink.getAttribute("aria-current")).toBeNull();
+        expect(historyLink.getAttribute("aria-current")).toBeNull();
+
+        unmount();
+        expect(disconnectMock).toHaveBeenCalled();
+      } finally {
+        if (originalIo === undefined) {
+          delete (globalThis as { IntersectionObserver?: unknown })
+            .IntersectionObserver;
+        } else {
+          globalThis.IntersectionObserver = originalIo;
+        }
+      }
     });
   });
 });

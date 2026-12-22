@@ -230,4 +230,50 @@ describe("ResponseInspector", () => {
       }
     }
   });
+
+  it("uses square panel surfaces, technical labels, hairline metric summary, bg-surface-inset tabIndex=0 body, and Alert errors", () => {
+    const { rerender } = render(
+      <ResponseInspector
+        result={{
+          outcome: "http_error",
+          statusCode: 502,
+          statusText: "Bad Gateway",
+          headers: [{ name: "x-test", value: "1" }],
+          body: '{"error":"upstream"}',
+          durationMs: 25,
+          error: "Upstream failure",
+        }}
+      />,
+    );
+
+    const heading = screen.getByRole("heading", { name: "Execution Result" });
+    expect(heading.className).toContain("type-section-title");
+    expect(screen.queryByText(/02 Response Inspector/)).toBeNull();
+
+    const section = heading.closest("section") as HTMLElement;
+    expect(section.className).not.toContain("clip-angular");
+
+    const statusTerm = screen.getByText("Status");
+    expect(statusTerm.className).toContain("type-technical-label");
+    expect(statusTerm.closest("dl")?.className).toContain("divide-border");
+
+    const headersHeading = screen.getByRole("heading", {
+      name: "Response Headers",
+    });
+    expect(headersHeading.className).toContain("type-technical-label");
+
+    const body = screen.getByLabelText("Response body");
+    expect(body.getAttribute("tabindex")).toBe("0");
+    expect(body.className).toContain("bg-surface-inset");
+    expect(body.className).not.toContain("bg-background");
+
+    const resultAlert = screen.getByRole("alert");
+    expect(resultAlert.className).toContain("border-error-border");
+    expect(resultAlert.className).toContain("bg-error-bg");
+
+    rerender(<ResponseInspector result={null} error="Request failed" />);
+    const topAlert = screen.getByRole("alert");
+    expect(topAlert.className).toContain("border-error-border");
+    expect(topAlert.className).toContain("bg-error-bg");
+  });
 });

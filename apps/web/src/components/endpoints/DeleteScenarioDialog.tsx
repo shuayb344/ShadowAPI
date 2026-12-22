@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api, isApiError, type Scenario } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 
@@ -172,7 +173,7 @@ export function DeleteScenarioDialog({
       }
     >
       <div className="space-y-4">
-        <div className="space-y-2 border border-error/40 bg-error/10 p-3 text-xs text-foreground">
+        <div className="space-y-2 border border-error-border bg-error-bg p-3 text-xs text-foreground">
           <p>
             You are about to permanently delete{" "}
             <span className="font-mono font-semibold text-error">
@@ -187,12 +188,11 @@ export function DeleteScenarioDialog({
         </div>
 
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
       </div>
     </Dialog>

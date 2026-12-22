@@ -21,8 +21,10 @@ import {
 } from "lucide-react";
 
 import { DeleteAccountDialog } from "../../../components/account/DeleteAccountDialog";
+import { Alert } from "../../../components/ui/Alert";
 import { Button } from "../../../components/ui/Button";
 import { Input } from "../../../components/ui/Input";
+import { Skeleton } from "../../../components/ui/Skeleton";
 import { useTheme } from "../../../components/theme/ThemeProvider";
 import {
   changePassword,
@@ -34,10 +36,7 @@ import {
   ACTIVE_PROJECT_STORAGE_KEY,
 } from "../../../components/shell/ProjectProvider";
 import { SIDEBAR_STORAGE_KEY } from "../../../components/shell/Sidebar";
-import {
-  THEME_STORAGE_KEY,
-  type ThemePreference,
-} from "../../../lib/theme";
+import type { ThemePreference } from "../../../lib/theme";
 import { getUserInitials } from "../../../lib/user-initials";
 
 function clearFrontendState(): void {
@@ -81,17 +80,17 @@ function SectionCard({
     <section
       id={id}
       aria-labelledby={`${id}-heading`}
-      className={`clip-angular scroll-mt-24 border border-border bg-surface ${className}`}
+      className={`scroll-mt-24 border border-border bg-surface ${className}`}
     >
-      <div className="border-b border-border px-5 py-4 sm:px-6">
+      <div className="border-b border-border px-5 py-4">
         <h2
           id={`${id}-heading`}
-          className="font-display text-base font-semibold text-foreground"
+          className="type-section-title text-foreground"
         >
           {title}
         </h2>
         {description ? (
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+          <p className="type-supporting mt-1 max-w-3xl">
             {description}
           </p>
         ) : null}
@@ -145,7 +144,7 @@ function AppearanceSection() {
       title="Appearance"
       description="Choose how ShadowAPI looks. Your choice applies everywhere and is saved on this device."
     >
-      <div className="px-5 py-4 sm:px-6">
+      <div className="p-5">
         <div
           role="radiogroup"
           aria-labelledby={`${groupId}-label`}
@@ -164,16 +163,16 @@ function AppearanceSection() {
                 aria-checked={selected}
                 disabled={!mounted}
                 onClick={() => setPreference(option.value)}
-                className={`clip-angular-sm relative flex flex-col items-start gap-3 border px-4 py-3.5 text-left transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 ${
+                className={`rounded-control relative flex cursor-pointer flex-col items-start gap-3 border px-4 py-3.5 text-left transition-colors duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-60 ${
                   selected
-                    ? "border-primary bg-primary/10 dark:bg-primary/10"
-                    : "border-border bg-surface-elevated hover:border-border-strong hover:bg-surface dark:hover:bg-surface"
+                    ? "border-primary bg-surface-elevated"
+                    : "border-border bg-surface hover:bg-surface-hover"
                 }`}
               >
                 <span
                   aria-hidden="true"
                   className={
-                    selected ? "text-primary" : "text-muted-foreground"
+                    selected ? "text-accent" : "text-muted-foreground"
                   }
                 >
                   {option.icon}
@@ -181,7 +180,7 @@ function AppearanceSection() {
                 <span>
                   <span
                     className={`block text-sm font-semibold ${
-                      selected ? "text-primary" : "text-foreground"
+                      selected ? "text-accent" : "text-foreground"
                     }`}
                   >
                     {option.label}
@@ -193,7 +192,7 @@ function AppearanceSection() {
                 {selected ? (
                   <span
                     aria-hidden="true"
-                    className="absolute top-3 right-3 inline-flex items-center justify-center rounded-full bg-primary p-0.5 text-background"
+                    className="absolute top-3 right-3 inline-flex items-center justify-center rounded-full bg-primary p-0.5 text-primary-foreground"
                   >
                     <Check className="h-3 w-3" strokeWidth={2.5} />
                   </span>
@@ -202,7 +201,7 @@ function AppearanceSection() {
             );
           })}
         </div>
-        <p role="status" className="mt-3 text-xs text-muted-foreground">
+        <p role="status" className="type-technical-label mt-3">
           {mounted
             ? `Current appearance: ${resolvedTheme === "dark" ? "Dark" : "Light"}`
             : "Loading appearance preference..."}
@@ -327,9 +326,9 @@ function SecuritySection() {
       title="Security"
       description="Security options that ShadowAPI supports for your account."
     >
-      <div className="space-y-5 px-5 py-4 sm:px-6">
+      <div className="space-y-5 p-5">
         <div>
-          <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-foreground">
+          <h3 className="type-card-title flex items-center gap-2 text-foreground">
             <KeyRound
               aria-hidden="true"
               className="h-4 w-4 text-muted-foreground"
@@ -337,7 +336,7 @@ function SecuritySection() {
             />
             Password
           </h3>
-          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+          <p className="type-supporting mt-1 max-w-xl">
             Change the password you use to sign in with your email.
           </p>
 
@@ -382,20 +381,10 @@ function SecuritySection() {
             />
 
             {errorMessage ? (
-              <p
-                role="alert"
-                className="border border-error/40 bg-error/10 px-3 py-2 text-sm text-error"
-              >
-                {errorMessage}
-              </p>
+              <Alert variant="error" description={errorMessage} />
             ) : null}
             {successMessage ? (
-              <p
-                role="status"
-                className="border border-success/40 bg-success/10 px-3 py-2 text-sm text-success"
-              >
-                {successMessage}
-              </p>
+              <Alert variant="success" description={successMessage} />
             ) : null}
 
             <Button
@@ -411,7 +400,7 @@ function SecuritySection() {
         </div>
 
         <div className="border-t border-border pt-5">
-          <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-foreground">
+          <h3 className="type-card-title flex items-center gap-2 text-foreground">
             <ShieldCheck
               aria-hidden="true"
               className="h-4 w-4 text-muted-foreground"
@@ -419,20 +408,20 @@ function SecuritySection() {
             />
             Sign-in methods
           </h3>
-          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+          <p className="type-supporting mt-1 max-w-xl">
             Methods linked to this account. You can only use methods shown
             here.
           </p>
 
           {accountsError ? (
-            <p
+            <Alert
+              variant="info"
               role="alert"
-              className="mt-3.5 max-w-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-muted-foreground"
-            >
-              {accountsError}
-            </p>
+              className="mt-3.5 max-w-xl"
+              description={accountsError}
+            />
           ) : (
-            <dl className="w-full divide-y divide-border border-y border-border">
+            <dl className="mt-3.5 w-full divide-y divide-border border-y border-border">
               <div className="flex items-center justify-between gap-4 py-3">
                 <div className="min-w-0">
                   <dt className="text-sm font-medium text-foreground">
@@ -481,14 +470,9 @@ function SecuritySection() {
 
 function SettingsHeader() {
   return (
-    <header className="border-b border-border pb-4">
-      <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
-        Settings
-      </p>
-      <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-        Account Settings
-      </h1>
-      <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
+    <header className="border-b border-border pb-6">
+      <h1 className="type-page-title text-foreground">Account Settings</h1>
+      <p className="type-supporting mt-2 max-w-2xl">
         Manage your account, appearance, and security preferences.
       </p>
     </header>
@@ -521,12 +505,18 @@ export default function SettingsPage() {
     return (
       <div className={SETTINGS_PAGE_CLASS}>
         <SettingsHeader />
-        <section className="clip-angular border border-border bg-surface p-5 sm:p-6">
-          <div
-            role="status"
-            className="text-sm font-medium text-muted-foreground"
-          >
-            Loading account...
+        <section role="status" className="space-y-6">
+          <span className="sr-only">Loading account...</span>
+          <div className="flex items-center gap-4 border border-border bg-surface p-5">
+            <Skeleton rounded="full" className="h-12 w-12 shrink-0" />
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3.5 w-48" />
+            </div>
+          </div>
+          <div className="border border-border bg-surface p-5 space-y-3">
+            <Skeleton className="h-5 w-28" />
+            <Skeleton className="h-20 w-full" />
           </div>
         </section>
       </div>
@@ -537,12 +527,11 @@ export default function SettingsPage() {
     return (
       <div className={SETTINGS_PAGE_CLASS}>
         <SettingsHeader />
-        <section className="clip-angular border border-border bg-surface p-5 sm:p-6">
-          <p className="text-sm text-muted-foreground">
-            Account information is unavailable. Sign in again to manage your
-            account.
-          </p>
-        </section>
+        <Alert
+          variant="warning"
+          role="status"
+          description="Account information is unavailable. Sign in again to manage your account."
+        />
       </div>
     );
   }
@@ -557,18 +546,18 @@ export default function SettingsPage() {
           title="General"
           description="Your account information."
         >
-          <div className="flex items-center gap-4 px-5 py-5 sm:px-6">
+          <div className="flex items-center gap-4 p-5">
             <div
               aria-hidden="true"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-surface-elevated font-display text-base font-bold text-primary"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-display text-base font-bold text-accent"
             >
               {initials}
             </div>
             <div className="min-w-0">
-              <p className="truncate font-display text-lg font-semibold leading-tight text-foreground">
+              <p className="truncate font-sans text-base font-semibold leading-tight text-foreground">
                 {displayName}
               </p>
-              <p className="mt-1 min-w-0 break-all font-mono text-sm text-muted-foreground">
+              <p className="type-code mt-1 min-w-0 break-all text-muted-foreground">
                 {email}
               </p>
             </div>
@@ -582,13 +571,13 @@ export default function SettingsPage() {
         <section
           id="danger-zone"
           aria-labelledby="danger-zone-heading"
-          className="clip-angular scroll-mt-24 border border-error/35 bg-error/[0.04] px-5 py-5 sm:px-6"
+          className="scroll-mt-24 border-t border-error-border bg-error-bg px-5 py-5"
         >
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0 max-w-2xl">
               <h2
                 id="danger-zone-heading"
-                className="flex items-center gap-2 font-display text-base font-semibold text-error"
+                className="type-section-title flex items-center gap-2 text-destructive"
               >
                 <TriangleAlert
                   aria-hidden="true"
@@ -597,7 +586,7 @@ export default function SettingsPage() {
                 />
                 Danger Zone
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              <p className="type-supporting mt-2 leading-relaxed">
                 Deleting your account permanently removes your account and all
                 associated projects and resources. This includes projects,
                 endpoints, routes, conditional scenarios, API keys, CORS

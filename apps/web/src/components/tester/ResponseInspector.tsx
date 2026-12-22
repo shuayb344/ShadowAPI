@@ -1,6 +1,7 @@
 "use client";
 
 import type { TestMockExecutionResult, TestMockOutcome } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Badge, type BadgeVariant } from "../ui/Badge";
 
 export interface ResponseInspectorProps {
@@ -75,23 +76,18 @@ export function ResponseInspector({
   return (
     <section
       aria-labelledby="response-inspector-heading"
-      className="clip-angular-lg flex flex-col gap-5 border border-border bg-surface p-6"
+      className="flex flex-col gap-5 border border-border bg-surface p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
-        <div>
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
-            02 Response Inspector
-          </p>
-          <h2
-            id="response-inspector-heading"
-            className="mt-1 font-display text-lg font-semibold text-foreground"
-          >
-            Execution Result
-          </h2>
-        </div>
+        <h2
+          id="response-inspector-heading"
+          className="type-section-title text-foreground"
+        >
+          Execution Result
+        </h2>
 
         {result && outcomeDisplay && (
-          <Badge variant={outcomeDisplay.variant} className="clip-angular-sm">
+          <Badge variant={outcomeDisplay.variant}>
             {outcomeDisplay.label}
           </Badge>
         )}
@@ -105,18 +101,13 @@ export function ResponseInspector({
           Executing test request...
         </div>
       ) : error ? (
-        <div
-          role="alert"
-          className="border border-error/50 bg-error/10 p-4 text-sm text-error"
-        >
-          {error}
-        </div>
+        <Alert variant="error" description={error} />
       ) : !result ? (
-        <div className="border border-border bg-surface-elevated p-8 text-center">
-          <h3 className="font-display text-base font-semibold text-foreground">
+        <div className="py-8 text-center">
+          <h3 className="type-card-title text-foreground">
             No response yet
           </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          <p className="type-supporting mx-auto mt-1 max-w-md">
             Configure a mock request and send it to inspect status codes,
             response headers, formatted bodies, total duration, and simulation
             errors.
@@ -124,9 +115,9 @@ export function ResponseInspector({
         </div>
       ) : (
         <div className="space-y-5">
-          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="border border-border bg-surface-elevated px-4 py-3">
-              <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+          <dl className="grid grid-cols-1 divide-y divide-border border-y border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <div className="py-3 sm:px-4 sm:first:pl-0 sm:last:pr-0">
+              <dt className="type-technical-label">
                 Status
               </dt>
               <dd className="mt-1 font-mono text-sm font-semibold text-foreground">
@@ -138,17 +129,17 @@ export function ResponseInspector({
               </dd>
             </div>
 
-            <div className="border border-border bg-surface-elevated px-4 py-3">
-              <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+            <div className="py-3 sm:px-4 sm:first:pl-0 sm:last:pr-0">
+              <dt className="type-technical-label">
                 Outcome
               </dt>
-              <dd className="mt-1 font-mono text-sm font-medium text-foreground">
+              <dd className="mt-1 font-sans text-sm font-medium text-foreground">
                 {outcomeDisplay?.label}
               </dd>
             </div>
 
-            <div className="border border-border bg-surface-elevated px-4 py-3">
-              <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+            <div className="py-3 sm:px-4 sm:first:pl-0 sm:last:pr-0">
+              <dt className="type-technical-label">
                 Total Duration
               </dt>
               <dd className="mt-1 font-mono text-sm font-semibold text-foreground">
@@ -158,41 +149,36 @@ export function ResponseInspector({
           </dl>
 
           {result.error && (
-            <div
-              role="alert"
-              className="border border-error/50 bg-error/10 px-4 py-3 text-sm text-error"
-            >
-              {result.error}
-            </div>
+            <Alert variant="error" description={result.error} />
           )}
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              <h3 className="type-technical-label">
                 Response Headers
               </h3>
-              <span className="font-mono text-xs text-muted-foreground">
+              <span className="type-technical-label">
                 {NUMBER_FORMATTER.format(result.headers.length)}{" "}
                 {result.headers.length === 1 ? "header" : "headers"}
               </span>
             </div>
 
             {result.headers.length === 0 ? (
-              <div className="border border-border bg-surface-elevated px-4 py-3 text-xs text-muted-foreground">
+              <div className="border-y border-border py-3 text-xs text-muted-foreground">
                 No response headers returned.
               </div>
             ) : (
-              <div className="overflow-x-auto border border-border">
+              <div className="shadowapi-scrollbar overflow-x-auto border border-border">
                 <table
                   aria-label="Response headers"
                   className="w-full border-collapse text-left font-mono text-xs"
                 >
                   <thead>
-                    <tr className="border-b border-border bg-surface-elevated text-[11px] uppercase tracking-wider text-muted-foreground">
-                      <th scope="col" className="px-4 py-2.5 font-medium">
+                    <tr className="border-b border-border bg-surface-elevated text-left">
+                      <th scope="col" className="type-technical-label px-4 py-2.5 font-semibold">
                         Name
                       </th>
-                      <th scope="col" className="px-4 py-2.5 font-medium">
+                      <th scope="col" className="type-technical-label px-4 py-2.5 font-semibold">
                         Value
                       </th>
                     </tr>
@@ -216,7 +202,7 @@ export function ResponseInspector({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              <h3 className="type-technical-label">
                 Response Body
               </h3>
               {formattedBody && (
@@ -227,17 +213,18 @@ export function ResponseInspector({
             </div>
 
             {result.body === null ? (
-              <div className="border border-border bg-surface-elevated px-4 py-4 text-xs text-muted-foreground">
+              <div className="border-y border-border py-4 text-xs text-muted-foreground">
                 No response body (empty or suppressed).
               </div>
             ) : result.body === "" ? (
-              <div className="border border-border bg-surface-elevated px-4 py-4 text-xs text-muted-foreground">
+              <div className="border-y border-border py-4 text-xs text-muted-foreground">
                 Empty response body (0 bytes).
               </div>
             ) : (
               <pre
                 aria-label="Response body"
-                className="shadowapi-scrollbar max-h-96 overflow-auto border border-border bg-background p-4 font-mono text-xs text-foreground"
+                tabIndex={0}
+                className="shadowapi-scrollbar max-h-96 overflow-auto border border-border bg-surface-inset p-4 font-mono text-xs text-foreground"
               >
                 <code>{formattedBody?.text}</code>
               </pre>

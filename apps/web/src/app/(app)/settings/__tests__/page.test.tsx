@@ -420,4 +420,80 @@ describe("SettingsPage", () => {
     });
     expect(screen.queryByText("Your password was changed.")).toBeNull();
   });
+
+  it("uses open header typography, square sections, rounded-control theme cards, Alert feedback, and unframed Danger Zone band", async () => {
+    mockSession({ name: "Jane Doe", email: EMAIL });
+    vi.mocked(changePassword)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { message: "Invalid current password" },
+      } as never)
+      .mockResolvedValueOnce({ data: { status: true }, error: null });
+
+    renderSettings();
+
+    const pageHeading = screen.getByRole("heading", {
+      level: 1,
+      name: "Account Settings",
+    });
+    expect(pageHeading.className).toContain("type-page-title");
+    expect(pageHeading.closest("header")?.className).toContain("border-b");
+    expect(screen.queryByText("Settings")).toBeNull();
+
+    for (const title of ["General", "Appearance", "Security"]) {
+      const heading = screen.getByRole("heading", { name: title });
+      expect(heading.className).toContain("type-section-title");
+      const section = heading.closest("section") as HTMLElement;
+      expect(section.className).not.toContain("clip-angular");
+      expect(section.className).toContain("border-border");
+      expect(section.className).toContain("bg-surface");
+    }
+
+    const darkRadio = screen.getByRole("radio", { name: /Dark/ });
+    expect(darkRadio.className).toContain("rounded-control");
+    expect(darkRadio.className).toContain("hover:bg-surface-hover");
+    expect(darkRadio.className).not.toContain("clip-angular");
+    expect(darkRadio.className).not.toContain("hover:border-border-strong");
+
+    fireEvent.click(darkRadio);
+    expect(darkRadio.className).toContain("bg-surface-elevated");
+    expect(darkRadio.className).not.toContain("bg-primary/10");
+
+    const dangerHeading = screen.getByRole("heading", { name: "Danger Zone" });
+    const dangerSection = dangerHeading.closest("section") as HTMLElement;
+    expect(dangerSection.className).toContain("border-t");
+    expect(dangerSection.className).toContain("border-error-border");
+    expect(dangerSection.className).toContain("bg-error-bg");
+    expect(dangerSection.className).not.toContain("clip-angular");
+
+    fireEvent.change(screen.getByLabelText(/^Current password/), {
+      target: { value: "wrong" },
+    });
+    fireEvent.change(screen.getByLabelText(/^New password/), {
+      target: { value: "new-password-123" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Confirm new password/), {
+      target: { value: "new-password-123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change Password" }));
+
+    const errorAlert = await screen.findByRole("alert");
+    expect(errorAlert.className).toContain("border-error-border");
+    expect(errorAlert.className).toContain("bg-error-bg");
+
+    fireEvent.change(screen.getByLabelText(/^Current password/), {
+      target: { value: "correct-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change Password" }));
+
+    await waitFor(() => {
+      const statuses = screen.getAllByRole("status");
+      const successAlert = statuses.find((el) =>
+        el.textContent?.includes("Your password was changed."),
+      );
+      expect(successAlert).toBeDefined();
+      expect(successAlert?.className).toContain("border-success-border");
+      expect(successAlert?.className).toContain("bg-success-bg");
+    });
+  });
 });

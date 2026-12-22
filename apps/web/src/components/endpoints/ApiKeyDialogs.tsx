@@ -15,6 +15,7 @@ import {
   type ApiKey,
   type CreatedApiKey,
 } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Input } from "../ui/Input";
@@ -247,12 +248,11 @@ export function CreateApiKeyDialog({
         className="space-y-4"
       >
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
 
         <Input
@@ -365,7 +365,7 @@ export function ApiKeySecretDialog({
       }
     >
       <div className="space-y-4">
-        <div className="border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+        <div className="border border-warning-border bg-warning-bg px-3 py-2 text-xs text-foreground">
           <p className="font-medium text-warning">
             This secret is shown only once.
           </p>
@@ -570,7 +570,7 @@ export function RevokeApiKeyDialog({
       }
     >
       <div className="space-y-4">
-        <div className="space-y-2 border border-error/40 bg-error/10 p-3 text-xs text-foreground">
+        <div className="space-y-2 border border-error-border bg-error-bg p-3 text-xs text-foreground">
           <p>
             You are about to revoke{" "}
             <span className="font-mono font-semibold text-error">
@@ -594,12 +594,11 @@ export function RevokeApiKeyDialog({
         </div>
 
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
       </div>
     </Dialog>
@@ -762,7 +761,7 @@ export function DeleteApiKeyDialog({
       }
     >
       <div className="space-y-4">
-        <div className="space-y-2 border border-error/40 bg-error/10 p-3 text-xs text-foreground">
+        <div className="space-y-2 border border-error-border bg-error-bg p-3 text-xs text-foreground">
           <p>
             You are about to delete{" "}
             <span className="font-mono font-semibold text-error">
@@ -788,12 +787,11 @@ export function DeleteApiKeyDialog({
         </div>
 
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
       </div>
     </Dialog>

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { api, isApiError } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Input } from "../ui/Input";
@@ -262,21 +263,20 @@ export function CreateCorsRuleDialog({
         className="space-y-4"
       >
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
 
         {fieldError && (
-          <div
+          <Alert
+            variant="warning"
             role="alert"
-            className="border border-warning/50 bg-warning/10 px-3 py-2 text-xs text-warning"
-          >
-            {fieldError}
-          </div>
+            className="px-3 py-2 text-xs"
+            description={fieldError}
+          />
         )}
 
         <Input

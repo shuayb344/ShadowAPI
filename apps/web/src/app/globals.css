@@ -71,6 +71,11 @@
   --shadowapi-overlay: rgba(5, 7, 6, 0.45);
   --shadowapi-shadow-overlay: 0 24px 64px rgba(5, 7, 6, 0.28);
   --shadowapi-shadow-menu: 0 12px 32px rgba(5, 7, 6, 0.18);
+
+  /* Motion */
+  --shadowapi-duration-fast: 150ms;
+  --shadowapi-duration-base: 200ms;
+  --shadowapi-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :root.dark {
@@ -556,10 +561,232 @@
   .demo-row-enter,
   .demo-row-delay-1,
   .demo-row-delay-2,
-  .demo-cursor {
+  .demo-cursor,
+  .shadowapi-skeleton,
+  .shadowapi-menu-enter,
+  .shadowapi-init-trace,
+  .shadowapi-init-core,
+  .shadowapi-init-node,
+  .shadowapi-init-beam {
     animation: none !important;
     transition: none !important;
     opacity: 1 !important;
     transform: none !important;
+  }
+
+  .shadowapi-dialog-modal,
+  .shadowapi-drawer-right,
+  .shadowapi-drawer-left,
+  .shadowapi-dialog-modal::backdrop,
+  .shadowapi-drawer-right::backdrop,
+  .shadowapi-drawer-left::backdrop {
+    transition: none !important;
+  }
+}
+
+/*
+ * Authenticated application motion: restrained, action-driven, and
+ * reduced-motion safe. See DESIGN.md section 7.
+ */
+@keyframes shadowapi-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+@keyframes shadowapi-menu-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shadowapi-skeleton {
+    animation: shadowapi-skeleton-pulse 1.8s ease-in-out infinite;
+  }
+
+  .shadowapi-menu-enter {
+    animation: shadowapi-menu-enter var(--shadowapi-duration-fast) var(--shadowapi-ease-out) both;
+  }
+
+  .shadowapi-dialog-modal {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+    transition:
+      opacity var(--shadowapi-duration-fast) var(--shadowapi-ease-out),
+      transform var(--shadowapi-duration-fast) var(--shadowapi-ease-out);
+  }
+
+  .shadowapi-dialog-modal[open] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  .shadowapi-dialog-modal[open][data-state="closing"] {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+
+  .shadowapi-drawer-right {
+    opacity: 0;
+    transform: translateX(24px);
+    transition:
+      opacity var(--shadowapi-duration-base) var(--shadowapi-ease-out),
+      transform var(--shadowapi-duration-base) var(--shadowapi-ease-out);
+  }
+
+  .shadowapi-drawer-right[open] {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  .shadowapi-drawer-right[open][data-state="closing"] {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+
+  .shadowapi-drawer-left {
+    opacity: 0;
+    transform: translateX(-24px);
+    transition:
+      opacity var(--shadowapi-duration-base) var(--shadowapi-ease-out),
+      transform var(--shadowapi-duration-base) var(--shadowapi-ease-out);
+  }
+
+  .shadowapi-drawer-left[open] {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  .shadowapi-drawer-left[open][data-state="closing"] {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+
+  .shadowapi-dialog-modal::backdrop,
+  .shadowapi-drawer-right::backdrop,
+  .shadowapi-drawer-left::backdrop {
+    opacity: 0;
+    transition: opacity var(--shadowapi-duration-fast) var(--shadowapi-ease-out);
+  }
+
+  .shadowapi-dialog-modal[open]::backdrop,
+  .shadowapi-drawer-right[open]::backdrop,
+  .shadowapi-drawer-left[open]::backdrop {
+    opacity: 1;
+  }
+
+  .shadowapi-dialog-modal[open][data-state="closing"]::backdrop,
+  .shadowapi-drawer-right[open][data-state="closing"]::backdrop,
+  .shadowapi-drawer-left[open][data-state="closing"]::backdrop {
+    opacity: 0;
+  }
+
+  @starting-style {
+    .shadowapi-dialog-modal[open] {
+      opacity: 0;
+      transform: translateY(6px) scale(0.985);
+    }
+
+    .shadowapi-drawer-right[open] {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+
+    .shadowapi-drawer-left[open] {
+      opacity: 0;
+      transform: translateX(-24px);
+    }
+
+    .shadowapi-dialog-modal[open]::backdrop,
+    .shadowapi-drawer-right[open]::backdrop,
+    .shadowapi-drawer-left[open]::backdrop {
+      opacity: 0;
+    }
+  }
+}
+
+@keyframes shadowapi-init-trace {
+  0% {
+    stroke-dashoffset: 164;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes shadowapi-init-core {
+  0%,
+  100% {
+    fill-opacity: 0.16;
+  }
+  50% {
+    fill-opacity: 0.34;
+  }
+}
+
+@keyframes shadowapi-init-node {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes shadowapi-init-beam {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shadowapi-init-trace {
+    animation: shadowapi-init-trace 2s var(--shadowapi-ease-out) infinite;
+  }
+
+  .shadowapi-init-trace-delay-1 {
+    animation-delay: 240ms;
+  }
+
+  .shadowapi-init-trace-delay-2 {
+    animation-delay: 480ms;
+  }
+
+  .shadowapi-init-trace-delay-3 {
+    animation-delay: 720ms;
+  }
+
+  .shadowapi-init-core {
+    animation: shadowapi-init-core 2.2s ease-in-out infinite;
+  }
+
+  .shadowapi-init-node {
+    animation: shadowapi-init-node 2s ease-in-out infinite;
+  }
+
+  .shadowapi-init-beam {
+    animation: shadowapi-init-beam 1.5s var(--shadowapi-ease-out) infinite;
   }
 }

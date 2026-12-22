@@ -1,6 +1,12 @@
 "use client";
 
-import { Settings } from "lucide-react";
+import {
+  LayoutGrid,
+  Network,
+  PanelLeft,
+  Settings,
+  Terminal,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -41,59 +47,34 @@ export const SIDEBAR_TOPBAR_OFFSET_CLASSES = {
 
 function OverviewIcon() {
   return (
-    <svg
+    <LayoutGrid
       aria-hidden="true"
       focusable="false"
       className="h-4 w-4 shrink-0"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="square"
-    >
-      <rect x="3" y="3" width="6" height="6" />
-      <rect x="11" y="3" width="6" height="6" />
-      <rect x="3" y="11" width="6" height="6" />
-      <rect x="11" y="11" width="6" height="6" />
-    </svg>
+      strokeWidth={1.5}
+    />
   );
 }
 
 function EndpointsIcon() {
   return (
-    <svg
+    <Network
       aria-hidden="true"
       focusable="false"
       className="h-4 w-4 shrink-0"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-    >
-      <rect x="3" y="3" width="6" height="6" />
-      <rect x="11" y="11" width="6" height="6" />
-      <path d="M9 6h3.5a2.5 2.5 0 0 1 2.5 2.5V11" strokeLinecap="square" />
-    </svg>
+      strokeWidth={1.5}
+    />
   );
 }
 
 function RequestTesterIcon() {
   return (
-    <svg
+    <Terminal
       aria-hidden="true"
       focusable="false"
       className="h-4 w-4 shrink-0"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="2.5" y="4" width="15" height="12" />
-      <path d="m6.5 8 2.5 2.5L6.5 13" />
-      <path d="M11.5 13h3" />
-    </svg>
+      strokeWidth={1.5}
+    />
   );
 }
 
@@ -110,29 +91,12 @@ function SettingsIcon() {
 
 function SidebarPanelIcon() {
   return (
-    <svg
+    <PanelLeft
       aria-hidden="true"
       focusable="false"
       className="h-4 w-4 shrink-0"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinejoin="round"
-    >
-      <rect x="2.5" y="3.5" width="15" height="13" rx="2.5" />
-      <path d="M8 3.5v13" />
-      <rect
-        x="3.75"
-        y="4.75"
-        width="3.5"
-        height="10.5"
-        rx="1"
-        fill="currentColor"
-        fillOpacity="0.22"
-        stroke="none"
-      />
-    </svg>
+      strokeWidth={1.5}
+    />
   );
 }
 
@@ -285,9 +249,7 @@ export function Sidebar({
         }
       >
         {!collapsed && (
-          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Active Project
-          </p>
+          <p className="type-technical-label">Active project</p>
         )}
         <ProjectSwitcher
           compact={collapsed}
@@ -333,11 +295,11 @@ export function Sidebar({
                   )
                 }
                 onBlur={() => setFocusedTooltip(null)}
-                className={`flex items-center gap-2 overflow-hidden border-l-2 py-2 text-sm transition-[padding,color,background-color,border-color] duration-200 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
+                className={`flex items-center gap-2 overflow-hidden border-l-2 py-2 text-sm transition-[padding,color,background-color,border-color] duration-200 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${
                   collapsed ? "pl-[18px] pr-0" : "px-3"
                 } ${
                   active
-                    ? "border-primary bg-surface-elevated font-semibold text-primary"
+                    ? "border-accent bg-surface-elevated font-semibold text-accent"
                     : "border-transparent font-medium text-muted-foreground hover:bg-surface-elevated hover:text-foreground"
                 }`}
               >
@@ -361,7 +323,7 @@ export function Sidebar({
             <span
               role="tooltip"
               style={{ top: activeTooltip.top, left: activeTooltip.left }}
-              className="pointer-events-none fixed z-50 -translate-y-1/2 rounded-md border border-border-strong bg-surface-elevated px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-foreground shadow-lg"
+              className="pointer-events-none fixed z-50 -translate-y-1/2 rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-foreground shadow-menu"
             >
               {activeTooltip.label}
             </span>,

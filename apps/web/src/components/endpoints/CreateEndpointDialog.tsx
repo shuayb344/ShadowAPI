@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { api, isApiError, type Endpoint } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Input } from "../ui/Input";
@@ -170,12 +171,11 @@ export function CreateEndpointDialog({
         className="space-y-4"
       >
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
 
         <Input
@@ -194,9 +194,9 @@ export function CreateEndpointDialog({
           }}
         />
 
-        <div className="border border-border bg-surface p-3 text-xs text-muted-foreground">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
-            Auto-Generated on Creation
+        <div className="border border-border bg-surface-elevated p-3 text-xs text-muted-foreground">
+          <p className="type-technical-label text-accent">
+            Auto-generated on creation
           </p>
           <p className="mt-1">
             A unique public identifier (<code className="text-foreground">ep_...</code>)

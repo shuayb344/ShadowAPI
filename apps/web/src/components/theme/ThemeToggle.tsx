@@ -23,12 +23,22 @@ export function ThemeToggle() {
       title={nextThemeLabel}
       disabled={!mounted}
       onClick={() => setPreference(isDark ? "light" : "dark")}
-      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border border-border bg-surface-elevated text-muted-foreground transition-colors duration-150 hover:border-primary/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-hover hover:text-foreground active:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
     >
       {isDark ? (
-        <Sun aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+        <Sun
+          aria-hidden="true"
+          focusable="false"
+          className="h-4 w-4"
+          strokeWidth={1.5}
+        />
       ) : (
-        <Moon aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+        <Moon
+          aria-hidden="true"
+          focusable="false"
+          className="h-4 w-4"
+          strokeWidth={1.5}
+        />
       )}
     </button>
   );

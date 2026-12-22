@@ -187,16 +187,23 @@ describe("RequestHistorySection", () => {
     expect(screen.getByText("GET", { selector: "span" })).toBeDefined();
     expect(screen.getByText("HTTP 200")).toBeDefined();
     expect(screen.getByText("18 ms")).toBeDefined();
-    expect(screen.getByText("0 ms")).toBeDefined();
+    expect(screen.getByText("(0 ms delay)")).toBeDefined();
+    expect(screen.getAllByText("Failure: None").length).toBeGreaterThan(0);
     expect(screen.getByText("Matched")).toBeDefined();
 
-    expect(screen.getByText("POST", { selector: "span" })).toBeDefined();
+    expect(
+      within(screen.getByRole("table", { name: "Request history" })).getByText(
+        "POST",
+      ),
+    ).toBeDefined();
     expect(screen.getByText("/orders")).toBeDefined();
     expect(screen.getByText("No response")).toBeDefined();
     expect(screen.getByText("4 ms")).toBeDefined();
-    expect(screen.getByText("120 ms")).toBeDefined();
+    expect(screen.getByText("(+120 ms delay)")).toBeDefined();
     expect(screen.getByText("Unmatched")).toBeDefined();
-    expect(screen.getByText("Connection Reset", { selector: "span" })).toBeDefined();
+    expect(
+      screen.getAllByText("Connection Reset", { selector: "span" }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("renders empty state when endpoint has no request history", async () => {
@@ -501,15 +508,13 @@ describe("RequestHistorySection", () => {
       { signal: expect.any(AbortSignal) },
     );
 
-    fireEvent.change(screen.getByLabelText(/Method/i), {
-      target: { value: "POST" },
-    });
+    fireEvent.click(screen.getByLabelText(/Method/i));
+    fireEvent.click(screen.getByRole("option", { name: "POST" }));
     fireEvent.change(screen.getByLabelText(/Status code/i), {
       target: { value: "503" },
     });
-    fireEvent.change(screen.getByLabelText(/Failure/i), {
-      target: { value: "connection_reset" },
-    });
+    fireEvent.click(screen.getByLabelText(/Failure/i));
+    fireEvent.click(screen.getByRole("option", { name: "Connection Reset" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply Filters" }));
 
     await waitFor(() => {
@@ -596,10 +601,13 @@ describe("RequestHistorySection", () => {
     });
 
     const alert = screen.getByRole("alert");
-    expect(alert.parentElement?.className).toContain("border-error-border");
-    expect(alert.parentElement?.className).toContain("bg-error-bg");
+    expect(alert.className).toContain("border-error-border");
+    expect(alert.className).toContain("bg-error-bg");
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retryBtn = screen.getByRole("button", { name: "Retry" });
+    expect(retryBtn.className).toContain("h-9");
+    expect(retryBtn.className).toContain("lg:h-8");
+    fireEvent.click(retryBtn);
 
     await waitFor(() => {
       expect(screen.getByText("/users")).toBeDefined();
@@ -607,11 +615,16 @@ describe("RequestHistorySection", () => {
     expect(api.history.list).toHaveBeenCalledTimes(2);
   });
 
-  it("matches progressive column visibility across headers and cells and wraps long request paths", async () => {
+  it("renders a cohesive observability workbench with Tracker, 6-column lg+ table, scenarioName, slash-wrappable paths, Failure: None, and >=36px mobile targets", async () => {
     const longPath =
       "/webhooks/stripe/very-long-unbroken-segment-for-mobile-overflow-check";
     vi.mocked(api.history.list).mockResolvedValueOnce(
-      makeResponse([{ ...RECORD_ONE, path: longPath }], 0, 1, false),
+      makeResponse(
+        [{ ...RECORD_ONE, path: longPath, scenarioName: "Stripe Success" }],
+        0,
+        10,
+        true,
+      ),
     );
 
     render(
@@ -625,53 +638,66 @@ describe("RequestHistorySection", () => {
       expect(screen.getByText(longPath)).toBeDefined();
     });
 
-    const table = screen.getByRole("table");
-    const scrollWrapper = table.parentElement as HTMLElement;
-    expect(scrollWrapper.className).toContain("shadowapi-scrollbar");
-    expect(scrollWrapper.className).toContain("overflow-x-auto");
+    expect(screen.getByText("Current page outcome distribution")).toBeDefined();
+    expect(screen.getByText("1 record on this page")).toBeDefined();
+    expect(
+      screen.getByRole("list", { name: "Current page request outcomes" }),
+    ).toBeDefined();
+
+    const table = screen.getByRole("table", { name: "Request history" });
+    expect(table.className).toContain("block");
+    expect(table.className).toContain("lg:table");
+    expect(table.parentElement?.className).not.toContain("overflow-x-auto");
+
+    const section = table.closest("section") as HTMLElement;
+    expect(section.className).toContain("border-border");
+    expect(section.className).toContain("bg-surface");
+    expect(section.getAttribute("aria-labelledby")).toBe(
+      "request-history-heading",
+    );
 
     const headers = within(table).getAllByRole("columnheader");
     expect(headers.map((h) => h.textContent)).toEqual([
-      "Method",
-      "Path",
+      "Request",
       "Status",
-      "Match",
+      "Execution",
       "Failure",
-      "Duration",
-      "Delay",
+      "Timing",
       "Timestamp",
     ]);
 
     const bodyRow = within(table).getAllByRole("row")[1] as HTMLElement;
+    expect(bodyRow.className).toContain("grid");
+    expect(bodyRow.className).toContain("lg:table-row");
+
     const cells = within(bodyRow).getAllByRole("cell");
-    expect(cells).toHaveLength(headers.length);
+    expect(cells).toHaveLength(6);
 
-    // Primary columns stay visible on mobile
-    for (const index of [0, 1, 2]) {
-      expect(headers[index]?.className).not.toContain("hidden");
-      expect(cells[index]?.className).not.toContain("hidden");
+    // All key request fields and scenarioName remain visible
+    expect(within(bodyRow).getByText("Matched")).toBeDefined();
+    expect(within(bodyRow).getByText("Stripe Success")).toBeDefined();
+    expect(within(bodyRow).getAllByText("Failure: None").length).toBeGreaterThan(0);
+    expect(within(bodyRow).getByText("18 ms")).toBeDefined();
+    expect(within(bodyRow).getByText("(0 ms delay)")).toBeDefined();
+    expect(bodyRow.querySelector("time")?.getAttribute("dateTime")).toBe(
+      RECORD_ONE.createdAt,
+    );
+
+    const pathCode = within(bodyRow).getByText(longPath);
+    expect(pathCode.textContent).toBe(longPath);
+    expect(pathCode.className).toContain("whitespace-normal");
+    expect(pathCode.className).toContain("break-words");
+    expect(pathCode.className).toContain("lg:truncate");
+    expect(pathCode.className).not.toContain("break-all");
+    expect(pathCode.getAttribute("title")).toBe(longPath);
+    expect(pathCode.querySelectorAll("wbr").length).toBe(
+      longPath.split("/").length - 1,
+    );
+
+    for (const btnName of ["Apply Filters", "Previous", "Next"]) {
+      const btn = screen.getByRole("button", { name: btnName });
+      expect(btn.className).toContain("h-9");
+      expect(btn.className).toContain("lg:h-8");
     }
-
-    // Match, Failure, Delay reveal at xl
-    for (const index of [3, 4, 6]) {
-      expect(headers[index]?.className).toContain("hidden");
-      expect(headers[index]?.className).toContain("xl:table-cell");
-      expect(cells[index]?.className).toContain("hidden");
-      expect(cells[index]?.className).toContain("xl:table-cell");
-    }
-
-    // Duration reveals at md; Timestamp reveals at sm
-    expect(headers[5]?.className).toContain("hidden");
-    expect(headers[5]?.className).toContain("md:table-cell");
-    expect(cells[5]?.className).toContain("hidden");
-    expect(cells[5]?.className).toContain("md:table-cell");
-
-    expect(headers[7]?.className).toContain("hidden");
-    expect(headers[7]?.className).toContain("sm:table-cell");
-    expect(cells[7]?.className).toContain("hidden");
-    expect(cells[7]?.className).toContain("sm:table-cell");
-
-    const pathCode = screen.getByText(longPath);
-    expect(pathCode.className).toContain("break-all");
   });
 });

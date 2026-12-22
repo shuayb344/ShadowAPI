@@ -599,4 +599,114 @@ describe("Shell navigation & MobileNav", () => {
       within(menu).getByRole("menuitem", { name: "Rename Project" }),
     ).toBeDefined();
   });
+
+  it("uses semantic overlay tokens and sentence-case Active project label in MobileNav", () => {
+    render(
+      <ThemeProvider>
+        <AppShell>Content</AppShell>
+      </ThemeProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+
+    const mobileDialog = screen.getByRole("dialog");
+    expect(mobileDialog.className).toContain("bg-surface");
+    expect(mobileDialog.className).toContain("border-border");
+    expect(mobileDialog.className).toContain("shadow-overlay");
+    expect(mobileDialog.className).toContain("backdrop:bg-overlay");
+    expect(mobileDialog.className).not.toContain("border-border-strong");
+    expect(mobileDialog.className).not.toContain("shadow-2xl");
+    expect(mobileDialog.className).not.toContain("backdrop:bg-background/80");
+
+    const activeProjectLabel = within(mobileDialog).getByText("Active project");
+    expect(activeProjectLabel.className).toContain("type-technical-label");
+    expect(activeProjectLabel.className).not.toContain("font-mono");
+    expect(activeProjectLabel.className).not.toContain("uppercase");
+  });
+
+  it("renders sentence-case Active project, text-accent active nav, semantic collapsed tooltip, and 36px mobile trigger", () => {
+    vi.mocked(usePathname).mockReturnValue("/dashboard");
+
+    render(
+      <ThemeProvider>
+        <AppShell>Content</AppShell>
+      </ThemeProvider>,
+    );
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Primary sidebar",
+    });
+    const activeProjectLabel = within(sidebar).getByText("Active project");
+    expect(activeProjectLabel.className).toContain("type-technical-label");
+    expect(activeProjectLabel.className).not.toContain("uppercase");
+
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
+    const activeLink = within(nav).getByRole("link", { name: "Overview" });
+    expect(activeLink.className).toContain("text-accent");
+    expect(activeLink.className).toContain("border-accent");
+
+    const mobileTrigger = screen.getByRole("button", {
+      name: "Open navigation",
+    });
+    expect(mobileTrigger.className).toContain("h-10");
+    expect(mobileTrigger.className).toContain("w-10");
+    expect(mobileTrigger.className).toContain("bg-transparent");
+    expect(mobileTrigger.className).not.toContain("border");
+    const navSvg = mobileTrigger.querySelector("svg");
+    expect(navSvg?.getAttribute("class")).toContain("h-6");
+    expect(navSvg?.getAttribute("class")).toContain("w-6");
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    fireEvent.mouseOver(within(nav).getByRole("link", { name: "Endpoints" }));
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip.className).toContain("rounded-control");
+    expect(tooltip.className).toContain("shadow-menu");
+  });
+
+  it("renders nested breadcrumb links on endpoint, route, and scenario sub-routes", () => {
+    vi.mocked(usePathname).mockReturnValue("/endpoints/ep-1/routes/rt-1");
+
+    const { rerender } = render(
+      <ThemeProvider>
+        <AppShell>Content</AppShell>
+      </ThemeProvider>,
+    );
+
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(
+      within(breadcrumb)
+        .getByRole("link", { name: "Projects" })
+        .getAttribute("href"),
+    ).toBe("/dashboard");
+    expect(
+      within(breadcrumb)
+        .getByRole("link", { name: "Endpoints" })
+        .getAttribute("href"),
+    ).toBe("/endpoints");
+    expect(within(breadcrumb).getByText("Route Details")).toBeDefined();
+
+    vi.mocked(usePathname).mockReturnValue("/endpoints/ep-1");
+    rerender(
+      <ThemeProvider>
+        <AppShell>Content</AppShell>
+      </ThemeProvider>,
+    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText(
+        "Endpoint Details",
+      ),
+    ).toBeDefined();
+
+    vi.mocked(usePathname).mockReturnValue("/endpoints/ep-1/scenarios/sc-1");
+    rerender(
+      <ThemeProvider>
+        <AppShell>Content</AppShell>
+      </ThemeProvider>,
+    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText(
+        "Scenario",
+      ),
+    ).toBeDefined();
+  });
 });

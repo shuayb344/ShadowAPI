@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { api, isApiError } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Input } from "../ui/Input";
@@ -154,7 +155,7 @@ export function DeleteAccountDialog({
         onSubmit={handleSubmit}
         className="min-w-0 space-y-4"
       >
-        <div className="min-w-0 space-y-2 border border-error/40 bg-error/10 p-3 text-xs text-foreground [overflow-wrap:anywhere]">
+        <div className="min-w-0 space-y-2 border border-error-border bg-error-bg p-3 text-xs text-foreground [overflow-wrap:anywhere]">
           <p>
             Deleting{" "}
             <span className="font-mono font-semibold text-error">
@@ -175,12 +176,11 @@ export function DeleteAccountDialog({
         </div>
 
         {apiError && (
-          <div
-            role="alert"
-            className="min-w-0 break-words border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
 
         <Input

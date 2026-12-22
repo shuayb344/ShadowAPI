@@ -14,6 +14,10 @@ import { LogOut, Settings } from "lucide-react";
 
 import { signOut } from "../../lib/auth-client";
 import { getUserInitials } from "../../lib/user-initials";
+import {
+  MENU_ITEM_DEFAULT_CLASSES,
+  MENU_SURFACE_CLASSES,
+} from "../ui/menuStyles";
 
 export interface UserMenuProps {
   user: {
@@ -183,7 +187,7 @@ export function UserMenu({ user }: UserMenuProps) {
         aria-controls={isOpen ? menuId : undefined}
         onClick={() => setIsOpen((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
-        className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-primary/30 bg-surface-elevated font-display text-xs font-bold text-primary transition-colors duration-150 hover:border-primary/60 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface-elevated font-display text-xs font-bold text-accent transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         <span aria-hidden="true">{initials}</span>
       </button>
@@ -195,7 +199,7 @@ export function UserMenu({ user }: UserMenuProps) {
           role="menu"
           aria-label="Account menu"
           onKeyDown={handleMenuKeyDown}
-          className="absolute top-full right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border-strong bg-surface-elevated shadow-2xl"
+          className={`absolute top-full right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] ${MENU_SURFACE_CLASSES}`}
         >
           <div className="border-b border-border px-3.5 py-3">
             <p className="truncate text-sm font-semibold tracking-tight text-foreground">
@@ -212,7 +216,7 @@ export function UserMenu({ user }: UserMenuProps) {
               role="menuitem"
               tabIndex={-1}
               onClick={() => setIsOpen(false)}
-              className="flex min-h-[36px] w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+              className={MENU_ITEM_DEFAULT_CLASSES}
             >
               <Settings
                 aria-hidden="true"
@@ -229,7 +233,7 @@ export function UserMenu({ user }: UserMenuProps) {
               disabled={isSigningOut}
               aria-busy={isSigningOut || undefined}
               onClick={() => void handleSignOut()}
-              className="flex min-h-[36px] w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+              className={`${MENU_ITEM_DEFAULT_CLASSES} disabled:cursor-not-allowed disabled:opacity-50`}
             >
               <LogOut
                 aria-hidden="true"
@@ -245,7 +249,7 @@ export function UserMenu({ user }: UserMenuProps) {
           {signOutError && (
             <p
               role="alert"
-              className="border-t border-error/50 px-3.5 py-2.5 text-xs text-error"
+              className="border-t border-error-border bg-error-bg px-3.5 py-2.5 text-xs text-error"
             >
               {signOutError}
             </p>

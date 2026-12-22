@@ -353,4 +353,51 @@ describe("AppShell & UserMenu", () => {
     expect(window.localStorage.getItem("shadowapi.theme")).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
+
+  it("applies semantic menu, surface, radius, and error tokens in UserMenu", async () => {
+    mockAuthenticatedSession();
+    vi.mocked(signOut).mockResolvedValueOnce({
+      data: null,
+      error: { message: "Sign out failed" } as never,
+    });
+
+    render(
+      <ThemeProvider>
+        <AppShell>
+          <div>Body</div>
+        </AppShell>
+      </ThemeProvider>,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: /Account menu for Jane Doe/,
+    });
+    expect(trigger.className).toContain("text-accent");
+    expect(trigger.className).not.toContain("text-primary");
+    expect(trigger.className).toContain("hover:bg-surface-hover");
+    expect(trigger.className).not.toContain("hover:border-primary");
+
+    fireEvent.click(trigger);
+
+    const menu = screen.getByRole("menu", { name: "Account menu" });
+    expect(menu.className).toContain("rounded-control");
+    expect(menu.className).toContain("border-border");
+    expect(menu.className).toContain("bg-surface");
+    expect(menu.className).toContain("shadow-menu");
+    expect(menu.className).not.toContain("rounded-xl");
+    expect(menu.className).not.toContain("shadow-2xl");
+    expect(menu.className).not.toContain("bg-surface-elevated");
+
+    const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
+    expect(settingsItem.className).toContain("rounded-control");
+    expect(settingsItem.className).toContain("hover:bg-surface-hover");
+    expect(settingsItem.className).not.toContain("rounded-lg");
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.className).toContain("border-error-border");
+    expect(alert.className).toContain("bg-error-bg");
+    expect(alert.className).not.toContain("border-error/50");
+  });
 });

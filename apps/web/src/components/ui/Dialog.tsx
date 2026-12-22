@@ -74,7 +74,7 @@ export function Dialog({
       onMouseDown={handleMouseDown}
       onClick={handleClick}
       className={joinClasses(
-        "m-auto w-[calc(100%-2rem)] border border-border-strong bg-surface-elevated p-0 text-foreground shadow-2xl backdrop:bg-background/80",
+        "shadowapi-dialog-modal m-auto w-[calc(100%-2rem)] rounded-overlay border border-border bg-surface p-0 text-foreground shadow-overlay backdrop:bg-overlay",
         SIZE_CLASSES[size],
         className,
       )}
@@ -83,7 +83,7 @@ export function Dialog({
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6">
           <div className="min-w-0 flex-1 space-y-1">
             {eyebrow && (
-              <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              <p className="type-technical-label">
                 {eyebrow}
               </p>
             )}

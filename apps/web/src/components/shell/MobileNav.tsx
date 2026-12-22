@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -75,7 +76,7 @@ export function MobileNav({
       onCancel={handleCancel}
       onMouseDown={handleMouseDown}
       onClick={handleClick}
-      className="my-0 mr-auto ml-0 h-dvh max-h-dvh w-[280px] max-w-[85vw] border-r border-border-strong bg-surface p-0 text-foreground shadow-2xl backdrop:bg-background/80 lg:hidden"
+      className="shadowapi-drawer-left my-0 mr-auto ml-0 h-dvh max-h-dvh w-[280px] max-w-[85vw] border-r border-border bg-surface p-0 text-foreground shadow-overlay backdrop:bg-overlay lg:hidden"
     >
       <div className="flex h-full flex-col">
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
@@ -87,25 +88,20 @@ export function MobileNav({
             size="sm"
             aria-label="Close navigation"
             onClick={() => onOpenChange(false)}
-            className="h-9 min-h-[36px] min-w-[36px]"
+            className="h-9 min-h-[36px] min-w-[36px] rounded-control"
           >
-            <svg
+            <X
               aria-hidden="true"
+              focusable="false"
               className="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
+              strokeWidth={1.75}
+            />
           </Button>
         </div>
 
         <div className="space-y-2 border-b border-border p-4">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Active Project
+          <p className="type-technical-label">
+            Active project
           </p>
           <ProjectSwitcher
             onCreateProject={

@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { api, isApiError, type Route, type RouteMethod } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Input } from "../ui/Input";
@@ -203,12 +204,11 @@ export function CreateRouteDialog({
         className="space-y-4"
       >
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
 
         <Select
@@ -422,12 +422,11 @@ export function EditRouteDialog({
         className="space-y-4"
       >
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
 
         <Select
@@ -619,7 +618,7 @@ export function DeleteRouteDialog({
       }
     >
       <div className="space-y-4">
-        <div className="space-y-2 border border-error/40 bg-error/10 p-3 text-xs text-foreground">
+        <div className="space-y-2 border border-error-border bg-error-bg p-3 text-xs text-foreground">
           <p>
             You are about to delete{" "}
             <code className="font-mono font-semibold text-error">
@@ -637,12 +636,11 @@ export function DeleteRouteDialog({
         </div>
 
         {apiError && (
-          <div
-            role="alert"
-            className="border border-error/50 bg-error/10 px-3 py-2 text-xs text-error"
-          >
-            {apiError}
-          </div>
+          <Alert
+            variant="error"
+            className="px-3 py-2 text-xs"
+            description={apiError}
+          />
         )}
       </div>
     </Dialog>

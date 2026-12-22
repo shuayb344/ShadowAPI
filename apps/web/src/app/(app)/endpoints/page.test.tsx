@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import { useProjectDialogs } from "../../../components/shell/AppShell";
 import { useProjectContext } from "../../../components/shell/ProjectProvider";
@@ -28,6 +36,8 @@ vi.mock("../../../lib/api", async () => {
         ...actual.api.endpoints,
         list: vi.fn(),
         create: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
       },
     },
   };
@@ -136,10 +146,7 @@ describe("EndpointsPage (/endpoints)", () => {
 
       expect(screen.getByRole("heading", { name: "Endpoints" })).toBeDefined();
       expect(screen.getByRole("status").textContent).toBe("Loading projects...");
-      expect(
-        (screen.getByRole("button", { name: "Create Endpoint" }) as HTMLButtonElement)
-          .disabled,
-      ).toBe(true);
+      expect(screen.queryByRole("button", { name: "Create Endpoint" })).toBeNull();
       expect(api.endpoints.list).not.toHaveBeenCalled();
     });
 
@@ -207,7 +214,7 @@ describe("EndpointsPage (/endpoints)", () => {
       expect(
         screen.queryByRole("heading", { name: "Create your first project" }),
       ).toBeNull();
-      expect(screen.getAllByRole("button", { name: "Create Endpoint" }).length).toBe(2);
+      expect(screen.getAllByRole("button", { name: "Create Endpoint" }).length).toBe(1);
     });
 
     it("shows error alert on fetch failure and retries when Retry is clicked", async () => {
@@ -249,18 +256,25 @@ describe("EndpointsPage (/endpoints)", () => {
       ]);
     });
 
-    it("renders populated semantic table with status badges, dates, and Details links", async () => {
+    it("renders telemetry summary, populated workbench rows, status badges, dates, and deep links", async () => {
       render(<EndpointsPage />);
 
       await waitFor(() => {
         expect(screen.getByRole("table", { name: "Endpoints" })).toBeDefined();
       });
 
+      const totalCard = screen.getByRole("article", { name: "Total Endpoints" });
+      const enabledCard = screen.getByRole("article", { name: "Enabled Endpoints" });
+      const disabledCard = screen.getByRole("article", { name: "Disabled Endpoints" });
+      expect(within(totalCard).getByText("3")).toBeDefined();
+      expect(within(enabledCard).getByText("1")).toBeDefined();
+      expect(within(disabledCard).getByText("2")).toBeDefined();
+      expect(screen.getByText("Showing 3 of 3")).toBeDefined();
+
       expect(screen.getByText("Checkout API")).toBeDefined();
       expect(screen.getByText("ep_9xK2mP4q")).toBeDefined();
-      expect(screen.getByText("Dec 1, 2026")).toBeDefined();
+      expect(screen.getByText("Created Dec 1, 2026")).toBeDefined();
 
-      // Approved design-system alignment: page title + semantic status triple.
       expect(screen.getByRole("heading", { name: "Endpoints" }).className).toContain(
         "type-page-title",
       );
@@ -273,14 +287,20 @@ describe("EndpointsPage (/endpoints)", () => {
       expect(screen.getByText("Billing Webhook")).toBeDefined();
       expect(screen.getByText("ep_4vN8wR1t")).toBeDefined();
 
-      const detailLinks = screen.getAllByRole("link", { name: /Details for/i });
-      expect(detailLinks.length).toBe(3);
+      const detailLinks = screen.getAllByRole("link", { name: /Checkout API|Billing Webhook|Refunds API/i });
       expect(detailLinks[0].getAttribute("href")).toBe(`/endpoints/${ENDPOINT_ONE.id}`);
-      expect(detailLinks[1].getAttribute("href")).toBe(`/endpoints/${ENDPOINT_TWO.id}`);
-      expect(detailLinks[2].getAttribute("href")).toBe(`/endpoints/${ENDPOINT_THREE.id}`);
+
+      const routesLinks = screen.getAllByRole("link", { name: "Routes" });
+      const historyLinks = screen.getAllByRole("link", { name: "History" });
+      expect(routesLinks[0].getAttribute("href")).toBe(
+        `/endpoints/${ENDPOINT_ONE.id}#endpoint-routes-heading`,
+      );
+      expect(historyLinks[0].getAttribute("href")).toBe(
+        `/endpoints/${ENDPOINT_ONE.id}#request-history-heading`,
+      );
     });
 
-    it("configures progressive responsive column visibility on headers and body cells, wrapping/truncation caps, and Details links", async () => {
+    it("preserves header layout, 3-band responsive rows, and long name/publicId truncation", async () => {
       const longProject = {
         ...PROJECT_ONE,
         name: "VeryLongEnterpriseWorkspaceNameWithoutSpacesForResponsiveHeaderCheck",
@@ -303,78 +323,172 @@ describe("EndpointsPage (/endpoints)", () => {
       const table = await screen.findByRole("table", { name: "Endpoints" });
       expect(table.className).not.toContain("min-w-[640px]");
 
-      // Header protects against long project names shrinking the Create Endpoint CTA
-      const eyebrow = screen.getByText(`Project: ${longProject.name}`);
-      expect(eyebrow.className).toContain("truncate");
-      expect(eyebrow.parentElement?.className).toContain("min-w-0");
+      // Header shows active workspace without eyebrow and protects Create Endpoint CTA
+      expect(screen.getByText(longProject.name)).toBeDefined();
       expect(
         screen.getByRole("button", { name: "Create Endpoint" }).className,
       ).toContain("shrink-0");
 
-      // Header cells: Name, Status, and Actions remain visible; Public ID reveals at sm and Created at xl
-      const nameHeader = screen.getByRole("columnheader", { name: "Name" });
-      const publicIdHeader = screen.getByRole("columnheader", {
-        name: "Public ID",
-      });
-      const statusHeader = screen.getByRole("columnheader", { name: "Status" });
-      const createdHeader = screen.getByRole("columnheader", {
-        name: "Created",
-      });
-      const actionsHeader = screen.getByRole("columnheader", {
-        name: "Actions",
-      });
-
-      expect(nameHeader.className).not.toContain("hidden");
-      expect(statusHeader.className).not.toContain("hidden");
-      expect(actionsHeader.className).not.toContain("hidden");
-      expect(publicIdHeader.className).toContain("hidden");
-      expect(publicIdHeader.className).toContain("sm:table-cell");
-      expect(createdHeader.className).toContain("hidden");
-      expect(createdHeader.className).toContain("xl:table-cell");
-      expect(createdHeader.className).toContain("whitespace-nowrap");
-
-      // Body cells match header visibility breakpoints
       const bodyRow = table.querySelector("tbody tr");
       expect(bodyRow).not.toBeNull();
+      expect(bodyRow!.className).toContain("min-[560px]:grid");
+      expect(bodyRow!.className).toContain("xl:grid-cols-[minmax(0,1fr)_auto_auto]");
       const cells = bodyRow!.querySelectorAll("td");
-      expect(cells).toHaveLength(5);
-
-      const [nameCell, publicIdCell, statusCell, createdCell, actionsCell] =
-        Array.from(cells);
-      expect(nameCell.className).not.toContain("hidden");
-      expect(statusCell.className).not.toContain("hidden");
-      expect(actionsCell.className).not.toContain("hidden");
-      expect(publicIdCell.className).toContain("hidden");
-      expect(publicIdCell.className).toContain("sm:table-cell");
-      expect(createdCell.className).toContain("hidden");
-      expect(createdCell.className).toContain("xl:table-cell");
-      expect(createdCell.className).toContain("whitespace-nowrap");
+      expect(cells).toHaveLength(3);
+      expect(cells[1].className).toContain("p-0");
+      expect(cells[1].className).not.toContain("pl-11");
+      expect(cells[2].className).toContain("min-[560px]:col-span-2");
+      expect(cells[2].className).toContain("xl:col-span-1");
 
       const endpointNameNode = screen.getByText(
         "VeryLongUnbrokenEndpointNameForMobileAndLaptopWrappingCheck",
       );
-      expect(endpointNameNode.className).toContain("max-w-[110px]");
-      expect(endpointNameNode.className).toContain("sm:max-w-[150px]");
-      expect(endpointNameNode.className).toContain("break-words");
+      expect(endpointNameNode.className).toContain("truncate");
 
       const publicIdNode = screen.getByText(
         "ep_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
       );
-      expect(publicIdNode.className).toContain("max-w-[140px]");
+      expect(publicIdNode.className).toContain("flex-1");
+      expect(publicIdNode.className).toContain("min-w-0");
       expect(publicIdNode.className).toContain("truncate");
       expect(publicIdNode.getAttribute("title")).toBe(
         "ep_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
       );
+    });
 
-      const detailLink = screen.getByRole("link", { name: /Details for/i });
-      expect(detailLink.getAttribute("href")).toBe(
-        `/endpoints/${ENDPOINT_ONE.id}`,
+    it("keeps telemetry counts accurate while searching/filtering and supports copy, toggle, rename, and delete", async () => {
+      const writeTextMock = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: writeTextMock },
+        configurable: true,
+      });
+
+      const toggledEndpoint: Endpoint = { ...ENDPOINT_ONE, isEnabled: false };
+      const renamedEndpoint: Endpoint = { ...ENDPOINT_TWO, name: "Billing V2" };
+      vi.mocked(api.endpoints.update)
+        .mockResolvedValueOnce(toggledEndpoint)
+        .mockResolvedValueOnce(renamedEndpoint);
+      vi.mocked(api.endpoints.delete).mockResolvedValueOnce(undefined);
+
+      render(<EndpointsPage />);
+      await screen.findByText("Checkout API");
+
+      // Search narrows list + Showing X of Y while telemetry remains 3 / 1 / 2
+      fireEvent.change(screen.getByLabelText("Search endpoints"), {
+        target: { value: "Checkout" },
+      });
+      expect(screen.getByText("Showing 1 of 3")).toBeDefined();
+      expect(
+        within(screen.getByRole("article", { name: "Total Endpoints" })).getByText("3"),
+      ).toBeDefined();
+
+      // Clear filter restores all 3
+      fireEvent.click(screen.getAllByRole("button", { name: "Clear Filters" })[0]);
+      expect(screen.getByText("Showing 3 of 3")).toBeDefined();
+
+      // Clipboard copy feedback
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: `Copy ${ENDPOINT_ONE.publicId}` }),
+        );
+      });
+      expect(writeTextMock).toHaveBeenCalledWith(ENDPOINT_ONE.publicId);
+      expect(screen.getByText("Copied")).toBeDefined();
+
+      // Toggle enable/disable
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: `Disable ${ENDPOINT_ONE.name}` }),
+        );
+      });
+      expect(api.endpoints.update).toHaveBeenCalledWith(
+        PROJECT_ONE.id,
+        ENDPOINT_ONE.id,
+        { isEnabled: false },
       );
-      // Row actions share one compact 32px icon style, aligned in the row.
-      expect(detailLink.className).toContain("h-8");
-      expect(detailLink.className).toContain("w-8");
-      expect(detailLink.className).toContain("hover:bg-surface-hover");
-      expect(detailLink.className).not.toContain("border");
+      expect(
+        within(screen.getByRole("article", { name: "Enabled Endpoints" })).getByText("0"),
+      ).toBeDefined();
+
+      // Rename dialog flow
+      fireEvent.click(
+        screen.getByRole("button", { name: `Rename ${ENDPOINT_TWO.name}` }),
+      );
+      const renameDialog = screen.getByRole("dialog", { name: "Rename Endpoint" });
+      fireEvent.change(within(renameDialog).getByLabelText(/Endpoint Name/i), {
+        target: { value: "Billing V2" },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      });
+      expect(screen.getByText("Billing V2")).toBeDefined();
+
+      // Delete dialog flow
+      fireEvent.click(
+        screen.getByRole("button", { name: `Delete ${ENDPOINT_THREE.name}` }),
+      );
+      expect(screen.getByRole("dialog", { name: "Delete Endpoint?" })).toBeDefined();
+      fireEvent.change(
+        screen.getByLabelText(
+          new RegExp(`Type ${ENDPOINT_THREE.name} to confirm deletion`, "i"),
+        ),
+        { target: { value: ENDPOINT_THREE.name } },
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Delete Endpoint" }));
+      });
+      expect(api.endpoints.delete).toHaveBeenCalledWith(
+        PROJECT_ONE.id,
+        ENDPOINT_THREE.id,
+      );
+      expect(screen.queryByText(ENDPOINT_THREE.name)).toBeNull();
+    });
+
+    it("handles clipboard failure, toggle failure rollback, and duplicate-toggle prevention", async () => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+        configurable: true,
+      });
+
+      let rejectToggle!: (err: Error) => void;
+      vi.mocked(api.endpoints.update).mockImplementationOnce(
+        () =>
+          new Promise<Endpoint>((_res, rej) => {
+            rejectToggle = rej;
+          }),
+      );
+
+      render(<EndpointsPage />);
+      await screen.findByText("Checkout API");
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: `Copy ${ENDPOINT_ONE.publicId}` }),
+        );
+      });
+      expect(screen.getByText("Copy failed")).toBeDefined();
+
+      const toggleBtn = screen.getByRole("button", {
+        name: `Disable ${ENDPOINT_ONE.name}`,
+      });
+      fireEvent.click(toggleBtn);
+      fireEvent.click(toggleBtn);
+      expect(api.endpoints.update).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        rejectToggle(
+          new ApiError({
+            status: 500,
+            message: "Server error",
+            isNetworkError: false,
+          }),
+        );
+      });
+      expect(screen.getByRole("alert").textContent).toContain("Server error");
+      // Status preserved on failure
+      expect(
+        within(screen.getByRole("article", { name: "Enabled Endpoints" })).getByText("1"),
+      ).toBeDefined();
     });
 
     it("filters case-insensitively by name and public ID", async () => {
@@ -407,16 +521,18 @@ describe("EndpointsPage (/endpoints)", () => {
       });
 
       const searchInput = screen.getByLabelText(/Search endpoints/i) as HTMLInputElement;
-      const statusSelect = screen.getByLabelText(/Status/i) as HTMLSelectElement;
+      const statusSelect = screen.getByLabelText(/Status/i) as HTMLButtonElement;
 
       // Enabled filter
-      fireEvent.change(statusSelect, { target: { value: "enabled" } });
+      fireEvent.click(statusSelect);
+      fireEvent.click(screen.getByRole("option", { name: "Enabled" }));
       expect(screen.getByText("Checkout API")).toBeDefined();
       expect(screen.queryByText("Billing Webhook")).toBeNull();
       expect(screen.queryByText("Refunds API")).toBeNull();
 
       // Disabled filter
-      fireEvent.change(statusSelect, { target: { value: "disabled" } });
+      fireEvent.click(statusSelect);
+      fireEvent.click(screen.getByRole("option", { name: "Disabled" }));
       expect(screen.queryByText("Checkout API")).toBeNull();
       expect(screen.getByText("Billing Webhook")).toBeDefined();
       expect(screen.getByText("Refunds API")).toBeDefined();
@@ -432,7 +548,7 @@ describe("EndpointsPage (/endpoints)", () => {
       expect(
         screen.getByText("No endpoints match your current search or status filter."),
       ).toBeDefined();
-      fireEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+      fireEvent.click(screen.getAllByRole("button", { name: "Clear Filters" })[0]);
 
       expect(searchInput.value).toBe("");
       expect(statusSelect.value).toBe("all");
@@ -467,11 +583,12 @@ describe("EndpointsPage (/endpoints)", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Create Endpoint" }));
-      expect(
-        screen.getByRole("dialog", { name: "Create Endpoint" }),
-      ).toBeDefined();
+      const createDialog = screen.getByRole("dialog", {
+        name: "Create Endpoint",
+      });
+      expect(createDialog).toBeDefined();
 
-      fireEvent.change(screen.getByLabelText(/Endpoint Name/i), {
+      fireEvent.change(within(createDialog).getByLabelText(/Endpoint Name/i), {
         target: { value: "Notifications API" },
       });
       const dialogCreateButtons = screen.getAllByRole("button", {
@@ -575,9 +692,8 @@ describe("EndpointsPage (/endpoints)", () => {
       fireEvent.change(screen.getByLabelText(/Search endpoints/i), {
         target: { value: "Checkout" },
       });
-      fireEvent.change(screen.getByLabelText(/Status/i), {
-        target: { value: "enabled" },
-      });
+      fireEvent.click(screen.getByLabelText(/Status/i));
+      fireEvent.click(screen.getByRole("option", { name: "Enabled" }));
 
       mockProjectState({ activeProject: PROJECT_TWO, activeProjectId: PROJECT_TWO.id });
       rerender(<EndpointsPage />);
@@ -614,7 +730,10 @@ describe("EndpointsPage (/endpoints)", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Create Endpoint" }));
-      fireEvent.change(screen.getByLabelText(/Endpoint Name/i), {
+      const createDialog = screen.getByRole("dialog", {
+        name: "Create Endpoint",
+      });
+      fireEvent.change(within(createDialog).getByLabelText(/Endpoint Name/i), {
         target: { value: "Stale Created API" },
       });
       const createButtons = screen.getAllByRole("button", {

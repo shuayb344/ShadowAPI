@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Button } from "./Button";
 import { useDialogController } from "./useDialogController";
 
-export type DrawerSize = "sm" | "md" | "lg";
+export type DrawerSize = "sm" | "md" | "lg" | "xl";
 
 export interface DrawerProps {
   open: boolean;
@@ -26,6 +26,7 @@ const SIZE_CLASSES: Record<DrawerSize, string> = {
   sm: "max-w-md",
   md: "max-w-xl",
   lg: "max-w-[680px]",
+  xl: "max-w-[720px]",
 };
 
 function joinClasses(...classes: Array<string | undefined | false>): string {
@@ -75,27 +76,30 @@ export function Drawer({
       onMouseDown={handleMouseDown}
       onClick={handleClick}
       className={joinClasses(
-        "my-0 mr-0 ml-auto h-dvh max-h-dvh w-full border-l border-border-strong bg-surface-elevated p-0 text-foreground shadow-2xl backdrop:bg-background/80",
+        "shadowapi-drawer-right my-0 mr-0 ml-auto h-dvh max-h-dvh w-full border-l-0 border-border bg-surface p-0 text-foreground shadow-overlay backdrop:bg-overlay sm:border-l",
         SIZE_CLASSES[size],
         className,
       )}
     >
       <div className="flex h-full flex-col">
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-6 py-4">
-          <div className="space-y-1">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
+          <div className="min-w-0 flex-1 space-y-1">
             {eyebrow && (
-              <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              <p className="type-technical-label">
                 {eyebrow}
               </p>
             )}
             <h2
               id={titleId}
-              className="font-display text-lg font-semibold text-foreground"
+              className="font-display text-lg font-semibold break-words [overflow-wrap:anywhere] text-foreground"
             >
               {title}
             </h2>
             {description && (
-              <p id={descriptionId} className="text-sm text-muted-foreground">
+              <p
+                id={descriptionId}
+                className="text-sm break-words [overflow-wrap:anywhere] text-muted-foreground"
+              >
                 {description}
               </p>
             )}
@@ -107,6 +111,7 @@ export function Drawer({
               size="sm"
               aria-label="Close"
               onClick={() => onOpenChange(false)}
+              className="h-10 min-h-[40px] min-w-[40px] shrink-0 sm:h-8 sm:min-h-0 sm:min-w-0"
               leadingIcon={
                 <svg
                   aria-hidden="true"
@@ -126,12 +131,12 @@ export function Drawer({
           )}
         </div>
 
-        <div className="shadowapi-scrollbar flex-1 overflow-y-auto px-6 py-5">
+        <div className="shadowapi-scrollbar flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {children}
         </div>
 
         {footer !== undefined && (
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-border px-6 py-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-4 py-3 sm:px-6 sm:py-4">
             {footer}
           </div>
         )}

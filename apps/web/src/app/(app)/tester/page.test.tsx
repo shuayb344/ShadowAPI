@@ -162,9 +162,8 @@ describe("RequestTesterPage", () => {
       expect(screen.getByLabelText("Path")).toBeDefined();
     });
 
-    fireEvent.change(screen.getByLabelText("Method"), {
-      target: { value: "POST" },
-    });
+    fireEvent.click(screen.getByLabelText("Method"));
+    fireEvent.click(screen.getByRole("option", { name: "POST" }));
     fireEvent.change(screen.getByLabelText("Path"), {
       target: { value: "/orders" },
     });
@@ -426,5 +425,40 @@ describe("RequestTesterPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
     expect(openCreateProjectMock).toHaveBeenCalledTimes(1);
     expect(api.endpoints.list).not.toHaveBeenCalled();
+  });
+
+  it("renders an open page header without clip-angular and uses Alert for project-loading errors", () => {
+    const refreshProjectsMock = vi.fn().mockResolvedValue(undefined);
+    mockProjectContextState({
+      projects: [],
+      activeProject: null,
+      activeProjectId: null,
+      error: "Failed to load workspace projects.",
+      refreshProjects: refreshProjectsMock,
+    });
+
+    render(<RequestTesterPage />);
+
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: "Request Tester",
+    });
+    expect(heading.className).toContain("type-page-title");
+
+    const headerSection = heading.closest("section") as HTMLElement;
+    expect(headerSection.className).toContain("border-b");
+    expect(headerSection.className).toContain("border-border");
+    expect(headerSection.className).not.toContain("clip-angular");
+    expect(headerSection.className).not.toContain("bg-surface");
+
+    const alert = screen.getByRole("alert");
+    expect(alert.className).toContain("border-error-border");
+    expect(alert.className).toContain("bg-error-bg");
+    expect(alert.className).toContain("text-error");
+    expect(alert.textContent).toContain("Failed to load workspace projects.");
+    expect(alert.closest("section")?.className).not.toContain("clip-angular");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refreshProjectsMock).toHaveBeenCalledTimes(1);
   });
 });

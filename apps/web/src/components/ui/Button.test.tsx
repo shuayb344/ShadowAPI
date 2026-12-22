@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import { Button } from "./Button";
+import { Button, buttonClassName } from "./Button";
 
 describe("Button", () => {
   afterEach(() => {
@@ -162,5 +162,84 @@ describe("Button", () => {
 
     const button = screen.getByRole("button", { name: "Delete route" });
     expect(button).toBeDefined();
+  });
+});
+
+describe("buttonClassName", () => {
+  it("defaults to primary variant and md size", () => {
+    const classes = buttonClassName();
+
+    expect(classes).toContain("bg-primary");
+    expect(classes).toContain("text-primary-foreground");
+    expect(classes).toContain("hover:bg-primary-hover");
+    expect(classes).toContain("active:bg-primary-hover");
+    expect(classes).toContain("clip-angular-sm");
+    expect(classes).toContain("h-9");
+    expect(classes).toContain("px-4");
+    expect(classes).toContain("text-sm");
+  });
+
+  it("supports every button variant", () => {
+    const primary = buttonClassName({ variant: "primary" });
+    expect(primary).toContain("bg-primary");
+    expect(primary).toContain("clip-angular-sm");
+
+    const secondary = buttonClassName({ variant: "secondary" });
+    expect(secondary).toContain("bg-surface-elevated");
+    expect(secondary).toContain("text-foreground");
+    expect(secondary).toContain("border-border-strong");
+    expect(secondary).toContain("hover:bg-surface-hover");
+    expect(secondary).toContain("active:bg-surface-hover");
+    expect(secondary).not.toContain("clip-angular-sm");
+
+    const destructive = buttonClassName({ variant: "destructive" });
+    expect(destructive).toContain("bg-destructive-bg");
+    expect(destructive).toContain("text-destructive");
+    expect(destructive).toContain("border-destructive-border");
+    expect(destructive).toContain("hover:border-destructive");
+    expect(destructive).toContain("active:border-destructive");
+
+    const ghost = buttonClassName({ variant: "ghost" });
+    expect(ghost).toContain("bg-transparent");
+    expect(ghost).toContain("text-muted-foreground");
+    expect(ghost).toContain("hover:bg-surface-hover");
+    expect(ghost).toContain("hover:text-foreground");
+    expect(ghost).toContain("active:bg-surface-hover");
+  });
+
+  it("supports every button size", () => {
+    const sm = buttonClassName({ size: "sm" });
+    expect(sm).toContain("h-8");
+    expect(sm).toContain("px-3");
+    expect(sm).toContain("text-xs");
+
+    const md = buttonClassName({ size: "md" });
+    expect(md).toContain("h-9");
+    expect(md).toContain("px-4");
+    expect(md).toContain("text-sm");
+
+    const lg = buttonClassName({ size: "lg" });
+    expect(lg).toContain("h-11");
+    expect(lg).toContain("px-5");
+    expect(lg).toContain("text-sm");
+  });
+
+  it("appends optional custom className and omits undefined", () => {
+    const withCustom = buttonClassName({
+      variant: "secondary",
+      size: "sm",
+      className: "w-full sm:w-auto",
+    });
+    expect(withCustom).toContain("w-full sm:w-auto");
+    expect(withCustom).not.toContain("undefined");
+  });
+
+  it("includes disabled classes and avoids per-component focus-visible overrides", () => {
+    const classes = buttonClassName({ variant: "secondary", size: "sm" });
+
+    expect(classes).toContain("disabled:cursor-not-allowed");
+    expect(classes).toContain("disabled:opacity-50");
+    expect(classes).not.toContain("focus:outline-none");
+    expect(classes).not.toContain("focus-visible:");
   });
 });

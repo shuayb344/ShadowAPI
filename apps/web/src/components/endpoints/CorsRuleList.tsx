@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 
 import { api, isApiError } from "../../lib/api";
+import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { Skeleton } from "../ui/Skeleton";
 import { CreateCorsRuleDialog } from "./CreateCorsRuleDialog";
 import { DeleteCorsRuleDialog } from "./DeleteCorsRuleDialog";
 
@@ -23,10 +25,21 @@ export interface CorsRuleListProps {
   endpointId: string | null;
   /** Increment after a successful creation outside this component to reload. */
   refreshToken?: number;
+  onSummaryChange?: (ruleCount: number | null) => void;
 }
 
 function formatDate(value: string): string {
   return value.slice(0, 10);
+}
+
+function renderWrappableOrigin(origin: string) {
+  const parts = origin.split(/([/.])/);
+  return parts.map((part, index) => (
+    <Fragment key={`${index}-${part}`}>
+      {part}
+      {(part === "/" || part === ".") && <wbr />}
+    </Fragment>
+  ));
 }
 
 /** Lists CORS rules for an endpoint. Shows loading, empty, and error states. */
@@ -34,6 +47,7 @@ export function CorsRuleList({
   projectId,
   endpointId,
   refreshToken = 0,
+  onSummaryChange,
 }: CorsRuleListProps) {
   const [rules, setRules] = useState<CorsRule[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -154,6 +168,17 @@ export function CorsRuleList({
     refreshRules();
   }, [refreshRules, refreshToken]);
 
+  useEffect(() => {
+    if (!onSummaryChange) {
+      return;
+    }
+    if (!projectId || !endpointId || isLoading || (error && rules.length === 0)) {
+      onSummaryChange(null);
+      return;
+    }
+    onSummaryChange(rules.length);
+  }, [endpointId, error, isLoading, onSummaryChange, projectId, rules.length]);
+
   if (!projectId || !endpointId) {
     return null;
   }
@@ -186,139 +211,150 @@ export function CorsRuleList({
     />
   );
 
-  if (error && rules.length === 0) {
-    return (
-      <>
-        <section aria-labelledby="cors-rules-heading" className="space-y-4 mt-8 border-t border-border pt-8">
-          <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 flex-1">
-                <h3 id="cors-rules-heading" className="type-card-title text-foreground">CORS Rules</h3>
-            </div>
-            <Button variant="primary" size="sm" className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3" disabled={maxReached} onClick={() => setIsCreateDialogOpen(true)}>
-              Add CORS Rule
-            </Button>
-          </div>
-          <div className="space-y-4 border border-error-border bg-error-bg p-4">
-            <p role="alert" className="text-sm text-error">{error}</p>
-            <Button variant="secondary" size="sm" onClick={refreshRules}>Retry</Button>
-          </div>
-        </section>
-        {createDialog}
-        {deleteDialog}
-      </>
-    );
-  }
-
-  if (isLoading && rules.length === 0) {
-    return (
-      <>
-        <section aria-labelledby="cors-rules-heading" className="space-y-4 mt-8 border-t border-border pt-8">
-          <div className="border-b border-border pb-4">
-            <h3 id="cors-rules-heading" className="type-card-title text-foreground">CORS Rules</h3>
-          </div>
-          <div role="status" className="py-6 text-sm font-medium text-muted-foreground">Loading CORS rules...</div>
-        </section>
-        {createDialog}
-        {deleteDialog}
-      </>
-    );
-  }
-
-  if (rules.length === 0) {
-    return (
-      <>
-        <section aria-labelledby="cors-rules-heading" className="space-y-4 mt-8 border-t border-border pt-8">
-          <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 flex-1">
-                <h3 id="cors-rules-heading" className="type-card-title text-foreground">CORS Rules</h3>
-              <p className="type-supporting mt-1">Allowed browser origins for cross-origin requests to this endpoint.</p>
-            </div>
-            <Button variant="primary" size="sm" className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3" disabled={maxReached} onClick={() => setIsCreateDialogOpen(true)}>
-              Add CORS Rule
-            </Button>
-          </div>
-          <div className="border border-border bg-surface-elevated p-8 text-center">
-            <h3 className="type-card-title text-foreground">{maxReached ? "Maximum of 50 CORS rules reached" : "No CORS rules yet"}</h3>
-            <p className="type-supporting mx-auto mt-1 max-w-md">
-              {maxReached ? "Remove existing rules to add more." : "Add an allowed origin to permit browser requests from that site."}
-            </p>
-          </div>
-        </section>
-        {createDialog}
-        {deleteDialog}
-      </>
-    );
-  }
-
   return (
     <>
-      <section aria-labelledby="cors-rules-heading" className="space-y-4 mt-8 border-t border-border pt-8">
-        <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <section aria-labelledby="cors-rules-heading" className="min-w-0">
+        <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div className="min-w-0 flex-1">
-            <h3 id="cors-rules-heading" className="type-card-title text-foreground">CORS Rules</h3>
-            <p className="type-supporting mt-1">Allowed browser origins for cross-origin requests to this endpoint.</p>
+            <h3 id="cors-rules-heading" className="type-card-title text-foreground">
+              CORS Rules
+            </h3>
+            <p className="type-supporting mt-1">
+              Allowed browser origins for cross-origin requests to this endpoint.
+            </p>
           </div>
-          <Button variant="primary" size="sm" className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:h-8 sm:w-auto sm:px-3" disabled={maxReached} onClick={() => setIsCreateDialogOpen(true)}>
+          <Button
+            variant="primary"
+            size="sm"
+            className="h-10 w-full shrink-0 px-4 whitespace-nowrap sm:w-auto sm:px-3 lg:h-8"
+            disabled={maxReached}
+            onClick={() => setIsCreateDialogOpen(true)}
+          >
             Add CORS Rule
           </Button>
         </div>
 
-        {error ? (
-          <div className="border border-error-border bg-error-bg p-4">
-            <p role="alert" className="text-sm text-error">{error}</p>
+        {error && rules.length === 0 ? (
+          <div className="space-y-4 p-4 sm:p-5">
+            <Alert variant="error" description={error} />
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-9 sm:h-8"
+              onClick={refreshRules}
+            >
+              Retry
+            </Button>
           </div>
-        ) : null}
-        {maxReached ? (
-          <p className="type-supporting mt-1 text-warning">Maximum of 50 CORS rules reached. Remove existing rules to add more.</p>
-        ) : null}
+        ) : isLoading && rules.length === 0 ? (
+          <div role="status" className="divide-y divide-border">
+            <span className="sr-only">Loading CORS rules...</span>
+            {Array.from({ length: 2 }).map((_, index) => (
+              <div key={index} className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
+                <Skeleton className="h-4 w-56" />
+                <Skeleton className="h-8 w-8" />
+              </div>
+            ))}
+          </div>
+        ) : rules.length === 0 ? (
+          <div className="px-5 py-10 text-center">
+            <h4 className="type-card-title text-foreground">
+              {maxReached ? "Maximum of 50 CORS rules reached" : "No CORS rules yet"}
+            </h4>
+            <p className="type-supporting mx-auto mt-1 max-w-md">
+              {maxReached
+                ? "Remove existing rules to add more."
+                : "Add an allowed origin to permit browser requests from that site."}
+            </p>
+          </div>
+        ) : (
+          <>
+            {(error || maxReached) && (
+              <div className="space-y-3 border-b border-border p-4 sm:px-5">
+                {error ? <Alert variant="error" description={error} /> : null}
+                {maxReached ? (
+                  <Alert
+                    variant="warning"
+                    description="Maximum of 50 CORS rules reached. Remove existing rules to add more."
+                  />
+                ) : null}
+              </div>
+            )}
 
-        <div className="shadowapi-scrollbar overflow-x-auto border border-border">
-          <table className="w-full table-fixed border-collapse text-left text-sm" aria-label="CORS rules">
-            <colgroup>
-              <col className="w-[40%]" />
-              <col className="w-[25%]" />
-              <col className="w-[25%]" />
-              <col className="w-[10%]" />
-            </colgroup>
-            <thead>
-              <tr className="border-b border-border bg-surface-elevated text-left">
-                <th scope="col" className="type-technical-label px-3 py-3 font-semibold">Origin</th>
-                <th scope="col" className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">Credentials</th>
-                <th scope="col" className="type-technical-label px-3 py-3 font-semibold whitespace-nowrap">Created</th>
-                <th scope="col" className="type-technical-label px-3 py-3 text-right font-semibold whitespace-nowrap">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border bg-surface">
-              {rules.map((rule) => (
-                <tr key={rule.id} className="align-middle transition-colors hover:bg-surface-hover">
-                  <td className="max-w-0 px-3 py-3.5 align-middle">
-                    <span className="type-code block truncate text-foreground" title={rule.origin}>{rule.origin}</span>
-                  </td>
-                  <td className="px-3 py-3.5 align-middle whitespace-nowrap">
-                    <Badge variant={rule.allowCredentials ? "success" : "outline"}>
-                      {rule.allowCredentials ? "Credentials" : "No credentials"}
-                    </Badge>
-                  </td>
-                  <td className="type-code px-3 py-3.5 align-middle whitespace-nowrap text-muted-foreground">
-                    <time dateTime={rule.createdAt}>{formatDate(rule.createdAt)}</time>
-                  </td>
-                  <td className="px-3 py-3.5 align-middle">
-                    <div className="flex justify-end">
+            <table
+              role="table"
+              className="block w-full border-collapse text-left text-sm"
+              aria-label="CORS rules"
+            >
+              <thead role="rowgroup" className="sr-only">
+                <tr role="row">
+                  <th role="columnheader" scope="col">
+                    Origin and Credentials
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Created and Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup" className="block divide-y divide-border">
+                {rules.map((rule) => (
+                  <tr
+                    key={rule.id}
+                    role="row"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-4 py-3.5 transition-colors hover:bg-surface-hover sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-4"
+                  >
+                    <td
+                      role="cell"
+                      className="col-start-1 row-start-1 flex min-h-9 min-w-0 items-center p-0 lg:block lg:min-h-0"
+                    >
+                      <span
+                        title={rule.origin}
+                        className="type-code block min-w-0 whitespace-normal break-words text-foreground lg:truncate"
+                      >
+                        {renderWrappableOrigin(rule.origin)}
+                      </span>
+                    </td>
+
+                    <td
+                      role="cell"
+                      className="col-span-2 row-start-2 block p-0 lg:col-span-1 lg:col-start-2 lg:row-start-1"
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5 lg:gap-3">
+                        <Badge
+                          variant={rule.allowCredentials ? "success" : "outline"}
+                          className="shrink-0"
+                        >
+                          {rule.allowCredentials ? "Credentials" : "No credentials"}
+                        </Badge>
+                        <time
+                          dateTime={rule.createdAt}
+                          className="type-code whitespace-nowrap text-muted-foreground"
+                        >
+                          {formatDate(rule.createdAt)}
+                        </time>
+                      </div>
+                    </td>
+
+                    <td
+                      role="cell"
+                      className="col-start-2 row-start-1 block shrink-0 self-start p-0 lg:col-start-3 lg:self-auto"
+                    >
                       <IconButton
-                        tone="destructive"
+                        tone="destructive-hover"
+                        className="h-9 w-9 lg:h-8 lg:w-8"
                         aria-label={`Delete CORS rule for ${rule.origin}`}
                         title={`Delete ${rule.origin}`}
                         onClick={() => setDeleteTarget(rule)}
                       >
                         <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
                       </IconButton>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
       </section>
       {createDialog}
       {deleteDialog}

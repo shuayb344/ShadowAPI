@@ -195,17 +195,17 @@ describe("EndpointApiKeysSection", () => {
         }),
       ]);
 
-      const list = screen.getByRole("list", { name: "API keys" });
+      expect(screen.queryByRole("list", { name: "API keys" })).toBeNull();
       const table = screen.getByRole("table", { name: "API keys" });
-      expect(list.textContent).toContain("Active Key");
-      expect(list.textContent).toContain("sh_live_8F1aBc9d...");
-      expect(list.textContent).toContain("Active");
-      expect(list.textContent).toContain("Expired");
-      expect(list.textContent).toContain("Revoked");
+      expect(table.textContent).toContain("Active Key");
+      expect(table.textContent).toContain("sh_live_8F1aBc9d...");
+      expect(table.textContent).toContain("Active");
+      expect(table.textContent).toContain("Expired");
+      expect(table.textContent).toContain("Revoked");
 
-      expect(within(table).getByText("2099-01-01")).toBeDefined();
-      expect(within(table).getByText("2020-01-01")).toBeDefined();
-      expect(within(table).getByText("2026-12-01")).toBeDefined();
+      expect(within(table).getByText("Expires 2099-01-01")).toBeDefined();
+      expect(within(table).getByText("Expires 2020-01-01")).toBeDefined();
+      expect(within(table).getByText("Created 2026-12-01")).toBeDefined();
 
       expect(
         within(table)
@@ -221,7 +221,7 @@ describe("EndpointApiKeysSection", () => {
         within(table).getByRole("button", { name: "Delete Revoked Key" }),
       ).toBeDefined();
 
-      // Desktop: Revoke and Delete share one 32px action rail with a hairline divider.
+      // Revoke and Delete share one action rail with >=36px mobile targets and 32px lg+ targets.
       const revokeBtn = within(table).getByRole("button", {
         name: "Revoke Active Key",
       });
@@ -233,32 +233,23 @@ describe("EndpointApiKeysSection", () => {
       expect(rail.className).toContain("border-border-strong");
       expect(rail.className).toContain("bg-surface");
       expect(rail.children).toHaveLength(3);
-      expect(revokeBtn.className).toContain("h-8");
-      expect(deleteBtn.className).toContain("h-8");
-      expect(deleteBtn.className).toContain("w-8");
+      expect(revokeBtn.className).toContain("h-9");
+      expect(revokeBtn.className).toContain("lg:h-8");
+      expect(deleteBtn.className).toContain("h-9");
+      expect(deleteBtn.className).toContain("lg:h-8");
+      expect(deleteBtn.className).toContain("lg:w-8");
 
-      // Revoke is a warning action; Delete stays destructive.
+      // Revoke is prominent; Delete is quieter on desktop with destructive hover.
       expect(revokeBtn.className).toContain("text-warning");
       expect(revokeBtn.className).toContain("hover:bg-warning-bg");
+      expect(deleteBtn.className).toContain("sm:text-muted-foreground");
+      expect(deleteBtn.className).toContain("sm:hover:text-destructive");
       expect(deleteBtn.className).toContain("text-destructive");
       expect(deleteBtn.className).toContain("hover:bg-destructive-bg");
-
-      // Mobile: the rail spans the key card with 40px touch cells, and Delete
-      // carries a text label next to its icon.
-      const mobileRevokeBtn = within(list).getByRole("button", {
-        name: "Revoke Active Key",
-      });
-      const mobileDeleteBtn = within(list).getByRole("button", {
-        name: "Delete Active Key",
-      });
-      const mobileRail = mobileDeleteBtn.parentElement as HTMLElement;
-      expect(mobileRail.className).toContain("w-full");
-      expect(mobileRevokeBtn.className).toContain("h-10");
-      expect(mobileDeleteBtn.className).toContain("h-10");
-      expect(mobileDeleteBtn.textContent).toBe("Delete");
+      expect(deleteBtn.textContent).toBe("Delete");
     });
 
-    it("renders a desktop table and mobile stacked cards from the same row content", async () => {
+    it("renders a single cohesive workbench with two distinct horizontal levels per key row", async () => {
       await renderLoaded([
         makeKey({
           id: "key-1",
@@ -267,56 +258,46 @@ describe("EndpointApiKeysSection", () => {
         }),
       ]);
 
-      const list = screen.getByRole("list", { name: "API keys" });
-      const mobileContainer = list.parentElement as HTMLElement;
-      expect(mobileContainer.className).toContain("sm:hidden");
-      expect(within(list).getByText("Key")).toBeDefined();
-      expect(within(list).getByText("Prefix")).toBeDefined();
-
+      expect(screen.queryByRole("list", { name: "API keys" })).toBeNull();
       const table = screen.getByRole("table", { name: "API keys" });
-      const tableContainer = table.parentElement as HTMLElement;
-      expect(tableContainer.className).toContain("hidden");
-      expect(tableContainer.className).toContain("sm:block");
-      expect(tableContainer.className).toContain("overflow-x-auto");
+      expect(table.className).toContain("block");
       expect(table.className).toContain("w-full");
-      expect(table.className).toContain("table-fixed");
 
-      const cols = table.querySelectorAll("colgroup col");
-      expect(Array.from(cols).map((col) => col.className)).toEqual([
-        "w-[20%]",
-        "w-[22%]",
-        "w-[12%]",
-        "w-[13%]",
-        "w-[18%]",
-        "w-[15%]",
-      ]);
+      const section = table.closest("section") as HTMLElement;
+      expect(section.getAttribute("aria-labelledby")).toBe(
+        "endpoint-api-keys-heading",
+      );
 
       const headers = within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent);
       expect(headers).toEqual([
-        "Key Name",
-        "Prefix",
-        "Status",
-        "Expires",
-        "Created",
-        "Actions",
+        "Key Name, Status, and Actions",
+        "Prefix and Dates",
       ]);
 
       const rows = within(table).getAllByRole("row");
       expect(rows).toHaveLength(2);
-      expect(rows[1].textContent).toContain(
+      const cells = within(rows[1]).getAllByRole("cell");
+      expect(cells).toHaveLength(2);
+      expect(rows[1].className).toContain("lg:flex-row");
+      expect(rows[1].className).toContain("lg:items-start");
+
+      const prefixEl = within(table).getByText("sh_live_8F1aBc9d...");
+      expect(prefixEl.parentElement?.className).toContain("border-t");
+      expect(prefixEl.className).toContain("break-all");
+      expect(prefixEl.className).toContain("sm:truncate");
+
+      const nameEl = within(table).getByText(
         "VeryLongProductionIntegrationKeyNameForWrapCheck",
       );
-      expect(rows[1].textContent).toContain("sh_live_8F1aBc9d...");
-      expect(
-        within(table).getByText(
-          "VeryLongProductionIntegrationKeyNameForWrapCheck",
-        ).className,
-      ).toContain("break-words");
-      expect(
-        within(table).getByText("sh_live_8F1aBc9d...").className,
-      ).toContain("break-all");
+      expect(nameEl.className).toContain("font-medium");
+      expect(nameEl.className).not.toContain("font-semibold");
+      expect(nameEl.className).toContain("break-words");
+      expect(nameEl.className).toContain("lg:truncate");
+      expect(nameEl.getAttribute("title")).toBe(
+        "VeryLongProductionIntegrationKeyNameForWrapCheck",
+      );
     });
 
     it("shows the empty state when the endpoint has no keys", async () => {
@@ -346,15 +327,16 @@ describe("EndpointApiKeysSection", () => {
         />,
       );
 
-      expect((await screen.findByRole("alert")).textContent).toBe(
-        "Failed to load API keys.",
-      );
+      const alert = await screen.findByRole("alert");
+      expect(alert.className).toContain("border-error-border");
+      expect(alert.className).toContain("bg-error-bg");
+      expect(alert.textContent).toBe("Failed to load API keys.");
 
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
       await waitFor(() => {
         expect(
-          screen.getByRole("list", { name: "API keys" }).textContent,
+          screen.getByRole("table", { name: "API keys" }).textContent,
         ).toContain("Retried Key");
       });
       expect(screen.queryByRole("alert")).toBeNull();
@@ -622,7 +604,7 @@ describe("EndpointApiKeysSection", () => {
         />,
       );
 
-      await screen.findByRole("list", { name: "API keys" });
+      await screen.findByRole("table", { name: "API keys" });
       fireEvent.click(
         within(screen.getByRole("table", { name: "API keys" })).getByRole(
           "button",
@@ -708,7 +690,7 @@ describe("EndpointApiKeysSection", () => {
         />,
       );
 
-      await screen.findByRole("list", { name: "API keys" });
+      await screen.findByRole("table", { name: "API keys" });
       fireEvent.click(
         within(screen.getByRole("table", { name: "API keys" })).getByRole(
           "button",
@@ -818,7 +800,7 @@ describe("EndpointApiKeysSection", () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole("list", { name: "API keys" }).textContent,
+          screen.getByRole("table", { name: "API keys" }).textContent,
         ).toContain("Checkout Key");
       });
 
@@ -831,7 +813,7 @@ describe("EndpointApiKeysSection", () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole("list", { name: "API keys" }).textContent,
+          screen.getByRole("table", { name: "API keys" }).textContent,
         ).toContain("Orders Key");
       });
       expect(screen.queryByText("Checkout Key")).toBeNull();
@@ -907,7 +889,7 @@ describe("EndpointApiKeysSection", () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole("list", { name: "API keys" }).textContent,
+          screen.getByRole("table", { name: "API keys" }).textContent,
         ).toContain("Orders Key");
       });
 
@@ -917,7 +899,7 @@ describe("EndpointApiKeysSection", () => {
 
       expect(screen.queryByText("Stale Checkout Key")).toBeNull();
       expect(
-        screen.getByRole("list", { name: "API keys" }).textContent,
+        screen.getByRole("table", { name: "API keys" }).textContent,
       ).toContain("Orders Key");
     });
 

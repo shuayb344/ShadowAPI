@@ -140,9 +140,10 @@ describe("RequestBuilder", () => {
     expect(within(details).getByText("Enabled")).toBeDefined();
 
     // Switch selection to disabled endpoint
-    fireEvent.change(screen.getByLabelText("Endpoint"), {
-      target: { value: DISABLED_ENDPOINT.id },
-    });
+    fireEvent.click(screen.getByLabelText("Endpoint"));
+    fireEvent.click(
+      screen.getByRole("option", { name: /Legacy Billing/i }),
+    );
 
     expect(within(details).getByText("Legacy Billing")).toBeDefined();
     expect(within(details).getByText("ep_legacy9876543")).toBeDefined();
@@ -159,8 +160,11 @@ describe("RequestBuilder", () => {
       expect(screen.getByLabelText("Method")).toBeDefined();
     });
 
-    const methodSelect = screen.getByLabelText("Method") as HTMLSelectElement;
-    const optionValues = Array.from(methodSelect.options).map((o) => o.value);
+    const methodSelect = screen.getByLabelText("Method");
+    fireEvent.click(methodSelect);
+    const optionValues = screen
+      .getAllByRole("option")
+      .map((o) => o.getAttribute("data-value"));
     expect(optionValues).toEqual([
       "GET",
       "POST",
@@ -170,16 +174,19 @@ describe("RequestBuilder", () => {
       "HEAD",
       "OPTIONS",
     ]);
+    fireEvent.click(methodSelect);
 
     const bodyTextarea = screen.getByLabelText("Request Body") as HTMLTextAreaElement;
     expect(bodyTextarea.disabled).toBe(true);
 
     for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const) {
-      fireEvent.change(methodSelect, { target: { value: method } });
+      fireEvent.click(methodSelect);
+      fireEvent.click(screen.getByRole("option", { name: method }));
       expect(bodyTextarea.disabled).toBe(false);
     }
 
-    fireEvent.change(methodSelect, { target: { value: "HEAD" } });
+    fireEvent.click(methodSelect);
+    fireEvent.click(screen.getByRole("option", { name: "HEAD" }));
     expect(bodyTextarea.disabled).toBe(true);
   });
 
@@ -194,9 +201,8 @@ describe("RequestBuilder", () => {
       expect(screen.getByLabelText("Path")).toBeDefined();
     });
 
-    fireEvent.change(screen.getByLabelText("Method"), {
-      target: { value: "POST" },
-    });
+    fireEvent.click(screen.getByLabelText("Method"));
+    fireEvent.click(screen.getByRole("option", { name: "POST" }));
     fireEvent.change(screen.getByLabelText("Path"), {
       target: { value: "orders//items/" },
     });
@@ -289,15 +295,13 @@ describe("RequestBuilder", () => {
     fireEvent.change(screen.getByLabelText("Path"), {
       target: { value: "/valid" },
     });
-    fireEvent.change(screen.getByLabelText("Method"), {
-      target: { value: "POST" },
-    });
+    fireEvent.click(screen.getByLabelText("Method"));
+    fireEvent.click(screen.getByRole("option", { name: "POST" }));
     fireEvent.change(screen.getByLabelText("Request Body"), {
       target: { value: '{"draft":true}' },
     });
-    fireEvent.change(screen.getByLabelText("Method"), {
-      target: { value: "GET" },
-    });
+    fireEvent.click(screen.getByLabelText("Method"));
+    fireEvent.click(screen.getByRole("option", { name: "GET" }));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     expect(screen.queryByRole("alert")).toBeNull();
@@ -485,7 +489,7 @@ describe("RequestBuilder", () => {
       name: "Remove header 1",
     });
     for (const btn of [removeQueryBtn, removeHeaderBtn]) {
-      expect(btn.className).toContain("h-9");
+      expect(btn.className).toContain("h-10");
       expect(btn.className).toContain("w-full");
       expect(btn.className).toContain("whitespace-nowrap");
       expect(btn.className).toContain("sm:h-8");
@@ -510,5 +514,130 @@ describe("RequestBuilder", () => {
     expect(cancelBtn.className).toContain("sm:w-auto");
     expect(sendBtn.parentElement?.className).toContain("flex-col");
     expect(sendBtn.parentElement?.className).toContain("sm:flex-row");
+  });
+
+  it("uses square panel surfaces, bg-surface-inset publicId chip, Alert notices, and secondary Manage Endpoints link", async () => {
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENABLED_ENDPOINT]);
+
+    const { unmount } = render(<RequestBuilder />);
+
+    const heading = screen.getByRole("heading", {
+      name: "Configure Mock Request",
+    });
+    expect(heading.className).toContain("type-section-title");
+    expect(screen.queryByText(/01 Request Builder/)).toBeNull();
+
+    const section = heading.closest("section") as HTMLElement;
+    expect(section.className).not.toContain("clip-angular");
+
+    await waitFor(() => {
+      expect(screen.getByText(ENABLED_ENDPOINT.publicId)).toBeDefined();
+    });
+
+    const publicIdChip = screen.getByText(ENABLED_ENDPOINT.publicId);
+    expect(publicIdChip.className).toContain("bg-surface-inset");
+    expect(publicIdChip.className).not.toContain("bg-background");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Header" }));
+    fireEvent.change(screen.getByLabelText("Header 1 name"), {
+      target: { value: "Cookie" },
+    });
+    fireEvent.change(screen.getByLabelText("Header 1 value"), {
+      target: { value: "session=abc" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    const warningAlert = screen.getByRole("status");
+    expect(warningAlert.className).toContain("border-warning-border");
+    expect(warningAlert.className).toContain("bg-warning-bg");
+
+    fireEvent.change(screen.getByLabelText("Path"), {
+      target: { value: "/../bad" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    const errorAlert = screen.getByRole("alert");
+    expect(errorAlert.className).toContain("border-error-border");
+    expect(errorAlert.className).toContain("bg-error-bg");
+
+    unmount();
+
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([]);
+    render(<RequestBuilder />);
+
+    const manageLink = await screen.findByRole("link", {
+      name: "Manage Endpoints",
+    });
+    expect(manageLink.className).toContain("bg-surface-elevated");
+    expect(manageLink.className).toContain("hover:bg-surface-hover");
+    expect(manageLink.className).not.toContain("hover:border-primary");
+  });
+
+  it("focuses and scrolls the validation alert on failed submit and uses mobile-safe input sizes and touch targets", async () => {
+    mockProjectContextState();
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([ENABLED_ENDPOINT]);
+
+    render(<RequestBuilder />);
+
+    await waitFor(() => {
+      expect(screen.getByText(ENABLED_ENDPOINT.publicId)).toBeDefined();
+    });
+
+    const section = screen
+      .getByRole("heading", { name: "Configure Mock Request" })
+      .closest("section") as HTMLElement;
+    expect(section.className).toContain("p-4");
+    expect(section.className).toContain("sm:p-5");
+
+    const publicIdChip = screen.getByText(ENABLED_ENDPOINT.publicId);
+    expect(publicIdChip.className).toContain("max-w-full");
+    expect(publicIdChip.className).toContain("break-all");
+
+    const endpointSelect = screen.getByLabelText("Endpoint");
+    const methodSelect = screen.getByLabelText("Method");
+    const pathInput = screen.getByLabelText("Path");
+    const bodyTextarea = screen.getByLabelText("Request Body");
+
+    expect(endpointSelect.className).toContain("text-base");
+    expect(endpointSelect.className).toContain("sm:text-sm");
+    expect(methodSelect.className).toContain("text-base");
+    expect(methodSelect.className).toContain("sm:text-sm");
+    expect(pathInput.className).toContain("text-base");
+    expect(pathInput.className).toContain("sm:text-sm");
+    expect(bodyTextarea.className).toContain("text-base");
+    expect(bodyTextarea.className).toContain("sm:text-xs");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Query Param" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Header" }));
+
+    const removeQueryBtn = screen.getByRole("button", {
+      name: "Remove query param 1",
+    });
+    const removeHeaderBtn = screen.getByRole("button", {
+      name: "Remove header 1",
+    });
+    expect(removeQueryBtn.className).toContain("h-10");
+    expect(removeQueryBtn.className).toContain("sm:h-8");
+    expect(removeHeaderBtn.className).toContain("h-10");
+    expect(removeHeaderBtn.className).toContain("sm:h-8");
+
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    fireEvent.change(pathInput, { target: { value: "/../bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    const alert = screen.getByRole("alert");
+    const alertWrapper = alert.parentElement as HTMLElement;
+    expect(alertWrapper.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(alertWrapper);
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "nearest" });
+
+    // Typing clears validation error without stealing focus away from the input
+    pathInput.focus();
+    fireEvent.change(pathInput, { target: { value: "/../still-bad" } });
+    expect(document.activeElement).toBe(pathInput);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

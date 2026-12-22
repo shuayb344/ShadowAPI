@@ -180,7 +180,7 @@ describe("Shell project management integration", () => {
     const menu = within(sidebar).getByRole("menu", {
       name: "Project selector menu",
     });
-    expect(within(menu).getByText("PROJECTS")).toBeDefined();
+    expect(within(menu).getByText("Projects")).toBeDefined();
     expect(
       within(menu).getByRole("menuitem", { name: "New Project" }),
     ).toBeDefined();
@@ -548,9 +548,12 @@ describe("Shell project management integration", () => {
     expect(
       screen.queryByRole("heading", { name: "Create your first project" }),
     ).toBeNull();
+    const overviewRegion = within(main).getByRole("region", {
+      name: "Overview Statistics",
+    });
     expect(
       within(
-        within(main).getByRole("region", { name: "Overview Statistics" }),
+        within(overviewRegion).getByRole("article", { name: "Projects" }),
       ).getByText("First Workspace"),
     ).toBeDefined();
     expect(
@@ -574,5 +577,72 @@ describe("Shell project management integration", () => {
       createdProject.id,
       expect.any(Object),
     );
+  });
+
+  it("uses semantic menu, active-row, destructive, and technical-label tokens in ProjectSwitcher", async () => {
+    vi.mocked(api.projects.list).mockResolvedValueOnce([PROJECT_A, PROJECT_B]);
+
+    render(
+      <ThemeProvider>
+        <AppShell>
+          <div>Body</div>
+        </AppShell>
+      </ThemeProvider>,
+    );
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Primary sidebar",
+    });
+    const trigger = await within(sidebar).findByRole("button", {
+      name: `Active project: ${PROJECT_A.name}`,
+    });
+    expect(trigger.className).toContain("rounded-control");
+    expect(trigger.className).toContain("hover:bg-surface-hover");
+    expect(trigger.className).not.toContain("rounded-lg");
+    expect(trigger.className).not.toContain("hover:border-primary");
+
+    const folderBadge = trigger.firstElementChild as HTMLElement;
+    expect(folderBadge.className).toContain("rounded-control");
+    expect(folderBadge.className).toContain("border-border");
+    expect(folderBadge.className).toContain("bg-surface-elevated");
+    expect(folderBadge.className).toContain("text-accent");
+    expect(folderBadge.className).not.toContain("bg-primary/15");
+    expect(folderBadge.className).not.toContain("border-primary/25");
+
+    fireEvent.click(trigger);
+
+    const menu = within(sidebar).getByRole("menu", {
+      name: "Project selector menu",
+    });
+    expect(menu.className).toContain("rounded-control");
+    expect(menu.className).toContain("border-border");
+    expect(menu.className).toContain("bg-surface");
+    expect(menu.className).toContain("shadow-menu");
+    expect(menu.className).not.toContain("rounded-xl");
+    expect(menu.className).not.toContain("shadow-2xl");
+    expect(menu.className).not.toContain("bg-surface-elevated");
+
+    const headerLabel = within(menu).getByText("Projects");
+    expect(headerLabel.className).toContain("type-technical-label");
+    expect(headerLabel.className).not.toContain("uppercase");
+
+    const activeItem = within(menu).getByRole("menuitemradio", {
+      name: PROJECT_A.name,
+    });
+    expect(activeItem.className).toContain("bg-surface-elevated");
+    expect(activeItem.className).not.toContain("bg-primary/15");
+    expect(activeItem.className).toContain("rounded-control");
+
+    const inactiveItem = within(menu).getByRole("menuitemradio", {
+      name: PROJECT_B.name,
+    });
+    expect(inactiveItem.className).toContain("hover:bg-surface-hover");
+
+    const deleteItem = within(menu).getByRole("menuitem", {
+      name: "Delete Project",
+    });
+    expect(deleteItem.className).toContain("text-destructive");
+    expect(deleteItem.className).toContain("hover:bg-destructive-bg");
+    expect(deleteItem.className).toContain("rounded-control");
   });
 });
