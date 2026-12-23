@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 
 import { BrandMark } from "../../components/BrandMark";
 import { Badge } from "../../components/ui/Badge";
-import { Button } from "../../components/ui/Button";
+import { Button, buttonClassName } from "../../components/ui/Button";
 import { useSession } from "../../lib/auth-client";
 import {
   getConsentCallbackRedirectUrl,
@@ -454,7 +454,11 @@ export default function ConsentPage() {
           <div className="pt-2">
             <Link
               href="/dashboard"
-              className="inline-flex h-10 items-center justify-center border border-border-strong bg-surface-elevated px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover"
+              className={buttonClassName({
+                variant: "secondary",
+                size: "md",
+                className: "h-10",
+              })}
             >
               Back to dashboard
             </Link>
@@ -555,7 +559,10 @@ export default function ConsentPage() {
             <p>Your session has expired. Please sign in again to continue.</p>
             <Link
               href={signInHref}
-              className="inline-flex h-9 items-center justify-center border border-border-strong bg-surface-elevated px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover"
+              className={buttonClassName({
+                variant: "secondary",
+                size: "md",
+              })}
             >
               Sign in again
             </Link>

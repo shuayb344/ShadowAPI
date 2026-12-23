@@ -533,7 +533,9 @@ export function Select({
             "flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-control border bg-surface px-3 text-left text-sm text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-surface",
             error
               ? "border-error focus:border-error"
-              : "border-border-strong focus:border-primary",
+              : isOpen
+                ? "border-primary"
+                : "border-border hover:border-border-strong focus:border-primary disabled:hover:border-border",
             className,
           )}
         >

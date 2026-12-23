@@ -530,7 +530,7 @@ export function RecentRequestsPanel({
                 {visibleRecords.map((record) => (
                   <tr
                     key={record.id}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-3.5 transition-colors hover:bg-surface-hover md:table-row md:py-0"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-3.5 md:table-row md:py-0"
                   >
                     <td className="col-start-1 row-start-1 block min-w-0 p-0 font-medium text-foreground md:table-cell md:px-3 md:py-3.5">
                       {endpointNames.has(record.endpointId) ? (

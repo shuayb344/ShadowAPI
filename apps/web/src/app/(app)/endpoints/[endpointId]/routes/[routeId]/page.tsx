@@ -500,7 +500,7 @@ function RouteDetailContent() {
           <div>
             <Link
               href="/endpoints"
-              className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover"
+              className={buttonClassName({ variant: "secondary", size: "sm" })}
             >
               Back to Endpoints
             </Link>
@@ -516,7 +516,7 @@ function RouteDetailContent() {
           <div>
             <Link
               href={backHref}
-              className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover"
+              className={buttonClassName({ variant: "secondary", size: "sm" })}
             >
               Back to Endpoint
             </Link>
@@ -544,7 +544,7 @@ function RouteDetailContent() {
           <div>
             <Link
               href="/endpoints"
-              className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover"
+              className={buttonClassName({ variant: "secondary", size: "sm" })}
             >
               Back to Endpoints
             </Link>
@@ -560,7 +560,7 @@ function RouteDetailContent() {
           <div>
             <Link
               href="/endpoints"
-              className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover"
+              className={buttonClassName({ variant: "secondary", size: "sm" })}
             >
               Back to Endpoints
             </Link>
@@ -596,7 +596,7 @@ function RouteDetailContent() {
           <div>
             <Link
               href={backHref}
-              className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover"
+              className={buttonClassName({ variant: "secondary", size: "sm" })}
             >
               Back to Endpoint
             </Link>
@@ -612,7 +612,7 @@ function RouteDetailContent() {
           <div>
             <Link
               href={backHref}
-              className="inline-flex h-8 items-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover"
+              className={buttonClassName({ variant: "secondary", size: "sm" })}
             >
               Back to Endpoint
             </Link>

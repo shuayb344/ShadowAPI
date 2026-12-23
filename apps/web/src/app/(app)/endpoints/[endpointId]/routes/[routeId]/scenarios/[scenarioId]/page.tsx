@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { EmptyProjectsState } from "../../../../../../../../components/projects/EmptyProjectsState";
 import { useProjectDialogs } from "../../../../../../../../components/shell/AppShell";
 import { useProjectContext } from "../../../../../../../../components/shell/ProjectProvider";
-import { Button } from "../../../../../../../../components/ui/Button";
+import { Button, buttonClassName } from "../../../../../../../../components/ui/Button";
 import { Skeleton } from "../../../../../../../../components/ui/Skeleton";
 
 const UUID_REGEX =
@@ -23,8 +23,11 @@ function resolveParam(param: string | string[] | undefined): string {
   return "";
 }
 
-const SECONDARY_LINK_CLASS =
-  "inline-flex h-9 items-center border border-border-strong bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover lg:h-8";
+const SECONDARY_LINK_CLASS = buttonClassName({
+  variant: "secondary",
+  size: "sm",
+  className: "h-9 lg:h-8",
+});
 
 /**
  * Direct-URL compatibility route for `/endpoints/[endpointId]/routes/[routeId]/scenarios/[scenarioId]`.

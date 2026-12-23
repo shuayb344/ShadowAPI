@@ -709,7 +709,7 @@ export function RequestBuilder({
                 setBodyInput(event.target.value);
                 if (validationError) setValidationError(null);
               }}
-              className="w-full border border-border-strong bg-surface p-3 font-mono text-base text-foreground placeholder:text-muted-foreground/70 focus:border-primary disabled:cursor-not-allowed disabled:opacity-50 sm:text-xs"
+              className="w-full border border-border bg-surface p-3 font-mono text-base text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 motion-reduce:transition-none hover:border-border-strong focus:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border sm:text-xs"
             />
             <p id={bodyHelpId} className="text-xs text-muted-foreground">
               {isBodyDisabled

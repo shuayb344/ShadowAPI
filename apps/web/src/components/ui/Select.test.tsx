@@ -24,10 +24,18 @@ describe("Select", () => {
     expect(combobox.getAttribute("aria-haspopup")).toBe("listbox");
     expect(combobox.getAttribute("aria-expanded")).toBe("false");
     expect(combobox.textContent).toContain("Select method");
+    expect(combobox.className).toContain("border-border");
+    expect(combobox.className).toContain("hover:border-border-strong");
+    expect(combobox.className).toContain("focus:border-primary");
+    expect(combobox.className).not.toMatch(/(?:^|\s)border-border-strong(?:\s|$)/);
 
     fireEvent.click(combobox);
     expect(combobox.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("listbox")).toBeDefined();
+    expect(combobox.className).toContain("border-primary");
+    const listbox = screen.getByRole("listbox");
+    expect(listbox).toBeDefined();
+    expect(listbox.className).toContain("border-border");
+    expect(listbox.className).toContain("shadow-menu");
     expect(screen.getByRole("group", { name: "Standard" })).toBeDefined();
     expect(screen.getByRole("option", { name: "GET" })).toBeDefined();
     expect(screen.getByRole("option", { name: "POST" })).toBeDefined();
@@ -160,5 +168,6 @@ describe("Select", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "Failure behavior is required",
     );
+    expect(combobox.className).toContain("border-error");
   });
 });

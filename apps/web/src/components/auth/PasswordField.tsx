@@ -88,7 +88,7 @@ export function PasswordField({
           className={`h-9 w-full border bg-surface pl-9 pr-11 text-sm text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 ${
             error
               ? "border-error focus:border-error"
-              : "border-border-strong focus:border-primary"
+              : "border-border hover:border-border-strong focus:border-primary disabled:hover:border-border"
           }`}
         />
 
@@ -98,7 +98,7 @@ export function PasswordField({
           disabled={disabled}
           aria-label={showPassword ? "Hide password" : "Show password"}
           aria-pressed={showPassword}
-          className="absolute right-0.5 inline-flex h-9 w-9 cursor-pointer items-center justify-center text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          className="absolute right-0.5 inline-flex h-9 w-9 cursor-pointer items-center justify-center text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-hover hover:text-foreground active:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:active:bg-transparent"
         >
           {showPassword ? (
             <EyeOff

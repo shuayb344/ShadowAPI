@@ -10,13 +10,17 @@ describe("Input", () => {
     cleanup();
   });
 
-  it("renders a native input associated with its label", () => {
+  it("renders a native input associated with its label and subtle default border", () => {
     render(<Input label="Endpoint Name" placeholder="e.g., Payments API" />);
 
     const input = screen.getByLabelText("Endpoint Name") as HTMLInputElement;
     expect(input.tagName).toBe("INPUT");
     expect(input.placeholder).toBe("e.g., Payments API");
     expect(input.getAttribute("aria-invalid")).toBeNull();
+    expect(input.className).toContain("border-border");
+    expect(input.className).toContain("hover:border-border-strong");
+    expect(input.className).toContain("focus:border-primary");
+    expect(input.className).not.toMatch(/(?:^|\s)border-border-strong(?:\s|$)/);
   });
 
   it("links description and error messages via aria-describedby and sets aria-invalid", () => {

@@ -66,6 +66,7 @@ the `dark` class on `<html>`, and exposed to Tailwind v4 through
 | Raised row/header layer | `--shadowapi-elevated` | `surface-elevated` |
 | Code inset ("well") | `--shadowapi-inset` | `surface-inset` |
 | Interactive hover surface | `--shadowapi-hover` | `surface-hover` |
+| Subtle row hover surface | `--shadowapi-hover-subtle` | `surface-hover-subtle` |
 | Hairline border | `--shadowapi-border` | `border` |
 | Strong border (controls only) | `--shadowapi-border-strong` | `border-strong` |
 | Primary text | `--shadowapi-text` | `foreground` |
@@ -103,6 +104,7 @@ Role notes:
 | Elevated | `#F4F6F5` | `#F1EFEB` |
 | Inset | `#F7FAF9` | — (was `bg-background`) |
 | Hover | `#E6EBE8` | — |
+| Hover subtle (interactive rows) | `#F5F7F6` | — |
 | Border (hairline) | `#DCE3DF` | `#D8D2C7` |
 | Border strong | `rgba(16,24,23,0.52)` | `rgba(38,32,26,0.42)` |
 | Text | `#101817` | `#26201A` |
@@ -133,6 +135,7 @@ existing dark value changed.
 | Elevated | `#101513` |
 | Inset | `#050706` |
 | Hover | `#18201D` |
+| Hover subtle (interactive rows) | `#0E1311` |
 | Border (hairline) | `#18201D` |
 | Border strong | `rgba(233,239,236,0.40)` (was `0.28`) |
 | Text | `#E9EFEC` |
@@ -306,14 +309,16 @@ Rules:
 - Internal table and row surfaces: inside a panel or card, separate rows
   and headers with fill changes and hairline dividers only —
   `surface-elevated` for a table header row or the active row,
-  `surface-hover` on row hover. Never put a second bordered `surface`
+  `surface-hover-subtle` only when the row itself is clickable or
+  navigable (data rows with individual action controls and static
+  information rows stay calm at rest without full-row hover). Never put a second bordered `surface`
   box inside the first (no card inside a card). A status alert using the
   status triple (for example `error-border`/`error-bg`) inside a card is
   an alert, not a nested card.
 - Table: sits inside its work-area panel when it is a work area, or
   directly on the page otherwise. Header row uses the `surface-elevated`
-  fill and technical-label style, hairline row dividers, `surface-hover`
-  row hover. Wide tables scroll sideways inside their container on
+  fill and technical-label style, hairline row dividers, and
+  `surface-hover-subtle` only on rows that are themselves interactive. Wide tables scroll sideways inside their container on
   narrow screens; the page itself never scrolls sideways.
 - Code inset: `surface-inset` fill, hairline border, mono text. The only
   well in the system.

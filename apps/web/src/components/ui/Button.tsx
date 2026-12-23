@@ -17,13 +17,13 @@ const BASE_CLASSES =
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-primary text-primary-foreground font-semibold hover:bg-primary-hover active:bg-primary-hover clip-angular-sm",
+    "bg-primary text-primary-foreground font-semibold hover:bg-primary-hover active:bg-primary-hover disabled:hover:bg-primary disabled:active:bg-primary clip-angular-sm",
   secondary:
-    "bg-surface-elevated text-foreground border border-border-strong hover:bg-surface-hover active:bg-surface-hover",
+    "bg-surface-elevated text-foreground border border-border-strong hover:bg-surface-hover active:bg-surface-hover disabled:hover:bg-surface-elevated disabled:active:bg-surface-elevated",
   destructive:
-    "bg-destructive-bg text-destructive border border-destructive-border hover:border-destructive active:border-destructive",
+    "bg-destructive-bg text-destructive border border-destructive-border hover:border-destructive active:border-destructive disabled:hover:border-destructive-border disabled:active:border-destructive-border",
   ghost:
-    "bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-hover",
+    "bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-hover disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:active:bg-transparent",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

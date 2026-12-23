@@ -147,7 +147,7 @@ export function RecentProjectsPanel({
                 className={
                   isActive
                     ? "flex w-full items-start justify-between gap-3 border-l-2 border-primary bg-surface-elevated px-3.5 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
-                    : "group flex w-full cursor-pointer items-start justify-between gap-3 border-l-2 border-transparent px-3.5 py-3 text-left transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+                    : "group flex w-full cursor-pointer items-start justify-between gap-3 border-l-2 border-transparent px-3.5 py-3 text-left transition-colors hover:bg-surface-hover-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
                 }
               >
                 <div className="flex min-w-0 flex-col gap-1">

@@ -170,7 +170,7 @@ function ProjectGlyph({ name }: { name: string }) {
 }
 
 const EXPANDED_TRIGGER_CLASSES =
-  "group flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-control border border-border-strong bg-surface-elevated px-2 py-1.5 text-left transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+  "group flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-control border bg-surface-elevated px-2 py-1.5 text-left transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
 const COMPACT_TRIGGER_CLASSES =
   "flex h-10 min-h-[40px] w-full cursor-pointer items-center justify-center rounded-control border border-transparent bg-transparent transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -422,7 +422,13 @@ export function ProjectSwitcher({
         }}
         onKeyDown={handleTriggerKeyDown}
         className={
-          compact ? COMPACT_TRIGGER_CLASSES : EXPANDED_TRIGGER_CLASSES
+          compact
+            ? COMPACT_TRIGGER_CLASSES
+            : `${EXPANDED_TRIGGER_CLASSES} ${
+                isOpen
+                  ? "border-primary"
+                  : "border-border hover:border-border-strong"
+              }`
         }
       >
         <span

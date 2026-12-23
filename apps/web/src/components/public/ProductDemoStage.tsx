@@ -1011,7 +1011,7 @@ Matched: pro-tier-order (header.x-tier = "pro")`}
                   setUserPaused(true);
                   setStatusOption(e.target.value as PlaygroundStatusOption);
                 }}
-                className="h-9 w-full border border-border-strong bg-surface px-2.5 text-xs text-foreground"
+                className="h-9 w-full border border-border bg-surface px-2.5 text-xs text-foreground transition-colors duration-150 motion-reduce:transition-none hover:border-border-strong focus:border-primary"
               >
                 {PLAYGROUND_STATUS_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -1032,7 +1032,7 @@ Matched: pro-tier-order (header.x-tier = "pro")`}
                   setUserPaused(true);
                   setDelayMs(Number(e.target.value));
                 }}
-                className="h-9 w-full border border-border-strong bg-surface px-2.5 text-xs text-foreground"
+                className="h-9 w-full border border-border bg-surface px-2.5 text-xs text-foreground transition-colors duration-150 motion-reduce:transition-none hover:border-border-strong focus:border-primary"
               >
                 {PLAYGROUND_DELAY_OPTIONS.map((ms) => (
                   <option key={ms} value={String(ms)}>

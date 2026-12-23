@@ -25,19 +25,20 @@ const BASE_CLASSES =
 
 const TONE_CLASSES: Record<IconButtonTone, string> = {
   neutral:
-    "text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-hover",
+    "text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-hover disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:active:bg-transparent",
   // Cell inside a rail that sits on a hoverable row: the raised tint keeps the
   // cell hover separate from the row hover.
-  rail: "text-muted-foreground hover:bg-surface-elevated hover:text-foreground active:bg-surface-elevated",
-  accent: "text-primary hover:bg-primary/10 active:bg-primary/15",
+  rail: "text-muted-foreground hover:bg-surface-elevated hover:text-foreground active:bg-surface-elevated disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:active:bg-transparent",
+  accent:
+    "text-primary hover:bg-primary/10 active:bg-primary/15 disabled:hover:bg-transparent disabled:active:bg-transparent",
   warning:
-    "text-muted-foreground hover:bg-warning-bg hover:text-warning active:bg-warning-bg active:text-warning",
+    "text-muted-foreground hover:bg-warning-bg hover:text-warning active:bg-warning-bg active:text-warning disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:active:bg-transparent disabled:active:text-muted-foreground",
   success:
-    "text-muted-foreground hover:bg-success-bg hover:text-success active:bg-success-bg active:text-success",
+    "text-muted-foreground hover:bg-success-bg hover:text-success active:bg-success-bg active:text-success disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:active:bg-transparent disabled:active:text-muted-foreground",
   destructive:
-    "text-destructive hover:bg-destructive-bg active:bg-destructive-bg",
+    "text-destructive hover:bg-destructive-bg active:bg-destructive-bg disabled:hover:bg-transparent disabled:active:bg-transparent",
   "destructive-hover":
-    "text-muted-foreground hover:bg-destructive-bg hover:text-destructive active:bg-destructive-bg active:text-destructive",
+    "text-muted-foreground hover:bg-destructive-bg hover:text-destructive active:bg-destructive-bg active:text-destructive disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:active:bg-transparent disabled:active:text-muted-foreground",
 };
 
 function joinClasses(...classes: Array<string | undefined | false>): string {

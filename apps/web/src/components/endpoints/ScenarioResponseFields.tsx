@@ -216,7 +216,7 @@ export function ScenarioResponseFields({
           className={`w-full border bg-surface-inset px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:text-xs ${
             bodyInvalid
               ? "border-error focus:border-error"
-              : "border-border-strong focus:border-primary"
+              : "border-border hover:border-border-strong focus:border-primary disabled:hover:border-border"
           }`}
         />
 

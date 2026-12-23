@@ -109,7 +109,7 @@ export function Dialog({
               size="sm"
               aria-label="Close"
               onClick={() => onOpenChange(false)}
-              className="h-9 min-h-[36px] min-w-[36px] shrink-0 sm:h-8 sm:min-h-0 sm:min-w-0"
+              className="h-9 w-9 min-h-[36px] min-w-[36px] shrink-0 px-0 sm:h-8 sm:w-8 sm:min-h-0 sm:min-w-0"
               leadingIcon={
                 <svg
                   aria-hidden="true"

@@ -111,7 +111,7 @@ export function Drawer({
               size="sm"
               aria-label="Close"
               onClick={() => onOpenChange(false)}
-              className="h-10 min-h-[40px] min-w-[40px] shrink-0 sm:h-8 sm:min-h-0 sm:min-w-0"
+              className="h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 px-0 sm:h-8 sm:w-8 sm:min-h-0 sm:min-w-0"
               leadingIcon={
                 <svg
                   aria-hidden="true"

@@ -77,7 +77,7 @@ export function Input({
             "h-9 w-full rounded-control border bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50",
             error
               ? "border-error focus:border-error"
-              : "border-border-strong focus:border-primary",
+              : "border-border hover:border-border-strong focus:border-primary disabled:hover:border-border",
             Boolean(leadingIcon) && "pl-9",
             Boolean(trailingIcon) && "pr-9",
             className,

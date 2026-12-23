@@ -16,7 +16,9 @@
  * - --shadowapi-inset is the only "well": code, JSON and response bodies.
  *   In dark theme it reads on the page background; in light theme it is a
  *   pale cool panel that stays lighter than the page.
- * - --shadowapi-hover is for interactive hover surfaces only.
+ * - --shadowapi-hover is for interactive control/menu hover surfaces.
+ * - --shadowapi-hover-subtle is for interactive row hover surfaces resting
+ *   on --shadowapi-surface (calm, minimal contrast).
  * - Hairline borders separate structure. Strong borders are reserved for
  *   functional controls (inputs, selects, toggles) that need 3:1 contrast.
  */
@@ -30,6 +32,7 @@
   --shadowapi-elevated: #F4F6F5;
   --shadowapi-inset: #F7FAF9;
   --shadowapi-hover: #E6EBE8;
+  --shadowapi-hover-subtle: #F5F7F6;
 
   /* Borders */
   --shadowapi-border: #DCE3DF;
@@ -87,6 +90,7 @@
   --shadowapi-elevated: #101513;
   --shadowapi-inset: #050706;
   --shadowapi-hover: #18201D;
+  --shadowapi-hover-subtle: #0E1311;
 
   /* Borders */
   --shadowapi-border: #18201D;
@@ -136,6 +140,7 @@
   --color-surface-elevated: var(--shadowapi-elevated);
   --color-surface-inset: var(--shadowapi-inset);
   --color-surface-hover: var(--shadowapi-hover);
+  --color-surface-hover-subtle: var(--shadowapi-hover-subtle);
   --color-border: var(--shadowapi-border);
   --color-border-strong: var(--shadowapi-border-strong);
 

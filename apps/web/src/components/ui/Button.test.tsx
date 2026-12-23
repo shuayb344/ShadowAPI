@@ -234,12 +234,28 @@ describe("buttonClassName", () => {
     expect(withCustom).not.toContain("undefined");
   });
 
-  it("includes disabled classes and avoids per-component focus-visible overrides", () => {
-    const classes = buttonClassName({ variant: "secondary", size: "sm" });
+  it("includes disabled classes and suppresses hover/active feedback when disabled", () => {
+    const primary = buttonClassName({ variant: "primary" });
+    expect(primary).toContain("disabled:cursor-not-allowed");
+    expect(primary).toContain("disabled:opacity-50");
+    expect(primary).toContain("disabled:hover:bg-primary");
+    expect(primary).toContain("disabled:active:bg-primary");
 
-    expect(classes).toContain("disabled:cursor-not-allowed");
-    expect(classes).toContain("disabled:opacity-50");
-    expect(classes).not.toContain("focus:outline-none");
-    expect(classes).not.toContain("focus-visible:");
+    const secondary = buttonClassName({ variant: "secondary", size: "sm" });
+    expect(secondary).toContain("disabled:cursor-not-allowed");
+    expect(secondary).toContain("disabled:opacity-50");
+    expect(secondary).toContain("disabled:hover:bg-surface-elevated");
+    expect(secondary).toContain("disabled:active:bg-surface-elevated");
+    expect(secondary).not.toContain("focus:outline-none");
+    expect(secondary).not.toContain("focus-visible:");
+
+    const destructive = buttonClassName({ variant: "destructive" });
+    expect(destructive).toContain("disabled:hover:border-destructive-border");
+    expect(destructive).toContain("disabled:active:border-destructive-border");
+
+    const ghost = buttonClassName({ variant: "ghost" });
+    expect(ghost).toContain("disabled:hover:bg-transparent");
+    expect(ghost).toContain("disabled:hover:text-muted-foreground");
+    expect(ghost).toContain("disabled:active:bg-transparent");
   });
 });

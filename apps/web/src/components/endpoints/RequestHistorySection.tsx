@@ -714,7 +714,7 @@ export function RequestHistorySection({
                 <tr
                   key={record.id}
                   role="row"
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3.5 transition-colors hover:bg-surface-hover sm:px-5 lg:table-row lg:px-0 lg:py-0"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:px-5 lg:table-row lg:px-0 lg:py-0"
                 >
                   <td
                     role="cell"
