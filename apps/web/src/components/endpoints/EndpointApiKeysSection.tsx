@@ -15,11 +15,12 @@ import {
   type CreatedApiKey,
 } from "../../lib/api";
 import { Badge, type BadgeVariant } from "../ui/Badge";
-import { Trash2 } from "lucide-react";
+import { Ban, Trash2 } from "lucide-react";
 
 import { ActionRail, ActionRailDivider } from "../ui/ActionRail";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
+import { OverflowMenu } from "../ui/OverflowMenu";
 import { Skeleton } from "../ui/Skeleton";
 import {
   ApiKeySecretDialog,
@@ -339,10 +340,13 @@ export function EndpointApiKeysSection({
             <thead role="rowgroup" className="sr-only">
               <tr role="row">
                 <th role="columnheader" scope="col">
-                  Key Name, Status, and Actions
+                  Key Name and Status
                 </th>
                 <th role="columnheader" scope="col">
                   Prefix and Dates
+                </th>
+                <th role="columnheader" scope="col">
+                  Actions
                 </th>
               </tr>
             </thead>
@@ -355,13 +359,16 @@ export function EndpointApiKeysSection({
                   <tr
                     key={key.id}
                     role="row"
-                    className="flex flex-col gap-2.5 px-4 py-3.5 transition-colors hover:bg-surface-hover sm:px-5 lg:flex-row lg:items-start lg:justify-between lg:gap-4"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:gap-4"
                   >
-                    <td role="cell" className="block min-w-0 flex-1 p-0">
-                      <div className="flex min-w-0 items-start justify-between gap-3 lg:justify-start lg:gap-2.5">
+                    <td
+                      role="cell"
+                      className="col-start-1 row-start-1 flex min-h-10 min-w-0 items-center p-0 md:min-h-9 lg:min-h-0"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
                         <span
                           title={key.name}
-                          className="min-w-0 flex-1 break-words text-sm font-medium text-foreground lg:flex-initial lg:truncate"
+                          className="min-w-0 break-words text-sm font-medium text-foreground lg:truncate"
                         >
                           {key.name}
                         </span>
@@ -369,11 +376,16 @@ export function EndpointApiKeysSection({
                           {status.label}
                         </Badge>
                       </div>
+                    </td>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border/50 pt-1.5 text-xs text-muted-foreground">
+                    <td
+                      role="cell"
+                      className="col-span-2 row-start-2 block min-w-0 p-0 lg:col-span-1 lg:col-start-2 lg:row-start-1"
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground lg:flex-nowrap">
                         <code
                           title={key.keyPrefix}
-                          className="type-code max-w-full break-all text-muted-foreground sm:truncate sm:break-normal"
+                          className="type-code min-w-0 max-w-full break-all text-muted-foreground sm:truncate sm:break-normal lg:max-w-[14rem]"
                         >
                           {key.keyPrefix}
                         </code>
@@ -392,33 +404,60 @@ export function EndpointApiKeysSection({
                       </div>
                     </td>
 
-                    <td role="cell" className="block shrink-0 p-0">
+                    <td
+                      role="cell"
+                      className="col-start-2 row-start-1 block shrink-0 p-0 lg:col-start-3"
+                    >
                       <div className="flex items-center justify-end">
-                        <ActionRail emphasis>
-                          <button
-                            type="button"
-                            className="inline-flex h-9 cursor-pointer items-center justify-center px-2.5 whitespace-nowrap text-xs font-medium text-warning transition-colors duration-150 motion-reduce:transition-none select-none hover:bg-warning-bg active:bg-warning-bg disabled:cursor-not-allowed disabled:opacity-50 lg:h-8 lg:px-3"
-                            aria-label={`Revoke ${key.name}`}
-                            disabled={isRevoked}
-                            onClick={() => setRevokeTarget(key)}
-                          >
-                            Revoke
-                          </button>
-                          <ActionRailDivider />
-                          <button
-                            type="button"
-                            className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 px-2.5 whitespace-nowrap text-xs font-medium text-destructive transition-colors duration-150 motion-reduce:transition-none select-none hover:bg-destructive-bg active:bg-destructive-bg sm:w-9 sm:px-0 sm:text-muted-foreground sm:hover:text-destructive lg:h-8 lg:w-8"
-                            aria-label={`Delete ${key.name}`}
-                            title={`Delete ${key.name}`}
-                            onClick={() => setDeleteTarget(key)}
-                          >
-                            <Trash2
-                              className="h-[15px] w-[15px] shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="sm:hidden">Delete</span>
-                          </button>
-                        </ActionRail>
+                        <span className="hidden md:inline-flex">
+                          <ActionRail emphasis>
+                            <button
+                              type="button"
+                              className="inline-flex h-9 cursor-pointer items-center justify-center px-2.5 whitespace-nowrap text-xs font-medium text-warning transition-colors duration-150 motion-reduce:transition-none select-none hover:bg-warning-bg active:bg-warning-bg disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:active:bg-transparent lg:h-8 lg:px-3"
+                              aria-label={`Revoke ${key.name}`}
+                              disabled={isRevoked}
+                              onClick={() => setRevokeTarget(key)}
+                            >
+                              Revoke
+                            </button>
+                            <ActionRailDivider />
+                            <button
+                              type="button"
+                              className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 px-2.5 whitespace-nowrap text-xs font-medium text-destructive transition-colors duration-150 motion-reduce:transition-none select-none hover:bg-destructive-bg active:bg-destructive-bg sm:w-9 sm:px-0 sm:text-muted-foreground sm:hover:text-destructive lg:h-8 lg:w-8"
+                              aria-label={`Delete ${key.name}`}
+                              title={`Delete ${key.name}`}
+                              onClick={() => setDeleteTarget(key)}
+                            >
+                              <Trash2
+                                className="h-[15px] w-[15px] shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="sm:hidden">Delete</span>
+                            </button>
+                          </ActionRail>
+                        </span>
+
+                        <OverflowMenu
+                          triggerLabel={`More actions for ${key.name}`}
+                          triggerClassName="md:hidden"
+                          items={[
+                            {
+                              id: "revoke",
+                              label: "Revoke",
+                              icon: <Ban className="h-3.5 w-3.5 text-muted-foreground" />,
+                              disabled: isRevoked,
+                              onSelect: () => setRevokeTarget(key),
+                            },
+                            {
+                              id: "delete",
+                              label: "Delete",
+                              icon: <Trash2 className="h-3.5 w-3.5" />,
+                              tone: "destructive",
+                              separatorBefore: true,
+                              onSelect: () => setDeleteTarget(key),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>

@@ -24,6 +24,7 @@ import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { OverflowMenu } from "../ui/OverflowMenu";
 import { Skeleton } from "../ui/Skeleton";
 import { ConditionalScenarioDrawer } from "./ConditionalScenarioDrawer";
 import { DefaultScenarioDrawer } from "./DefaultScenarioDrawer";
@@ -456,7 +457,10 @@ export function RouteScenariosSection({
       scenario.conditions.length - MAX_VISIBLE_CONDITIONS_SUMMARY;
 
     return (
-      <li key={scenario.id} className="space-y-2.5 py-3.5 sm:space-y-3 sm:py-4">
+      <li
+        key={scenario.id}
+        className="space-y-2.5 px-3 py-3.5 sm:space-y-3 sm:px-4 sm:py-4"
+      >
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="min-w-0 break-words [overflow-wrap:anywhere] font-medium text-foreground">
@@ -476,40 +480,83 @@ export function RouteScenariosSection({
 
           <div className="flex shrink-0 items-center justify-end gap-2 sm:row-span-2">
             {scenario.isDefault ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-10 px-3.5 whitespace-nowrap sm:h-9 lg:h-8 lg:px-3"
-                aria-label={`Edit ${scenario.name}`}
-                onClick={() => setEditingDefaultScenario(scenario)}
-              >
-                <Pencil className="h-[14px] w-[14px]" aria-hidden="true" />
-                <span>Edit</span>
-              </Button>
+              <>
+                <span className="hidden md:inline-flex">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="h-10 px-3.5 whitespace-nowrap sm:h-9 lg:h-8 lg:px-3"
+                    aria-label={`Edit ${scenario.name}`}
+                    onClick={() => setEditingDefaultScenario(scenario)}
+                  >
+                    <Pencil className="h-[14px] w-[14px]" aria-hidden="true" />
+                    <span>Edit</span>
+                  </Button>
+                </span>
+
+                <OverflowMenu
+                  triggerLabel={`More actions for ${scenario.name}`}
+                  triggerClassName="md:hidden"
+                  items={[
+                    {
+                      id: "edit",
+                      label: "Edit",
+                      icon: <Pencil className="h-3.5 w-3.5 text-muted-foreground" />,
+                      onSelect: () => setEditingDefaultScenario(scenario),
+                    },
+                  ]}
+                />
+              </>
             ) : (
-              <ActionRail emphasis>
-                <IconButton
-                  tone="rail"
-                  className="h-10 w-10 sm:h-9 sm:w-9 lg:h-8 lg:w-8"
-                  aria-label={`Edit ${scenario.name}`}
-                  title={`Edit ${scenario.name}`}
-                  onClick={() =>
-                    setConditionalDrawerState({ mode: "edit", scenario })
-                  }
-                >
-                  <Pencil className="h-[15px] w-[15px]" aria-hidden="true" />
-                </IconButton>
-                <ActionRailDivider />
-                <IconButton
-                  tone="destructive-hover"
-                  className="h-10 w-10 sm:h-9 sm:w-9 lg:h-8 lg:w-8"
-                  aria-label={`Delete ${scenario.name}`}
-                  title={`Delete ${scenario.name}`}
-                  onClick={() => setDeletingScenario(scenario)}
-                >
-                  <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
-                </IconButton>
-              </ActionRail>
+              <>
+                <span className="hidden md:inline-flex">
+                  <ActionRail emphasis>
+                    <IconButton
+                      tone="rail"
+                      className="h-10 w-10 sm:h-9 sm:w-9 lg:h-8 lg:w-8"
+                      aria-label={`Edit ${scenario.name}`}
+                      title={`Edit ${scenario.name}`}
+                      onClick={() =>
+                        setConditionalDrawerState({ mode: "edit", scenario })
+                      }
+                    >
+                      <Pencil className="h-[15px] w-[15px]" aria-hidden="true" />
+                    </IconButton>
+                    <ActionRailDivider />
+                    <IconButton
+                      tone="destructive-hover"
+                      className="h-10 w-10 sm:h-9 sm:w-9 lg:h-8 lg:w-8"
+                      aria-label={`Delete ${scenario.name}`}
+                      title={`Delete ${scenario.name}`}
+                      onClick={() => setDeletingScenario(scenario)}
+                    >
+                      <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
+                    </IconButton>
+                  </ActionRail>
+                </span>
+
+                <OverflowMenu
+                  triggerLabel={`More actions for ${scenario.name}`}
+                  triggerClassName="md:hidden"
+                  items={[
+                    {
+                      id: "edit",
+                      label: "Edit",
+                      icon: <Pencil className="h-3.5 w-3.5 text-muted-foreground" />,
+                      onSelect: () =>
+                        setConditionalDrawerState({ mode: "edit", scenario }),
+                    },
+                    {
+                      id: "delete",
+                      label: "Delete",
+                      icon: <Trash2 className="h-3.5 w-3.5" />,
+                      tone: "destructive",
+                      separatorBefore: true,
+                      onSelect: () => setDeletingScenario(scenario),
+                    },
+                  ]}
+                />
+              </>
             )}
           </div>
 
@@ -689,7 +736,7 @@ export function RouteScenariosSection({
               <h3 className="type-technical-label">Default Fallback</h3>
               <ul
                 aria-label="Default Fallback"
-                className="divide-y divide-border border border-border bg-surface-elevated/40 px-3 sm:px-4"
+                className="divide-y divide-border border border-border bg-surface-elevated/40"
               >
                 {defaultScenarios.map((scenario) =>
                   renderScenarioRow(scenario),

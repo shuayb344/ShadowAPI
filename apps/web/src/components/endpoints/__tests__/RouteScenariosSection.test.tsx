@@ -1252,5 +1252,78 @@ describe("RouteScenariosSection", () => {
     const defaultList = screen.getByRole("list", { name: "Default Fallback" });
     expect(defaultList.className).toContain("bg-surface-elevated/40");
     expect(defaultList.className).toContain("border");
+
+    const conditionalItem = nameEl.closest("li");
+    expect(conditionalItem?.className).not.toContain("hover:bg-surface-hover");
+
+    const defaultItem = screen.getByText(DEFAULT_SCENARIO.name).closest("li");
+    expect(defaultItem?.className).not.toContain("hover:bg-surface-hover");
+  });
+
+  it("exposes edit and delete actions for conditional scenarios in the mobile overflow menu", async () => {
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([
+      DEFAULT_SCENARIO,
+      CONDITIONAL_SCENARIO,
+    ]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    const trigger = await screen.findByRole("button", {
+      name: `More actions for ${CONDITIONAL_SCENARIO.name}`,
+    });
+    expect(trigger.className).toContain("md:hidden");
+    expect(trigger.className).toContain("h-10");
+    expect(trigger.className).toContain("w-10");
+
+    const desktopEditBtn = screen.getByRole("button", {
+      name: `Edit ${CONDITIONAL_SCENARIO.name}`,
+    });
+    const desktopWrapper = desktopEditBtn.parentElement?.parentElement;
+    expect(desktopWrapper?.className).toBe("hidden md:inline-flex");
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(
+      screen.getByRole("heading", { name: "Delete Conditional Scenario?" }),
+    ).toBeDefined();
+  });
+
+  it("exposes Edit for the default fallback scenario in the mobile overflow menu while hiding the desktop button below md", async () => {
+    vi.mocked(api.scenarios.list).mockResolvedValueOnce([
+      DEFAULT_SCENARIO,
+      CONDITIONAL_SCENARIO,
+    ]);
+
+    render(
+      <RouteScenariosSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+        route={ROUTE_ONE}
+      />,
+    );
+
+    const trigger = await screen.findByRole("button", {
+      name: `More actions for ${DEFAULT_SCENARIO.name}`,
+    });
+    expect(trigger.className).toContain("md:hidden");
+    expect(trigger.className).toContain("h-10");
+    expect(trigger.className).toContain("w-10");
+
+    const desktopEditBtn = screen.getByRole("button", {
+      name: `Edit ${DEFAULT_SCENARIO.name}`,
+    });
+    expect(desktopEditBtn.parentElement?.className).toBe("hidden md:inline-flex");
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect(
+      screen.getByRole("heading", { name: `Edit ${DEFAULT_SCENARIO.name}` }),
+    ).toBeDefined();
   });
 });

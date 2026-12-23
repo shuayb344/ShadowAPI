@@ -8,6 +8,7 @@ import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { OverflowMenu } from "../ui/OverflowMenu";
 import { Skeleton } from "../ui/Skeleton";
 import { CreateCorsRuleDialog } from "./CreateCorsRuleDialog";
 import { DeleteCorsRuleDialog } from "./DeleteCorsRuleDialog";
@@ -289,10 +290,13 @@ export function CorsRuleList({
               <thead role="rowgroup" className="sr-only">
                 <tr role="row">
                   <th role="columnheader" scope="col">
-                    Origin and Credentials
+                    Origin
                   </th>
                   <th role="columnheader" scope="col">
-                    Created and Actions
+                    Credentials and Created
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Actions
                   </th>
                 </tr>
               </thead>
@@ -301,11 +305,11 @@ export function CorsRuleList({
                   <tr
                     key={rule.id}
                     role="row"
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-4 py-3.5 transition-colors hover:bg-surface-hover sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-4"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-4 py-3 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-4"
                   >
                     <td
                       role="cell"
-                      className="col-start-1 row-start-1 flex min-h-9 min-w-0 items-center p-0 lg:block lg:min-h-0"
+                      className="col-start-1 row-start-1 flex min-h-10 min-w-0 items-center p-0 md:min-h-8 lg:block lg:min-h-0"
                     >
                       <span
                         title={rule.origin}
@@ -339,15 +343,33 @@ export function CorsRuleList({
                       role="cell"
                       className="col-start-2 row-start-1 block shrink-0 self-start p-0 lg:col-start-3 lg:self-auto"
                     >
-                      <IconButton
-                        tone="destructive-hover"
-                        className="h-9 w-9 lg:h-8 lg:w-8"
-                        aria-label={`Delete CORS rule for ${rule.origin}`}
-                        title={`Delete ${rule.origin}`}
-                        onClick={() => setDeleteTarget(rule)}
-                      >
-                        <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
-                      </IconButton>
+                      <div className="flex items-center justify-end">
+                        <span className="hidden md:inline-flex">
+                          <IconButton
+                            tone="destructive-hover"
+                            className="h-8 w-8"
+                            aria-label={`Delete CORS rule for ${rule.origin}`}
+                            title={`Delete ${rule.origin}`}
+                            onClick={() => setDeleteTarget(rule)}
+                          >
+                            <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
+                          </IconButton>
+                        </span>
+
+                        <OverflowMenu
+                          triggerLabel={`More actions for CORS rule ${rule.origin}`}
+                          triggerClassName="md:hidden"
+                          items={[
+                            {
+                              id: "delete",
+                              label: "Delete",
+                              icon: <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />,
+                              tone: "destructive",
+                              onSelect: () => setDeleteTarget(rule),
+                            },
+                          ]}
+                        />
+                      </div>
                     </td>
                   </tr>
                 ))}

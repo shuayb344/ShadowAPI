@@ -75,7 +75,7 @@ describe("CorsRuleList", () => {
     const headers = within(table)
       .getAllByRole("columnheader")
       .map((header) => header.textContent);
-    expect(headers).toEqual(["Origin and Credentials", "Created and Actions"]);
+    expect(headers).toEqual(["Origin", "Credentials and Created", "Actions"]);
 
     const rows = within(table).getAllByRole("row");
     expect(rows).toHaveLength(3);
@@ -88,18 +88,52 @@ describe("CorsRuleList", () => {
     const deleteBtn = within(rows[1]).getByRole("button", {
       name: `Delete CORS rule for ${origin}`,
     });
-    expect(deleteBtn.className).toContain("h-9");
-    expect(deleteBtn.className).toContain("w-9");
-    expect(deleteBtn.className).toContain("lg:h-8");
-    expect(deleteBtn.className).toContain("lg:w-8");
+    expect(deleteBtn.parentElement?.className).toBe("hidden md:inline-flex");
+    expect(deleteBtn.className).toContain("h-8");
+    expect(deleteBtn.className).toContain("w-8");
+    expect(deleteBtn.className).toContain("text-muted-foreground");
+    expect(deleteBtn.className).toContain("hover:bg-destructive-bg");
+    expect(deleteBtn.className).toContain("hover:text-destructive");
+
+    const overflowTrigger = within(rows[1]).getByRole("button", {
+      name: `More actions for CORS rule ${origin}`,
+    });
+    expect(overflowTrigger.className).toContain("md:hidden");
+    expect(overflowTrigger.className).toContain("h-10");
+    expect(overflowTrigger.className).toContain("w-10");
+    expect(overflowTrigger.className).toContain("border-border");
+    expect(overflowTrigger.className).toContain("bg-surface");
 
     const originText = within(rows[1]).getByText(origin);
     expect(originText.textContent).toBe(origin);
     expect(originText.className).toContain("whitespace-normal");
     expect(originText.className).toContain("break-words");
     expect(originText.className).toContain("lg:truncate");
+    expect(originText.className).toContain("text-foreground");
     expect(originText.getAttribute("title")).toBe(origin);
     expect(originText.querySelectorAll("wbr").length).toBeGreaterThan(0);
+  });
+
+  it("opens the delete confirmation dialog from the mobile overflow menu", async () => {
+    const rule = makeRule({ id: "cors-mobile", origin: "https://mobile.example.com" });
+    vi.mocked(api.cors.list).mockResolvedValue([rule]);
+
+    render(<CorsRuleList projectId={PROJECT_ID} endpointId={ENDPOINT_ID} />);
+    const table = await screen.findByRole("table", { name: "CORS rules" });
+    const trigger = within(table).getByRole("button", {
+      name: "More actions for CORS rule https://mobile.example.com",
+    });
+
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+
+    const deleteItem = screen.getByRole("menuitem", { name: "Delete" });
+    fireEvent.click(deleteItem);
+
+    const dialog = await screen.findByRole("dialog", { name: "Delete CORS Rule?" });
+    expect(within(dialog).getAllByText("https://mobile.example.com").length).toBeGreaterThan(0);
   });
 
   it("refreshes immediately after a successful creation without a browser reload", async () => {

@@ -239,6 +239,10 @@ describe("EndpointApiKeysSection", () => {
       expect(deleteBtn.className).toContain("lg:h-8");
       expect(deleteBtn.className).toContain("lg:w-8");
 
+      // API key rows stay calm at rest without full-row hover backgrounds.
+      const row = revokeBtn.closest("tr");
+      expect(row?.className).not.toContain("hover:bg-surface-hover");
+
       // Revoke is prominent; Delete is quieter on desktop with destructive hover.
       expect(revokeBtn.className).toContain("text-warning");
       expect(revokeBtn.className).toContain("hover:bg-warning-bg");
@@ -249,12 +253,13 @@ describe("EndpointApiKeysSection", () => {
       expect(deleteBtn.textContent).toBe("Delete");
     });
 
-    it("renders a single cohesive workbench with two distinct horizontal levels per key row", async () => {
+    it("renders a single cohesive workbench with two-level mobile rows and single-row lg+ horizontal layout", async () => {
+      const longPrefix = `sh_live_${"x".repeat(48)}...`;
       await renderLoaded([
         makeKey({
           id: "key-1",
           name: "VeryLongProductionIntegrationKeyNameForWrapCheck",
-          keyPrefix: "sh_live_8F1aBc9d...",
+          keyPrefix: longPrefix,
         }),
       ]);
 
@@ -272,21 +277,34 @@ describe("EndpointApiKeysSection", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent);
       expect(headers).toEqual([
-        "Key Name, Status, and Actions",
+        "Key Name and Status",
         "Prefix and Dates",
+        "Actions",
       ]);
 
       const rows = within(table).getAllByRole("row");
       expect(rows).toHaveLength(2);
       const cells = within(rows[1]).getAllByRole("cell");
-      expect(cells).toHaveLength(2);
-      expect(rows[1].className).toContain("lg:flex-row");
-      expect(rows[1].className).toContain("lg:items-start");
+      expect(cells).toHaveLength(3);
+      expect(rows[1].className).toContain("grid-cols-[minmax(0,1fr)_auto]");
+      expect(rows[1].className).toContain("lg:grid-cols-[minmax(0,1fr)_auto_auto]");
+      expect(cells[0].className).toContain("col-start-1");
+      expect(cells[0].className).toContain("row-start-1");
+      expect(cells[1].className).toContain("col-span-2");
+      expect(cells[1].className).toContain("row-start-2");
+      expect(cells[1].className).toContain("lg:col-start-2");
+      expect(cells[1].className).toContain("lg:row-start-1");
+      expect(cells[2].className).toContain("col-start-2");
+      expect(cells[2].className).toContain("row-start-1");
+      expect(cells[2].className).toContain("lg:col-start-3");
 
-      const prefixEl = within(table).getByText("sh_live_8F1aBc9d...");
-      expect(prefixEl.parentElement?.className).toContain("border-t");
+      const prefixEl = within(table).getByText(longPrefix);
+      expect(prefixEl.parentElement?.className).not.toContain("border-t");
       expect(prefixEl.className).toContain("break-all");
       expect(prefixEl.className).toContain("sm:truncate");
+      expect(prefixEl.className).toContain("lg:max-w-[14rem]");
+      expect(prefixEl.className).toContain("text-muted-foreground");
+      expect(prefixEl.getAttribute("title")).toBe(longPrefix);
 
       const nameEl = within(table).getByText(
         "VeryLongProductionIntegrationKeyNameForWrapCheck",
@@ -295,6 +313,7 @@ describe("EndpointApiKeysSection", () => {
       expect(nameEl.className).not.toContain("font-semibold");
       expect(nameEl.className).toContain("break-words");
       expect(nameEl.className).toContain("lg:truncate");
+      expect(nameEl.className).toContain("text-foreground");
       expect(nameEl.getAttribute("title")).toBe(
         "VeryLongProductionIntegrationKeyNameForWrapCheck",
       );
@@ -1069,6 +1088,67 @@ describe("EndpointApiKeysSection", () => {
       } finally {
         consoleErrorSpy.mockRestore();
       }
+    });
+
+    it("exposes revoke and delete actions in the mobile overflow menu and disables revoke for revoked keys", async () => {
+      const activeKey = makeKey({
+        id: "key-active-mobile",
+        name: "Active Mobile Key",
+      });
+      const revokedKey = makeKey({
+        id: "key-revoked-mobile",
+        name: "Revoked Mobile Key",
+        revokedAt: "2026-12-10T10:00:00.000Z",
+      });
+      vi.mocked(api.apiKeys.list).mockResolvedValueOnce([activeKey, revokedKey]);
+
+      render(
+        <EndpointApiKeysSection
+          projectId={PROJECT_ONE_ID}
+          endpointId={ENDPOINT_ONE_ID}
+        />,
+      );
+
+      const activeTrigger = await screen.findByRole("button", {
+        name: "More actions for Active Mobile Key",
+      });
+      expect(activeTrigger.className).toContain("md:hidden");
+      expect(activeTrigger.className).toContain("h-10");
+      expect(activeTrigger.className).toContain("w-10");
+      expect(activeTrigger.getAttribute("aria-haspopup")).toBe("menu");
+      expect(activeTrigger.getAttribute("aria-expanded")).toBe("false");
+
+      fireEvent.click(activeTrigger);
+      expect(activeTrigger.getAttribute("aria-expanded")).toBe("true");
+      const activeRevokeItem = screen.getByRole("menuitem", {
+        name: "Revoke",
+      }) as HTMLButtonElement;
+      expect(activeRevokeItem.disabled).toBe(false);
+      fireEvent.click(activeRevokeItem);
+      expect(
+        screen.getByRole("dialog", { name: "Revoke API Key?" }),
+      ).toBeDefined();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      const revokedTrigger = screen.getByRole("button", {
+        name: "More actions for Revoked Mobile Key",
+      });
+      const desktopDeleteBtn = screen.getByRole("button", {
+        name: "Delete Revoked Mobile Key",
+      });
+      const desktopWrapper = desktopDeleteBtn.parentElement?.parentElement;
+      expect(desktopWrapper?.className).toBe("hidden md:inline-flex");
+
+      fireEvent.click(revokedTrigger);
+      const revokeItem = screen.getByRole("menuitem", {
+        name: "Revoke",
+      }) as HTMLButtonElement;
+      expect(revokeItem.disabled).toBe(true);
+
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+      expect(
+        screen.getByRole("dialog", { name: "Delete API Key?" }),
+      ).toBeDefined();
     });
   });
 });
