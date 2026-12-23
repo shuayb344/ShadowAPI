@@ -467,4 +467,118 @@ describe("RouteDetailPage (/endpoints/[endpointId]/routes/[routeId])", () => {
       expect(pushMock).toHaveBeenCalledWith(`/endpoints/${ENDPOINT_ID}`);
     });
   });
+
+  it("exposes Request Tester, Edit, and Delete in the mobile overflow menu while hiding desktop buttons below md", async () => {
+    vi.mocked(api.endpoints.get).mockResolvedValueOnce(ENDPOINT);
+    vi.mocked(api.routes.get).mockResolvedValueOnce(ROUTE);
+
+    render(<RouteDetailPage />);
+
+    const trigger = await screen.findByRole("button", {
+      name: "More actions for route /users",
+    });
+    expect(trigger.className).toContain("md:hidden");
+    expect(trigger.className).toContain("h-10");
+    expect(trigger.className).toContain("w-10");
+
+    const desktopTesterLink = screen.getByRole("link", {
+      name: /Request Tester/i,
+    });
+    const desktopEditBtn = screen.getByRole("button", {
+      name: "Edit route /users",
+    });
+    expect(desktopEditBtn.parentElement?.className).toBe(
+      "hidden items-center gap-2 md:flex",
+    );
+    expect(desktopTesterLink.parentElement).toBe(desktopEditBtn.parentElement);
+
+    fireEvent.click(trigger);
+    const testerMenuItem = screen.getByRole("menuitem", {
+      name: "Request Tester",
+    });
+    expect(testerMenuItem.getAttribute("href")).toBe(
+      `/tester?endpointId=${ENDPOINT_ID}`,
+    );
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeDefined();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(
+      screen.getByRole("dialog", { name: "Delete Route?" }),
+    ).toBeDefined();
+  });
+
+  it("renders the compact mobile header areas without duplicating interactive controls and preserves desktop labels", async () => {
+    vi.mocked(api.endpoints.get).mockResolvedValueOnce(ENDPOINT);
+    vi.mocked(api.routes.get).mockResolvedValueOnce({
+      ...ROUTE,
+      isEnabled: false,
+      path: "/api/v1/organizations/acme-payments/webhooks/stripe/events",
+    });
+
+    render(<RouteDetailPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Disabled")).toBeDefined();
+    });
+
+    const header = screen.getByRole("region", { name: "Route header" });
+    const backLinks = within(header).getAllByRole("link", {
+      name: /Back to Endpoint/i,
+    });
+    const testerLinks = within(header).getAllByRole("link", {
+      name: /Request Tester/i,
+    });
+    const headings = within(header).getAllByRole("heading", {
+      name: "Route Details",
+    });
+    const overflowTriggers = within(header).getAllByRole("button", {
+      name: "More actions for route /api/v1/organizations/acme-payments/webhooks/stripe/events",
+    });
+
+    expect(backLinks).toHaveLength(1);
+    expect(testerLinks).toHaveLength(1);
+    expect(headings).toHaveLength(1);
+    expect(overflowTriggers).toHaveLength(1);
+
+    // Area A: Back link + OverflowMenu share row 1 on mobile; desktop actions are hidden below md
+    expect(backLinks[0]?.className).toContain("row-start-1");
+    expect(backLinks[0]?.className).toContain("min-h-[40px]");
+    expect(testerLinks[0]?.parentElement?.className).toContain("hidden");
+    expect(testerLinks[0]?.parentElement?.className).toContain("md:flex");
+    const actionsGroup = within(header).getByRole("group", {
+      name: "Route actions",
+    });
+    expect(actionsGroup.className).toContain("row-start-1");
+    expect(actionsGroup.className).toContain("col-start-2");
+
+    // Area B: Route identity, method/path line, and status badge
+    const pathEl = within(header).getByText(
+      "/api/v1/organizations/acme-payments/webhooks/stripe/events",
+    );
+    expect(pathEl.className).toContain("break-all");
+    expect(pathEl.parentElement?.className).toContain("w-full");
+    expect(pathEl.parentElement?.className).toContain("md:w-auto");
+
+    const statusBadge = within(header).getByText("Disabled");
+    expect(statusBadge.className).toContain("order-2");
+    expect(statusBadge.className).toContain("md:order-3");
+
+    // Area C: Combined mobile context line vs preserved desktop context labels
+    const mobileContext = within(header).getByText(
+      "Payments Sandbox · Checkout API",
+    );
+    expect(mobileContext.className).toContain("md:hidden");
+    expect(mobileContext.className).toContain("break-words");
+
+    const desktopProjectLabel = within(header).getByText(
+      "Project: Payments Sandbox",
+    );
+    expect(desktopProjectLabel.className).toContain("hidden");
+    expect(desktopProjectLabel.className).toContain("md:block");
+
+    const desktopEndpointLabel = within(header).getByText(
+      "Endpoint: Checkout API",
+    );
+    expect(desktopEndpointLabel.className).toContain("hidden");
+    expect(desktopEndpointLabel.className).toContain("md:block");
+  });
 });

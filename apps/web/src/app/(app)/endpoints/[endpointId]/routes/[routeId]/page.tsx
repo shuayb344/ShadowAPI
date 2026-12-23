@@ -22,6 +22,7 @@ import { useProjectDialogs } from "../../../../../../components/shell/AppShell";
 import { useProjectContext } from "../../../../../../components/shell/ProjectProvider";
 import { Badge } from "../../../../../../components/ui/Badge";
 import { Button, buttonClassName } from "../../../../../../components/ui/Button";
+import { OverflowMenu } from "../../../../../../components/ui/OverflowMenu";
 import { Skeleton } from "../../../../../../components/ui/Skeleton";
 import {
   api,
@@ -382,55 +383,67 @@ function RouteDetailContent() {
 
   const backHref = `/endpoints/${endpointId}`;
 
+  const mobileContextLabel = [activeProject?.name, visibleEndpoint?.name]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <div className="space-y-6">
-      <section className="space-y-4 border-b border-border pb-6">
-        <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-          <Link
-            href={backHref}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap py-1.5 text-xs font-medium text-primary underline-offset-4 transition-colors hover:text-primary-hover hover:underline sm:min-h-0 sm:py-0.5"
-          >
-            <span aria-hidden="true">&larr;</span>
-            <span>Back to Endpoint</span>
-          </Link>
+      <section
+        aria-label="Route header"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5 border-b border-border pb-4 md:gap-x-4 md:gap-y-4 md:pb-6"
+      >
+        <Link
+          href={backHref}
+          className="col-start-1 row-start-1 inline-flex min-h-[40px] shrink-0 items-center gap-1.5 justify-self-start whitespace-nowrap py-1.5 text-xs font-medium text-primary underline-offset-4 transition-colors hover:text-primary-hover hover:underline md:min-h-0 md:py-0.5"
+        >
+          <span aria-hidden="true">&larr;</span>
+          <span>Back to Endpoint</span>
+        </Link>
 
-          <p className="type-technical-label min-w-0 max-w-full truncate sm:text-right">
-            {activeProject ? `Project: ${activeProject.name}` : "Route Details"}
-          </p>
-        </div>
+        <p className="type-technical-label hidden min-w-0 max-w-full truncate text-right md:col-start-2 md:row-start-1 md:block md:justify-self-end">
+          {activeProject ? `Project: ${activeProject.name}` : "Route Details"}
+        </p>
 
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0 flex-1">
-            {visibleEndpoint && (
-              <p className="type-technical-label break-words">
-                Endpoint: {visibleEndpoint.name}
-              </p>
-            )}
+        <div className="col-span-2 row-start-2 min-w-0 lg:col-span-1 lg:row-start-2">
+          {visibleEndpoint && (
+            <p className="type-technical-label hidden break-words md:block">
+              Endpoint: {visibleEndpoint.name}
+            </p>
+          )}
 
-            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-              <h1 className="type-page-title min-w-0 break-words text-foreground">
-                Route Details
-              </h1>
-              {visibleRoute && (
-                <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
-                  <Badge variant="info">{visibleRoute.method}</Badge>
-                  <code className="type-code max-w-full break-all text-foreground">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 md:mt-1 md:justify-start md:gap-x-3 md:gap-y-2">
+            <h1 className="type-page-title order-1 min-w-0 break-words text-2xl leading-tight text-foreground md:text-[2rem] md:leading-[2.375rem]">
+              Route Details
+            </h1>
+            {visibleRoute && (
+              <>
+                <span className="order-3 flex w-full min-w-0 flex-wrap items-center gap-2 md:order-2 md:w-auto">
+                  <Badge variant="info" className="shrink-0">
+                    {visibleRoute.method}
+                  </Badge>
+                  <code className="type-code min-w-0 max-w-full break-all text-foreground">
                     {visibleRoute.path}
                   </code>
-                  <Badge variant={visibleRoute.isEnabled ? "success" : "outline"}>
-                    {visibleRoute.isEnabled ? "Enabled" : "Disabled"}
-                  </Badge>
                 </span>
-              )}
-            </div>
+                <Badge
+                  variant={visibleRoute.isEnabled ? "success" : "outline"}
+                  className="order-2 shrink-0 md:order-3"
+                >
+                  {visibleRoute.isEnabled ? "Enabled" : "Disabled"}
+                </Badge>
+              </>
+            )}
           </div>
+        </div>
 
-          {visibleRoute && visibleEndpoint && (
-            <div
-              role="group"
-              aria-label="Route actions"
-              className="flex flex-wrap items-center gap-2 lg:shrink-0"
-            >
+        {visibleRoute && visibleEndpoint && (
+          <div
+            role="group"
+            aria-label="Route actions"
+            className="col-start-2 row-start-1 flex shrink-0 items-center justify-end gap-2 justify-self-end md:col-span-2 md:col-start-1 md:row-start-3 md:justify-start md:justify-self-start lg:col-span-1 lg:col-start-2 lg:row-start-2 lg:justify-end lg:justify-self-end lg:self-start"
+          >
+            <div className="hidden items-center gap-2 md:flex">
               <Link
                 href={`/tester?endpointId=${encodeURIComponent(visibleEndpoint.id)}`}
                 className={buttonClassName({
@@ -439,7 +452,10 @@ function RouteDetailContent() {
                   className: "h-9 px-3.5 whitespace-nowrap lg:h-8 lg:px-3",
                 })}
               >
-                <Terminal className="h-[15px] w-[15px]" aria-hidden="true" />
+                <Terminal
+                  className="h-[15px] w-[15px] shrink-0"
+                  aria-hidden="true"
+                />
                 <span>Request Tester</span>
               </Link>
               <Button
@@ -465,8 +481,45 @@ function RouteDetailContent() {
                 <span>Delete</span>
               </Button>
             </div>
-          )}
-        </div>
+            <OverflowMenu
+              triggerLabel={`More actions for route ${visibleRoute.path}`}
+              triggerClassName="md:hidden"
+              items={[
+                {
+                  id: "request-tester",
+                  label: "Request Tester",
+                  href: `/tester?endpointId=${encodeURIComponent(visibleEndpoint.id)}`,
+                  icon: (
+                    <Terminal
+                      className="h-3.5 w-3.5 text-muted-foreground"
+                    />
+                  ),
+                },
+                {
+                  id: "edit",
+                  label: "Edit",
+                  icon: <Pencil className="h-3.5 w-3.5 text-muted-foreground" />,
+                  separatorBefore: true,
+                  onSelect: () => setEditDialogOpen(true),
+                },
+                {
+                  id: "delete",
+                  label: "Delete",
+                  icon: <Trash2 className="h-3.5 w-3.5" />,
+                  tone: "destructive",
+                  separatorBefore: true,
+                  onSelect: () => setDeleteDialogOpen(true),
+                },
+              ]}
+            />
+          </div>
+        )}
+
+        {mobileContextLabel && (
+          <p className="type-technical-label col-span-2 row-start-3 min-w-0 leading-snug break-words md:hidden">
+            {mobileContextLabel}
+          </p>
+        )}
       </section>
 
       {isProjectsLoading && projects.length === 0 ? (
