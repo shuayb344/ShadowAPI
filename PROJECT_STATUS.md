@@ -7,9 +7,13 @@
 
 ## Current phase
 
-**Phase 0 — Discovery and architecture**, **Phase 1 — Foundation** (partially complete: linting/formatting outstanding), **Phase 2 — Authentication and projects** (partially complete: email/password E2E-1 & E2E-2 verified locally; hosted Google OAuth pending Phase 7), **Phase 3 — Endpoints and scenarios** (complete), **Phase 4 — Request history, failure simulation, and quotas** (complete locally across API, Web UI, and E2E-2), **Phase 5 — Hardening and documentation** (partially complete: `/docs` and `/docs/mcp` committed and pushed in `d83c751`, E2E-1 and E2E-2 verified locally; linting/formatting outstanding), **Phase 6 — Remote MCP integration** (complete, locally & CI verified, not deployed), **Phase 7 — Production readiness & deployment** (unstarted; Neon strategy ADR-029 approved), and **Phase 8 — Public landing page experience** (complete, with `/docs` and `/docs/mcp` committed and pushed in `d83c751`). **Nothing is deployed; local milestone commits `a512357`..`59baed9` have not been pushed.**
+**Phase 0 — Discovery and architecture**, **Phase 1 — Foundation** (partially complete: linting/formatting outstanding), **Phase 2 — Authentication and projects** (partially complete: email/password E2E-1 & E2E-2 verified locally; hosted Google OAuth pending Phase 7), **Phase 3 — Endpoints and scenarios** (complete), **Phase 4 — Request history, failure simulation, and quotas** (complete locally across API, Web UI, and E2E-2), **Phase 5 — Hardening and documentation** (partially complete: `/docs` and `/docs/mcp` pushed in `d83c751`, E2E-1 and E2E-2 verified locally, frontend refinement milestone `fdd514d`..`415b7fd` complete locally; linting/formatting outstanding), **Phase 6 — Remote MCP integration** (complete, locally & CI verified, not deployed), **Phase 7 — Production readiness & deployment** (unstarted; Neon strategy ADR-029 approved), and **Phase 8 — Public landing page experience** (complete, with `/docs` and `/docs/mcp` pushed in `d83c751`). **Nothing is deployed.**
 
-- **Latest local verification (unpushed):** Grouped frontend commits (`a512357` global UI polish, `07dff2d` auth & dashboard, `59a3ee3` scenario management), documentation sync (`38d77c8`), and core product workflow Playwright E2E (`59baed9` `e2e/core-workflow.spec.ts` + `e2e/helpers/test-db.ts`) are committed locally and verified: `@shadowapi/api` (68 test files, 1,990 tests), `@shadowapi/mcp` (10 test files, 90 tests), `@shadowapi/web` (82 test files, 891 tests), `npm run typecheck`, `npm run build`, and `npm run test:e2e` (2/2 Playwright specs: `auth-lifecycle.spec.ts` and `core-workflow.spec.ts`). Not yet pushed to origin; CI has not run on these commits.
+- **Latest local verification (frontend refinement milestone `fdd514d`..`415b7fd`):**
+  - **Commits:** `fdd514d` (shared design-system tokens, control borders, and row hover behavior), `a1d9a5a` (shared `MobileNavIcon`), `20d04ed` (branded `AppInitScreen`), `afd52c0` (shared responsive `OverflowMenu`), `2cf2dbf` (simplified endpoint and route row actions), `eba3f4d` (refined API key, CORS, and scenario rows), and `415b7fd` (Route Detail mobile header refinements).
+  - **Verified in this milestone:** Frontend Vitest (**83/83 test files passed**, **907/907 tests passed**), TypeScript typecheck (**passed**), `PasswordField` accessibility test (**2/2 passed**), and `git diff --check` (**passed**).
+  - **NOT verified in this session:** Production build (`npm run build`), Playwright E2E suite (`npm run test:e2e`), and complete authenticated browser visual review.
+- **Previous baseline verification (`59baed9`, pushed on `main`):** `@shadowapi/api` (68 test files, 1,990 tests), `@shadowapi/mcp` (10 test files, 90 tests), `@shadowapi/web` (82 test files, 891 tests), `npm run typecheck`, `npm run build`, and `npm run test:e2e` (2/2 Playwright specs: `auth-lifecycle.spec.ts` and `core-workflow.spec.ts`).
   and `DECISIONS.md` (including ADR-018 through ADR-021 for routing, scenarios, quotas, and CORS).
   Technical validation items remain open:
   host proxy behavior for connection resets, production Neon pooling, and production deployment verification of signed client-IP forwarding (implemented and locally verified under ADR-023).
@@ -1454,6 +1458,12 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
    - Migration runner tests (24 tests in `apps/api/src/db/`: 17 unit tests in `migrate.test.ts`, 4 PostgreSQL integration tests in `migrate.integration.test.ts`, and 3 PostgreSQL recovery tests in `migrate.recovery.integration.test.ts`), covering lock acquisition, lock contention, lock release after success and failure, exit-code propagation from a child process, connection cleanup, credential-free target logging, unexpected-error conversion, the npm CLI entry guard, same-backend-session verification, and `SIGINT`/`SIGTERM` interruption with rollback and lock release.
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified:**
+   - **Latest frontend refinement verification (`fdd514d`..`415b7fd`):**
+     - Frontend Vitest (`@shadowapi/web`): **83/83 test files passed, 907/907 tests passed**.
+     - TypeScript typecheck (`@shadowapi/web`): **passed**.
+     - `PasswordField` accessibility test: **2/2 passed**.
+     - `git diff --check`: **passed**.
+     - **NOT verified in this session:** Production build, Playwright E2E suite, and complete authenticated browser visual review.
    - **Latest documentation verification (`/docs` and `/docs/mcp`, committed and pushed in `d83c751`):**
      - Focused docs & landing-page Vitest suite (`npm test --workspace=@shadowapi/web -- --pool=threads --maxWorkers=1 "src/app/docs/mcp/page.test.tsx" "src/app/docs/page.test.tsx" "src/components/docs/__tests__" "src/app/page.test.tsx"`): **8 test files passed, 34 tests passed** (0 failed).
      - Isolated `node:22` Docker verification: `tsc -p tsconfig.json` and `next build` passed, with both `○ /docs` and `○ /docs/mcp` statically prerendered (`12/12` static pages).
@@ -1483,12 +1493,10 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
      - `npm test --workspace=@shadowapi/api`: **32 API test files, 1,273 passing API tests** (0 failures), including `src/history/history.tracker.test.ts` and `src/scenarios/response-headers.ts` coverage.
      - `npm run typecheck --workspace=@shadowapi/api` and `npm run build --workspace=@shadowapi/api`: passed inside a clean **Node 22.23.5 Docker** container (local host `tsc` crashes with SIGSEGV exit code 139).
 4. **Committed & pushed:**
-   - Repository `HEAD` and `origin/main` are synchronized at commit `d83c751` (`docs: add public product and MCP documentation`), and the working tree is clean.
-   - In addition to the earlier foundation, backend, and dashboard commits (`7cb468f` through `6d7bc6f`, `29e9ba2`), `main` includes: frontend API Keys UI (`7cebf8e`), CORS UI (`5679bd1`), dashboard recent requests (`f12541b`), settings & account deletion UI (`cf3a742`), endpoint/route/scenario UI (`7f270dd`, `1449ce9`, `52c1f89`), OAuth 2.1 + JWKS schema migration `0002_motionless_obadiah_stane.sql` (`33845d6`), OAuth authorization/consent/token exchange (`59f96ef`, `7fbcef8`, `6539ccf`, `2630a3d`), `apps/mcp` remote MCP service & CI integration (`bf78eb1`, `5a698b6`, `1f89c2c`), Google sign-in (`4cf0c76`), full mock URL display/copy (`22d6e5d`), Phase 8 public landing page (`f92cde7`, `240fd1a`), Playwright E2E-1 infrastructure and authentication lifecycle coverage (`59cdbe7`), endpoint details test isolation (`67960c1`), documentation sync (`01f028b`), and public `/docs` + `/docs/mcp` documentation (`d83c751`).
-5. **Pushed:**
-   - `main` and `origin/main` are synchronized at `d83c751` with a clean working tree.
-6. **Deployed:**
-   - **No deployment has occurred. Nothing is deployed.** (Phase 7 remains unstarted.)
+   - `origin/main` includes the earlier foundation, backend, MCP, landing page, `/docs` (`d83c751`), UI polish (`a512357`, `07dff2d`, `59a3ee3`), and E2E-2 (`59baed9`, `9cb4d38`) commits.
+   - The seven frontend refinement commits (`fdd514d`, `a1d9a5a`, `20d04ed`, `afd52c0`, `2cf2dbf`, `eba3f4d`, `415b7fd`) and this documentation update are recorded on `main` and prepared for push to `origin/main`.
+5. **Deployed:**
+   - **No deployment has occurred. Nothing is deployed.** (Phase 7 remains unstarted; hosting infrastructure is not provisioned or verified for live traffic.)
 
 ## Not yet done (and not claimed)
 
