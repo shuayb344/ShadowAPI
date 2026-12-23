@@ -412,9 +412,11 @@ describe("SignInPage", () => {
       refetch: vi.fn(),
     });
 
-    const { rerender } = renderSignIn();
+    const { container, rerender } = renderSignIn();
 
     expect(screen.getByRole("status").textContent).toBe("Checking session...");
+    expect(container.querySelectorAll(".shadowapi-init-trace").length).toBe(4);
+    expect(container.querySelector(".shadowapi-init-beam")).not.toBeNull();
     expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
     expect(replaceMock).not.toHaveBeenCalled();
 

@@ -28,4 +28,13 @@ describe("AppInitScreen", () => {
       "Redirecting to sign in...",
     );
   });
+
+  it("supports embedded non-fullscreen layout when fullScreen is false", () => {
+    const { container } = render(
+      <AppInitScreen message="Checking session..." fullScreen={false} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).toContain("flex-1");
+    expect(root.className).not.toContain("min-h-screen");
+  });
 });

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 
 import { BrandMark } from "../BrandMark";
+import { AppInitScreen } from "../shell/AppInitScreen";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { AuthDotBackdrop } from "./AuthDotBackdrop";
 
@@ -100,13 +101,8 @@ export function AuthSplitShell({
     return (
       <div className="relative flex min-h-screen flex-col bg-background text-foreground">
         {topBar}
-        <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
-          <p
-            role="status"
-            className="type-body font-medium text-muted-foreground"
-          >
-            {statusMessage}
-          </p>
+        <main className="flex flex-1 flex-col">
+          <AppInitScreen message={statusMessage} fullScreen={false} />
         </main>
       </div>
     );

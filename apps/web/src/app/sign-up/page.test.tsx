@@ -491,10 +491,12 @@ describe("SignUpPage", () => {
       refetch: vi.fn(),
     });
 
-    renderSignUp();
+    const { container } = renderSignUp();
 
-    expect(screen.getByText("ShadowAPI")).toBeDefined();
+    expect(screen.getAllByText("ShadowAPI").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("status").textContent).toBe("Checking session...");
+    expect(container.querySelectorAll(".shadowapi-init-trace").length).toBe(4);
+    expect(container.querySelector(".shadowapi-init-beam")).not.toBeNull();
     expect(
       screen.queryByRole("heading", { name: "Create an account" }),
     ).toBeNull();
@@ -543,7 +545,7 @@ describe("SignUpPage", () => {
 
     rerender();
 
-    expect(screen.getByText("ShadowAPI")).toBeDefined();
+    expect(screen.getAllByText("ShadowAPI").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("status").textContent).toBe(
       "Redirecting to dashboard...",
     );

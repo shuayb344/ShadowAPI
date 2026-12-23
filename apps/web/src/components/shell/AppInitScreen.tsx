@@ -1,5 +1,6 @@
 export interface AppInitScreenProps {
   message?: string;
+  fullScreen?: boolean;
 }
 
 /**
@@ -9,9 +10,14 @@ export interface AppInitScreenProps {
  */
 export function AppInitScreen({
   message = "Loading session...",
+  fullScreen = true,
 }: AppInitScreenProps) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12 text-foreground">
+    <div
+      className={`flex flex-col items-center justify-center bg-background px-4 py-12 text-foreground ${
+        fullScreen ? "min-h-screen" : "flex-1"
+      }`}
+    >
       <div className="flex w-full max-w-sm flex-col items-center gap-6">
         <div className="relative flex w-full items-center justify-center">
           <svg

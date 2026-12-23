@@ -52,8 +52,8 @@ describe("AuthSplitShell", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
-  it("renders statusMessage cleanly without rendering the form", () => {
-    render(
+  it("renders branded AppInitScreen for statusMessage without rendering the form", () => {
+    const { container } = render(
       <ThemeProvider>
         <AuthSplitShell
           title="Sign in"
@@ -69,6 +69,9 @@ describe("AuthSplitShell", () => {
     );
 
     expect(screen.getByRole("status").textContent).toBe("Checking session...");
+    expect(container.querySelectorAll(".shadowapi-init-trace").length).toBe(4);
+    expect(container.querySelector(".shadowapi-init-core")).not.toBeNull();
+    expect(container.querySelector(".shadowapi-init-beam")).not.toBeNull();
     expect(screen.queryByText("Hidden form")).toBeNull();
   });
 });
