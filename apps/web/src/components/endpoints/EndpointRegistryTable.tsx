@@ -5,8 +5,10 @@ import Link from "next/link";
 import {
   Check,
   Copy,
+  History,
   Pencil,
   Power,
+  Route,
   Search,
   Server,
   Terminal,
@@ -15,12 +17,12 @@ import {
 } from "lucide-react";
 
 import type { Endpoint } from "../../lib/api";
-import { ActionRail, ActionRailDivider } from "../ui/ActionRail";
 import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button, buttonClassName } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Input } from "../ui/Input";
+import { OverflowMenu } from "../ui/OverflowMenu";
 import { Select } from "../ui/Select";
 
 export type EndpointStatusFilter = "all" | "enabled" | "disabled";
@@ -67,7 +69,7 @@ interface CopyFeedbackState {
 /**
  * Unified Endpoint Workbench combining search/status filtering with
  * structured endpoint rows (identity, surface-inset Public ID copy well,
- * deep links, inline enable/disable, rename/delete, and Request Tester CTA).
+ * primary Request Tester CTA, and a single OverflowMenu for management).
  */
 export function EndpointRegistryTable({
   projectId,
@@ -283,14 +285,14 @@ export function EndpointRegistryTable({
               return (
                 <tr
                   key={endpoint.id}
-                  className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-surface-hover min-[560px]:grid min-[560px]:grid-cols-[minmax(0,1fr)_auto] min-[560px]:items-center min-[560px]:gap-x-4 min-[560px]:gap-y-2 min-[560px]:px-5 min-[560px]:py-3.5 xl:grid-cols-[minmax(0,1fr)_auto_auto] xl:gap-4 xl:py-4"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 px-4 py-2.5 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-x-4 md:gap-y-2 md:px-5 md:py-3.5 xl:grid-cols-[minmax(0,1fr)_auto_auto] xl:gap-4 xl:py-4"
                 >
                   {/* Band 1: Endpoint identity & status */}
-                  <td className="block min-w-0 p-0">
+                  <td className="col-start-1 row-start-1 block min-w-0 p-0 md:col-auto md:row-auto">
                     <div className="flex min-w-0 items-start gap-3 xl:items-center">
                       <span
                         aria-hidden="true"
-                        className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center border border-border xl:mt-0 ${
+                        className={`mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center border border-border md:inline-flex xl:mt-0 ${
                           endpoint.isEnabled
                             ? "bg-surface-elevated text-primary"
                             : "bg-surface-inset text-muted-foreground opacity-70"
@@ -299,17 +301,19 @@ export function EndpointRegistryTable({
                         <Server className="h-4 w-4" />
                       </span>
 
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 md:block md:space-y-0.5">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:flex-nowrap">
                           <Link
                             href={`/endpoints/${endpoint.id}`}
-                            className={`inline-flex min-h-9 min-w-0 max-w-full items-center font-medium underline-offset-4 transition-colors hover:text-accent hover:underline xl:min-h-0 ${
+                            className={`inline-flex min-h-10 min-w-0 max-w-full items-center font-medium underline-offset-4 transition-colors hover:text-accent hover:underline md:min-h-0 ${
                               endpoint.isEnabled
                                 ? "text-foreground"
                                 : "text-muted-foreground"
                             }`}
                           >
-                            <span className="truncate">{endpoint.name}</span>
+                            <span className="min-w-0 [overflow-wrap:anywhere] md:truncate">
+                              {endpoint.name}
+                            </span>
                           </Link>
                           <Badge
                             variant={endpoint.isEnabled ? "success" : "outline"}
@@ -326,22 +330,23 @@ export function EndpointRegistryTable({
                   </td>
 
                   {/* Band 2: Public ID & copy */}
-                  <td className="block min-w-0 shrink-0 p-0 min-[560px]:justify-self-end">
-                    <div className="flex w-full min-w-0 flex-wrap items-center gap-2 min-[560px]:inline-flex min-[560px]:w-auto min-[560px]:max-w-full">
-                      <div className="flex w-full min-w-0 items-center border border-border bg-surface-inset pl-2.5 pr-0.5 text-foreground min-[560px]:inline-flex min-[560px]:w-auto min-[560px]:max-w-full">
+                  <td className="col-start-1 row-start-2 block min-w-0 self-center p-0 md:col-auto md:row-auto md:shrink-0 md:justify-self-end">
+                    <div className="flex min-w-0 items-center gap-1.5 md:inline-flex md:w-auto md:max-w-full md:flex-wrap md:gap-2">
+                      <div className="flex min-w-0 items-center gap-1 text-muted-foreground md:inline-flex md:w-auto md:max-w-full md:gap-0 md:border md:border-border md:bg-surface-inset md:pl-2.5 md:pr-0.5 md:text-foreground">
                         <code
                           title={endpoint.publicId}
-                          className="type-code min-w-0 flex-1 truncate min-[560px]:flex-none min-[560px]:max-w-[240px] xl:max-w-[280px]"
+                          className="type-code min-w-0 truncate md:flex-none md:max-w-[240px] xl:max-w-[280px]"
                         >
                           {endpoint.publicId}
                         </code>
-                        <button
-                          type="button"
+                        <IconButton
+                          tone="neutral"
                           aria-label={`Copy ${endpoint.publicId}`}
+                          title={`Copy ${endpoint.publicId}`}
                           onClick={() =>
                             void handleCopyPublicId(endpoint.publicId)
                           }
-                          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-surface-hover hover:text-accent"
+                          className="h-10 w-10 shrink-0 hover:text-accent md:h-9 md:w-9 lg:h-8 lg:w-8"
                         >
                           {isCopied ? (
                             <Check
@@ -354,12 +359,12 @@ export function EndpointRegistryTable({
                               className="h-3.5 w-3.5 shrink-0"
                             />
                           )}
-                        </button>
+                        </IconButton>
                       </div>
                       {isCopied && (
                         <span
                           role="status"
-                          className="text-xs font-medium text-success"
+                          className="shrink-0 text-xs font-medium text-success"
                         >
                           Copied
                         </span>
@@ -367,7 +372,7 @@ export function EndpointRegistryTable({
                       {isCopyFailed && (
                         <span
                           role="status"
-                          className="text-xs font-medium text-error"
+                          className="shrink-0 text-xs font-medium text-error"
                         >
                           Copy failed
                         </span>
@@ -375,94 +380,65 @@ export function EndpointRegistryTable({
                     </div>
                   </td>
 
-                  {/* Band 3: Routes, History, management actions, and Test CTA */}
-                  <td className="block shrink-0 p-0 min-[560px]:col-span-2 xl:col-span-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2 xl:justify-end">
-                      <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:gap-2.5">
-                        <Link
-                          href={`/endpoints/${endpoint.id}#endpoint-routes-heading`}
-                          className="inline-flex min-h-9 items-center underline-offset-4 transition-colors hover:text-accent hover:underline xl:min-h-0"
-                        >
-                          Routes
-                        </Link>
-                        <span aria-hidden="true" className="text-border-strong">
-                          /
-                        </span>
-                        <Link
-                          href={`/endpoints/${endpoint.id}#request-history-heading`}
-                          className="inline-flex min-h-9 items-center underline-offset-4 transition-colors hover:text-accent hover:underline xl:min-h-0"
-                        >
-                          History
-                        </Link>
-                      </div>
+                  {/* Band 3: Primary Test CTA and OverflowMenu */}
+                  <td className="contents p-0 md:col-span-2 md:block md:shrink-0 xl:col-span-1">
+                    <div className="contents md:flex md:items-center md:justify-end md:gap-2 sm:gap-2.5">
+                      <Link
+                        href={`/tester?endpointId=${endpoint.id}`}
+                        className={buttonClassName({
+                          variant: "primary",
+                          size: "sm",
+                          className:
+                            "col-start-2 row-start-2 justify-self-end self-center h-10 px-3.5 md:col-auto md:row-auto md:h-9 xl:h-8",
+                        })}
+                      >
+                        <Terminal
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 shrink-0"
+                        />
+                        <span>Test</span>
+                      </Link>
 
-                      <div className="flex items-center gap-2 sm:gap-2.5">
-                        <ActionRail emphasis>
-                          <IconButton
-                            tone={endpoint.isEnabled ? "warning" : "success"}
-                            disabled={isToggling}
-                            aria-busy={isToggling || undefined}
-                            aria-label={
-                              endpoint.isEnabled
-                                ? `Disable ${endpoint.name}`
-                                : `Enable ${endpoint.name}`
-                            }
-                            title={
-                              endpoint.isEnabled
-                                ? `Disable ${endpoint.name}`
-                                : `Enable ${endpoint.name}`
-                            }
-                            className="h-9 w-9 xl:h-8 xl:w-8"
-                            onClick={() => onToggleEnabled(endpoint)}
-                          >
-                            <Power
-                              aria-hidden="true"
-                              className="h-[15px] w-[15px]"
-                            />
-                          </IconButton>
-                          <ActionRailDivider />
-                          <IconButton
-                            tone="rail"
-                            aria-label={`Rename ${endpoint.name}`}
-                            title={`Rename ${endpoint.name}`}
-                            className="h-9 w-9 xl:h-8 xl:w-8"
-                            onClick={() => onRename(endpoint)}
-                          >
-                            <Pencil
-                              aria-hidden="true"
-                              className="h-[15px] w-[15px]"
-                            />
-                          </IconButton>
-                          <ActionRailDivider />
-                          <IconButton
-                            tone="destructive-hover"
-                            aria-label={`Delete ${endpoint.name}`}
-                            title={`Delete ${endpoint.name}`}
-                            className="h-9 w-9 xl:h-8 xl:w-8"
-                            onClick={() => onDelete(endpoint)}
-                          >
-                            <Trash2
-                              aria-hidden="true"
-                              className="h-[15px] w-[15px]"
-                            />
-                          </IconButton>
-                        </ActionRail>
-
-                        <Link
-                          href={`/tester?endpointId=${endpoint.id}`}
-                          className={buttonClassName({
-                            variant: "primary",
-                            size: "sm",
-                            className: "h-9 px-2.5 sm:px-3.5 xl:h-8",
-                          })}
-                        >
-                          <Terminal
-                            aria-hidden="true"
-                            className="h-3.5 w-3.5 shrink-0"
-                          />
-                          <span>Test</span>
-                        </Link>
-                      </div>
+                      <OverflowMenu
+                        triggerLabel={`More actions for ${endpoint.name}`}
+                        triggerClassName="col-start-2 row-start-1 justify-self-end md:col-auto md:row-auto"
+                        items={[
+                          {
+                            id: "routes",
+                            label: "Routes",
+                            icon: <Route className="h-3.5 w-3.5 text-muted-foreground" />,
+                            href: `/endpoints/${endpoint.id}#endpoint-routes-heading`,
+                          },
+                          {
+                            id: "history",
+                            label: "History",
+                            icon: <History className="h-3.5 w-3.5 text-muted-foreground" />,
+                            href: `/endpoints/${endpoint.id}#request-history-heading`,
+                          },
+                          {
+                            id: "toggle",
+                            label: endpoint.isEnabled ? "Disable" : "Enable",
+                            icon: <Power className="h-3.5 w-3.5 text-muted-foreground" />,
+                            disabled: isToggling,
+                            separatorBefore: true,
+                            onSelect: () => onToggleEnabled(endpoint),
+                          },
+                          {
+                            id: "rename",
+                            label: "Rename",
+                            icon: <Pencil className="h-3.5 w-3.5 text-muted-foreground" />,
+                            onSelect: () => onRename(endpoint),
+                          },
+                          {
+                            id: "delete",
+                            label: "Delete",
+                            icon: <Trash2 className="h-3.5 w-3.5" />,
+                            tone: "destructive",
+                            separatorBefore: true,
+                            onSelect: () => onDelete(endpoint),
+                          },
+                        ]}
+                      />
                     </div>
                   </td>
                 </tr>

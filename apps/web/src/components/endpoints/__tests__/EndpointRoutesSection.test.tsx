@@ -253,9 +253,10 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: /Edit route/i },
+        { name: "More actions for route /users" },
       ),
     );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
 
     fireEvent.click(within(dialog).getByLabelText(/HTTP Method/i));
@@ -307,9 +308,10 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: /Edit route/i },
+        { name: "More actions for route /users" },
       ),
     );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
     const pathInput = within(dialog).getByLabelText(/Path/i) as HTMLInputElement;
 
@@ -367,15 +369,13 @@ describe("EndpointRoutesSection", () => {
     const firstRow = within(screen.getByRole("table", { name: "Routes" }))
       .getByText("/users")
       .closest("tr") as HTMLElement;
-    const disableBtn = within(firstRow).getByRole("button", {
-      name: "Disable route /users",
+    const menuTrigger = within(firstRow).getByRole("button", {
+      name: "More actions for route /users",
     });
-    expect(disableBtn.textContent).toBe("");
-    expect(disableBtn.querySelector("svg")).not.toBeNull();
-    expect(disableBtn.className).toContain("hover:bg-warning-bg");
 
     // Failure preserves existing route list
-    fireEvent.click(disableBtn);
+    fireEvent.click(menuTrigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Disable" }));
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toBe(
         "Failed to toggle route",
@@ -383,21 +383,19 @@ describe("EndpointRoutesSection", () => {
     });
     expect(within(firstRow).getByText("Enabled")).toBeDefined();
 
-    // Duplicate click lock while pending
-    fireEvent.click(disableBtn);
-    fireEvent.click(disableBtn);
+    // Duplicate click lock while pending: trigger is disabled
+    fireEvent.click(menuTrigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Disable" }));
     expect(api.routes.update).toHaveBeenCalledTimes(2);
     expect(within(firstRow).getByRole("status").textContent).toBe("Disabling...");
-    expect(disableBtn.hasAttribute("disabled")).toBe(true);
-    expect(disableBtn.getAttribute("aria-busy")).toBe("true");
+    expect(menuTrigger.hasAttribute("disabled")).toBe(true);
 
     resolveToggle(disabledRoute);
     await waitFor(() => {
       expect(within(firstRow).getByText("Disabled")).toBeDefined();
     });
-    expect(
-      within(firstRow).getByRole("button", { name: "Enable route /users" }),
-    ).toBeDefined();
+    fireEvent.click(menuTrigger);
+    expect(screen.getByRole("menuitem", { name: "Enable" })).toBeDefined();
   });
 
   it("deletes a route after confirmation explaining scenario cascade and history retention", async () => {
@@ -423,36 +421,17 @@ describe("EndpointRoutesSection", () => {
       .getByText("/users")
       .closest("tr") as HTMLElement;
 
-    // Edit and Delete share one 32px action rail with a hairline divider.
-    const editBtn = within(firstRow).getByRole("button", {
-      name: /Edit route/i,
-    });
-    const deleteBtn = within(firstRow).getByRole("button", {
-      name: /Delete route/i,
-    });
-    const rail = deleteBtn.parentElement as HTMLElement;
-    expect(rail).toBe(editBtn.parentElement);
-    expect(rail.className).toContain("border-border-strong");
-    expect(rail.className).toContain("bg-surface");
-    expect(rail.children).toHaveLength(5);
-    expect(editBtn.className).toContain("h-8");
-    expect(editBtn.className).toContain("w-8");
-    expect(deleteBtn.className).toContain("hover:text-destructive");
-    expect(deleteBtn.className.split(" ")).not.toContain("text-destructive");
+    // Data rows with individual actions stay calm at rest without full-row hover.
+    expect(firstRow.className).not.toContain("hover:bg-surface-hover");
 
-    // The rail sits on a hoverable row: its cell hover uses the raised tint,
-    // not the row hover tint.
-    expect(firstRow.className).toContain("hover:bg-surface-hover");
-    expect(editBtn.className).toContain("hover:bg-surface-elevated");
-    expect(editBtn.className).not.toContain("hover:bg-surface-hover");
-
-    const powerBtn = within(firstRow).getByRole("button", {
-      name: "Disable route /users",
+    const menuTrigger = within(firstRow).getByRole("button", {
+      name: "More actions for route /users",
     });
-    expect(powerBtn.parentElement).toBe(rail);
-    expect(powerBtn.className).toContain("hover:bg-warning-bg");
+    fireEvent.click(menuTrigger);
+    const deleteItem = screen.getByRole("menuitem", { name: "Delete" });
+    expect(deleteItem.className).toContain("text-destructive");
 
-    fireEvent.click(deleteBtn);
+    fireEvent.click(deleteItem);
 
     const dialog = screen.getByRole("dialog", { name: "Delete Route?" });
     expect(within(dialog).getByText("GET /users")).toBeDefined();
@@ -529,9 +508,10 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: "Disable route /users" },
+        { name: "More actions for route /users" },
       ),
     );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Disable" }));
 
     // Switch endpoint -> dialog closes, stale route hidden immediately
     rerender(
@@ -700,7 +680,12 @@ describe("EndpointRoutesSection", () => {
     const firstRow = within(screen.getByRole("table", { name: "Routes" }))
       .getByText("/users")
       .closest("tr") as HTMLElement;
-    fireEvent.click(within(firstRow).getByRole("button", { name: /Edit route/i }));
+    fireEvent.click(
+      within(firstRow).getByRole("button", {
+        name: "More actions for route /users",
+      }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
 
     const dialog = screen.getByRole("dialog", { name: "Edit Route" });
     fireEvent.click(within(dialog).getByLabelText(/HTTP Method/i));
@@ -749,9 +734,10 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: /Delete route/i },
+        { name: "More actions for route /users" },
       ),
     );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Route?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete Route" }));
 
@@ -875,9 +861,10 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: /Edit route/i },
+        { name: "More actions for route /users" },
       ),
     );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     const editDialog = screen.getByRole("dialog", { name: "Edit Route" });
     fireEvent.change(within(editDialog).getByLabelText(/Path/i), {
       target: { value: "/stale-edited" },
@@ -917,9 +904,10 @@ describe("EndpointRoutesSection", () => {
     fireEvent.click(
       within(screen.getByRole("table", { name: "Routes" })).getByRole(
         "button",
-        { name: /Delete route/i },
+        { name: "More actions for route /sessions" },
       ),
     );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     const deleteDialog = screen.getByRole("dialog", { name: "Delete Route?" });
     fireEvent.click(
       within(deleteDialog).getByRole("button", { name: "Delete Route" }),
@@ -1032,31 +1020,80 @@ describe("EndpointRoutesSection", () => {
       longPath.split("/").length - 1,
     );
 
+    // Method + path sit in a lightweight inline layout without an input-like outlined container.
+    const methodAndPathWrapper = pathEl.parentElement as HTMLElement;
+    expect(methodAndPathWrapper.className).not.toContain("border");
+    expect(methodAndPathWrapper.className).not.toContain("bg-surface-inset");
+    expect(methodAndPathWrapper.className).not.toContain("rounded-control");
+
     const scenariosLink = within(row).getByRole("link", { name: "Scenarios" });
     expect(scenariosLink.getAttribute("href")).toBe(
       `/endpoints/${ENDPOINT_ONE_ID}/routes/${ROUTE_ONE.id}`,
     );
-    expect(scenariosLink.className).toContain("h-9");
+    expect(scenariosLink.className).toContain("h-10");
     expect(scenariosLink.className).toContain("lg:h-8");
 
-    const toggleBtn = within(row).getByRole("button", {
-      name: `Disable route ${longPath}`,
+    const overflowTrigger = within(row).getByRole("button", {
+      name: `More actions for route ${longPath}`,
     });
-    const editBtn = within(row).getByRole("button", {
-      name: `Edit route ${longPath}`,
-    });
-    const deleteBtn = within(row).getByRole("button", {
-      name: `Delete route ${longPath}`,
-    });
-    for (const btn of [toggleBtn, editBtn, deleteBtn]) {
-      expect(btn.className).toContain("h-9");
-      expect(btn.className).toContain("w-9");
-      expect(btn.className).toContain("lg:h-8");
-      expect(btn.className).toContain("lg:w-8");
-    }
+    expect(overflowTrigger.className).not.toContain("md:hidden");
+    expect(overflowTrigger.className).toContain("h-10");
+    expect(overflowTrigger.className).toContain("w-10");
 
     const addRouteBtn = screen.getByRole("button", { name: "Add Route" });
     expect(addRouteBtn.className).toContain("h-10");
     expect(addRouteBtn.className).toContain("lg:h-8");
+  });
+
+  it("exposes route toggle, edit, and delete actions inside the unified overflow menu without duplicate desktop actions", async () => {
+    vi.mocked(api.routes.list).mockResolvedValueOnce([ROUTE_ONE]);
+    vi.mocked(api.routes.update).mockResolvedValueOnce({
+      ...ROUTE_ONE,
+      isEnabled: false,
+    });
+
+    render(
+      <EndpointRoutesSection
+        projectId={PROJECT_ONE_ID}
+        endpointId={ENDPOINT_ONE_ID}
+      />,
+    );
+
+    const overflowTrigger = await screen.findByRole("button", {
+      name: `More actions for route ${ROUTE_ONE.path}`,
+    });
+    expect(overflowTrigger.className).not.toContain("md:hidden");
+    expect(overflowTrigger.className).toContain("h-10");
+    expect(overflowTrigger.className).toContain("w-10");
+
+    expect(
+      screen.queryByRole("button", { name: `Edit route ${ROUTE_ONE.path}` }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: `Delete route ${ROUTE_ONE.path}` }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: `Disable route ${ROUTE_ONE.path}` }),
+    ).toBeNull();
+
+    fireEvent.click(overflowTrigger);
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Disable" }));
+    await waitFor(() => {
+      expect(api.routes.update).toHaveBeenCalledWith(
+        PROJECT_ONE_ID,
+        ENDPOINT_ONE_ID,
+        ROUTE_ONE.id,
+        { isEnabled: false },
+      );
+    });
+
+    fireEvent.click(overflowTrigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(
+      screen.getByRole("dialog", { name: "Delete Route?" }),
+    ).toBeDefined();
   });
 });

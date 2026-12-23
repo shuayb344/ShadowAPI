@@ -14,10 +14,9 @@ import { Badge } from "../ui/Badge";
 import Link from "next/link";
 import { Pencil, Power, PowerOff, Trash2 } from "lucide-react";
 
-import { ActionRail, ActionRailDivider } from "../ui/ActionRail";
 import { Alert } from "../ui/Alert";
-import { Button } from "../ui/Button";
-import { IconButton } from "../ui/IconButton";
+import { Button, buttonClassName } from "../ui/Button";
+import { OverflowMenu } from "../ui/OverflowMenu";
 import { Skeleton } from "../ui/Skeleton";
 import {
   CreateRouteDialog,
@@ -356,81 +355,59 @@ export function EndpointRoutesSection({
       : null;
 
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap lg:justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
         {scenariosHref && (
           <Link
             href={scenariosHref}
-            className="inline-flex h-9 items-center justify-center gap-2 border border-border-strong bg-surface-elevated px-3 text-xs font-medium whitespace-nowrap text-foreground transition-colors duration-150 select-none hover:bg-surface-hover active:bg-surface-hover lg:h-8"
+            className={buttonClassName({
+              variant: "secondary",
+              size: "sm",
+              className: "h-10 whitespace-nowrap md:h-9 lg:h-8",
+            })}
           >
             Scenarios
           </Link>
         )}
 
-        <ActionRail emphasis>
-          <IconButton
-            tone={route.isEnabled ? "warning" : "success"}
-            className="h-9 w-9 lg:h-8 lg:w-8"
-            aria-label={`${route.isEnabled ? "Disable" : "Enable"} route ${route.path}`}
-            title={route.isEnabled ? "Disable route" : "Enable route"}
-            disabled={isRowToggling}
-            aria-busy={isRowToggling || undefined}
-            onClick={() => void handleToggleRoute(route)}
-          >
-            {isRowToggling ? (
-              <>
-                <svg
-                  aria-hidden="true"
-                  className="h-[15px] w-[15px] animate-spin"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                  />
-                  <path
-                    className="opacity-90"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"
-                  />
-                </svg>
-                <span role="status" className="sr-only">
-                  {route.isEnabled ? "Disabling..." : "Enabling..."}
-                </span>
-              </>
-            ) : route.isEnabled ? (
-              <PowerOff className="h-[15px] w-[15px]" aria-hidden="true" />
-            ) : (
-              <Power className="h-[15px] w-[15px]" aria-hidden="true" />
-            )}
-          </IconButton>
-          <ActionRailDivider />
-          <IconButton
-            tone="rail"
-            className="h-9 w-9 lg:h-8 lg:w-8"
-            aria-label={`Edit route ${route.path}`}
-            title="Edit route"
-            disabled={isRowToggling}
-            onClick={() => setEditingRoute(route)}
-          >
-            <Pencil className="h-[15px] w-[15px]" aria-hidden="true" />
-          </IconButton>
-          <ActionRailDivider />
-          <IconButton
-            tone="destructive-hover"
-            className="h-9 w-9 lg:h-8 lg:w-8"
-            aria-label={`Delete route ${route.path}`}
-            title="Delete route"
-            disabled={isRowToggling}
-            onClick={() => setDeletingRoute(route)}
-          >
-            <Trash2 className="h-[15px] w-[15px]" aria-hidden="true" />
-          </IconButton>
-        </ActionRail>
+        {isRowToggling && (
+          <span role="status" className="sr-only">
+            {route.isEnabled ? "Disabling..." : "Enabling..."}
+          </span>
+        )}
+
+        <OverflowMenu
+          triggerLabel={`More actions for route ${route.path}`}
+          disabled={isRowToggling}
+          items={[
+            {
+              id: "toggle",
+              label: route.isEnabled ? "Disable" : "Enable",
+              icon: route.isEnabled ? (
+                <PowerOff className="h-3.5 w-3.5 text-muted-foreground" />
+              ) : (
+                <Power className="h-3.5 w-3.5 text-muted-foreground" />
+              ),
+              disabled: isRowToggling,
+              onSelect: () => void handleToggleRoute(route),
+            },
+            {
+              id: "edit",
+              label: "Edit",
+              icon: <Pencil className="h-3.5 w-3.5 text-muted-foreground" />,
+              disabled: isRowToggling,
+              onSelect: () => setEditingRoute(route),
+            },
+            {
+              id: "delete",
+              label: "Delete",
+              icon: <Trash2 className="h-3.5 w-3.5" />,
+              tone: "destructive",
+              disabled: isRowToggling,
+              separatorBefore: true,
+              onSelect: () => setDeletingRoute(route),
+            },
+          ]}
+        />
       </div>
     );
   }
@@ -541,11 +518,11 @@ export function EndpointRoutesSection({
               <tr
                 key={route.id}
                 role="row"
-                className="flex flex-col gap-2.5 px-4 py-3.5 transition-colors hover:bg-surface-hover sm:px-5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-4"
+                className="flex flex-col gap-2.5 px-4 py-3.5 sm:px-5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-4"
               >
                 <td role="cell" className="block min-w-0 p-0">
                   <div className="flex min-w-0 items-start justify-between gap-3 lg:items-center">
-                    <div className="flex min-w-0 flex-1 items-start gap-2 lg:items-center lg:gap-2.5 lg:rounded-control lg:border lg:border-border lg:bg-surface-inset lg:px-2.5 lg:py-1.5">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5 lg:items-center">
                       <Badge
                         variant="info"
                         className="shrink-0 lg:w-[4.5rem] lg:justify-center"

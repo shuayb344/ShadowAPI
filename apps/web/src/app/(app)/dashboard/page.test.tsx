@@ -906,18 +906,34 @@ describe("DashboardPage", () => {
       within(endpointsSection).queryByRole("button", { name: /Test/i }),
     ).toBeNull();
 
-    const routesLinks = within(endpointsSection).getAllByRole("link", {
-      name: "Routes",
+    expect(
+      within(endpointsSection).queryByRole("link", { name: "Routes" }),
+    ).toBeNull();
+    expect(
+      within(endpointsSection).queryByRole("link", { name: "History" }),
+    ).toBeNull();
+
+    const testLinks = within(endpointsSection).getAllByRole("link", {
+      name: "Test",
     });
-    const historyLinks = within(endpointsSection).getAllByRole("link", {
-      name: "History",
+    expect(testLinks[0].getAttribute("href")).toBe("/tester?endpointId=ep-1");
+
+    const overflowTrigger = within(endpointsSection).getByRole("button", {
+      name: "More actions for Endpoint 1",
     });
-    expect(routesLinks[0].getAttribute("href")).toBe(
-      "/endpoints/ep-1#endpoint-routes-heading",
-    );
-    expect(historyLinks[0].getAttribute("href")).toBe(
-      "/endpoints/ep-1#request-history-heading",
-    );
+    expect(overflowTrigger.className).not.toContain("md:hidden");
+    fireEvent.click(overflowTrigger);
+
+    expect(
+      screen.getByRole("menuitem", { name: "Routes" }).getAttribute("href"),
+    ).toBe("/endpoints/ep-1#endpoint-routes-heading");
+    expect(
+      screen.getByRole("menuitem", { name: "History" }).getAttribute("href"),
+    ).toBe("/endpoints/ep-1#request-history-heading");
+    expect(
+      screen.getByRole("menuitem", { name: "Copy Public ID" }),
+    ).toBeDefined();
+    fireEvent.click(overflowTrigger);
 
     // Copy success then failure
     fireEvent.click(
@@ -1833,5 +1849,79 @@ describe("DashboardPage", () => {
         .getByRole("link", { name: "Test" })
         .getAttribute("href"),
     ).toBe(`/tester?endpointId=${ENDPOINT_ONE.id}`);
+  });
+
+  it("renders compact two-level mobile layout in Endpoints panel while preserving desktop layout and no duplicate actions", async () => {
+    const longEndpoint: Endpoint = {
+      ...ENDPOINT_ONE,
+      name: "VeryLongUnbrokenDashboardEndpointNameForMobileWrappingCheck",
+      publicId: "ep_dashboard_1234567890abcdefghijklmnopqrstuvwxyz",
+    };
+
+    mockProjectState({
+      projects: [PROJECT_ONE],
+      activeProject: PROJECT_ONE,
+      activeProjectId: PROJECT_ONE.id,
+    });
+    vi.mocked(api.projects.usage).mockResolvedValueOnce(USAGE_ONE);
+    vi.mocked(api.endpoints.list).mockResolvedValueOnce([longEndpoint]);
+
+    render(<DashboardPage />);
+
+    const endpointsPanel = screen.getByRole("region", { name: "Endpoints" });
+    const table = await within(endpointsPanel).findByRole("table", {
+      name: "Endpoints summary",
+    });
+
+    const bodyRow = table.querySelector("tbody tr");
+    expect(bodyRow).not.toBeNull();
+    expect(bodyRow!.className).toContain("grid-cols-[minmax(0,1fr)_auto]");
+    expect(bodyRow!.className).toContain("md:flex");
+    expect(bodyRow!.className).toContain("lg:grid-cols-[minmax(0,1fr)_auto_auto]");
+
+    const cells = bodyRow!.querySelectorAll("td");
+    expect(cells).toHaveLength(3);
+    expect(cells[0].className).toContain("col-start-1");
+    expect(cells[0].className).toContain("row-start-1");
+    expect(cells[1].className).toContain("col-start-1");
+    expect(cells[1].className).toContain("row-start-2");
+    expect(cells[2].className).toContain("contents");
+    expect(cells[2].className).toContain("md:block");
+
+    const decorativeIcon = cells[0].querySelector("span[aria-hidden='true']");
+    expect(decorativeIcon?.className).toContain("hidden");
+    expect(decorativeIcon?.className).toContain("md:inline-flex");
+
+    const nameNode = within(endpointsPanel).getByText(longEndpoint.name);
+    expect(nameNode.className).toContain("[overflow-wrap:anywhere]");
+    expect(nameNode.className).toContain("md:truncate");
+
+    const publicIdNode = within(endpointsPanel).getByText(longEndpoint.publicId);
+    expect(publicIdNode.className).toContain("min-w-0");
+    expect(publicIdNode.className).toContain("truncate");
+    expect(publicIdNode.getAttribute("title")).toBe(longEndpoint.publicId);
+    expect(publicIdNode.parentElement?.className).toContain("md:border");
+    expect(publicIdNode.parentElement?.className).toContain("md:bg-surface-inset");
+
+    const copyButton = within(endpointsPanel).getByRole("button", {
+      name: `Copy ${longEndpoint.publicId}`,
+    });
+    expect(copyButton.className).toContain("h-10");
+    expect(copyButton.className).toContain("w-10");
+
+    const testLinks = within(endpointsPanel).getAllByRole("link", { name: "Test" });
+    expect(testLinks).toHaveLength(1);
+    expect(testLinks[0].className).toContain("col-start-2");
+    expect(testLinks[0].className).toContain("row-start-2");
+    expect(testLinks[0].className).toContain("h-10");
+
+    const overflowTriggers = within(endpointsPanel).getAllByRole("button", {
+      name: `More actions for ${longEndpoint.name}`,
+    });
+    expect(overflowTriggers).toHaveLength(1);
+    expect(overflowTriggers[0].className).toContain("col-start-2");
+    expect(overflowTriggers[0].className).toContain("row-start-1");
+    expect(overflowTriggers[0].className).toContain("h-10");
+    expect(overflowTriggers[0].className).toContain("w-10");
   });
 });

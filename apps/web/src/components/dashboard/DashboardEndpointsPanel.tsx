@@ -2,12 +2,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, Route, Server, SlidersHorizontal, Terminal } from "lucide-react";
+import { Check, Copy, History, Route, Server, SlidersHorizontal, Terminal } from "lucide-react";
 
 import type { Endpoint } from "../../lib/api";
 import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button, buttonClassName } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
+import { OverflowMenu } from "../ui/OverflowMenu";
 import { Skeleton } from "../ui/Skeleton";
 
 export const MAX_DASHBOARD_ENDPOINTS = 6;
@@ -231,14 +233,14 @@ export function DashboardEndpointsPanel({
                 return (
                   <tr
                     key={endpoint.id}
-                    className="flex flex-col gap-3 px-2 py-3.5 transition-colors hover:bg-surface-hover sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-4"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 px-2 py-2.5 md:flex md:flex-row md:flex-wrap md:items-center md:justify-between md:py-3.5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-4"
                   >
                     {/* 1. Endpoint identity */}
-                    <td className="block min-w-0 p-0">
+                    <td className="col-start-1 row-start-1 block min-w-0 p-0 md:col-auto md:row-auto">
                       <div className="flex min-w-0 items-center gap-3">
                         <span
                           aria-hidden="true"
-                          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center border border-border ${
+                          className={`hidden h-8 w-8 shrink-0 items-center justify-center border border-border md:inline-flex ${
                             endpoint.isEnabled
                               ? "bg-surface-elevated text-primary"
                               : "bg-surface-inset text-muted-foreground opacity-70"
@@ -247,19 +249,22 @@ export function DashboardEndpointsPanel({
                           <Server className="h-4 w-4" />
                         </span>
 
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                           <Link
                             href={`/endpoints/${endpoint.id}`}
-                            className={`inline-flex min-h-9 items-center truncate font-medium underline-offset-4 transition-colors hover:text-accent hover:underline md:min-h-0 ${
+                            className={`inline-flex min-h-10 min-w-0 max-w-full items-center font-medium underline-offset-4 transition-colors hover:text-accent hover:underline md:min-h-0 ${
                               endpoint.isEnabled
                                 ? "text-foreground"
                                 : "text-muted-foreground"
                             }`}
                           >
-                            {endpoint.name}
+                            <span className="min-w-0 [overflow-wrap:anywhere] md:truncate">
+                              {endpoint.name}
+                            </span>
                           </Link>
                           <Badge
                             variant={endpoint.isEnabled ? "success" : "outline"}
+                            className="shrink-0"
                           >
                             {endpoint.isEnabled ? "Enabled" : "Disabled"}
                           </Badge>
@@ -268,17 +273,23 @@ export function DashboardEndpointsPanel({
                     </td>
 
                     {/* 2. Public ID */}
-                    <td className="block shrink-0 p-0">
-                      <div className="inline-flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center border border-border bg-surface-inset pl-2.5 pr-0.5 text-foreground">
-                          <code className="type-code">{endpoint.publicId}</code>
-                          <button
-                            type="button"
+                    <td className="col-start-1 row-start-2 block min-w-0 self-center p-0 md:col-auto md:row-auto md:shrink-0">
+                      <div className="flex min-w-0 items-center gap-1.5 md:inline-flex md:flex-wrap md:gap-2">
+                        <div className="flex min-w-0 items-center gap-1 text-muted-foreground md:inline-flex md:gap-0 md:border md:border-border md:bg-surface-inset md:pl-2.5 md:pr-0.5 md:text-foreground">
+                          <code
+                            title={endpoint.publicId}
+                            className="type-code min-w-0 truncate md:max-w-[220px]"
+                          >
+                            {endpoint.publicId}
+                          </code>
+                          <IconButton
+                            tone="neutral"
                             aria-label={`Copy ${endpoint.publicId}`}
+                            title={`Copy ${endpoint.publicId}`}
                             onClick={() =>
                               void handleCopyPublicId(endpoint.publicId)
                             }
-                            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-surface-hover hover:text-accent"
+                            className="h-10 w-10 shrink-0 hover:text-accent md:h-9 md:w-9 lg:h-8 lg:w-8"
                           >
                             {isCopied ? (
                               <Check
@@ -291,12 +302,12 @@ export function DashboardEndpointsPanel({
                                 className="h-3.5 w-3.5 shrink-0"
                               />
                             )}
-                          </button>
+                          </IconButton>
                         </div>
                         {isCopied && (
                           <span
                             role="status"
-                            className="text-xs font-medium text-success"
+                            className="shrink-0 text-xs font-medium text-success"
                           >
                             Copied
                           </span>
@@ -304,7 +315,7 @@ export function DashboardEndpointsPanel({
                         {isCopyFailed && (
                           <span
                             role="status"
-                            className="text-xs font-medium text-error"
+                            className="shrink-0 text-xs font-medium text-error"
                           >
                             Copy failed
                           </span>
@@ -313,31 +324,15 @@ export function DashboardEndpointsPanel({
                     </td>
 
                     {/* 3. Actions */}
-                    <td className="block shrink-0 p-0">
-                      <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-                        <div className="inline-flex items-center gap-3 text-xs font-medium text-muted-foreground">
-                          <Link
-                            href={`/endpoints/${endpoint.id}#endpoint-routes-heading`}
-                            className="inline-flex min-h-9 items-center underline-offset-4 transition-colors hover:text-accent hover:underline"
-                          >
-                            Routes
-                          </Link>
-                          <span aria-hidden="true" className="text-border-strong">
-                            /
-                          </span>
-                          <Link
-                            href={`/endpoints/${endpoint.id}#request-history-heading`}
-                            className="inline-flex min-h-9 items-center underline-offset-4 transition-colors hover:text-accent hover:underline"
-                          >
-                            History
-                          </Link>
-                        </div>
+                    <td className="contents p-0 md:block md:shrink-0">
+                      <div className="contents md:flex md:items-center md:justify-end md:gap-2 sm:gap-2.5">
                         <Link
                           href={`/tester?endpointId=${endpoint.id}`}
                           className={buttonClassName({
                             variant: "primary",
                             size: "sm",
-                            className: "h-9 px-3.5",
+                            className:
+                              "col-start-2 row-start-2 justify-self-end self-center h-10 px-3.5 md:col-auto md:row-auto md:h-9",
                           })}
                         >
                           <Terminal
@@ -346,6 +341,31 @@ export function DashboardEndpointsPanel({
                           />
                           <span>Test</span>
                         </Link>
+                        <OverflowMenu
+                          triggerLabel={`More actions for ${endpoint.name}`}
+                          triggerClassName="col-start-2 row-start-1 justify-self-end md:col-auto md:row-auto"
+                          items={[
+                            {
+                              id: "routes",
+                              label: "Routes",
+                              icon: <Route className="h-3.5 w-3.5 text-muted-foreground" />,
+                              href: `/endpoints/${endpoint.id}#endpoint-routes-heading`,
+                            },
+                            {
+                              id: "history",
+                              label: "History",
+                              icon: <History className="h-3.5 w-3.5 text-muted-foreground" />,
+                              href: `/endpoints/${endpoint.id}#request-history-heading`,
+                            },
+                            {
+                              id: "copy-id",
+                              label: "Copy Public ID",
+                              icon: <Copy className="h-3.5 w-3.5 text-muted-foreground" />,
+                              separatorBefore: true,
+                              onSelect: () => void handleCopyPublicId(endpoint.publicId),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>
