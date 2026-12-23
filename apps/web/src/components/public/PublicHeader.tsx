@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { X } from "lucide-react";
 
 import { useSession } from "../../lib/auth-client";
 import { BrandMark } from "../BrandMark";
+import { MobileNavIcon } from "../MobileNavIcon";
 import { PublicThemeSelector } from "../theme/PublicThemeSelector";
 import { Button } from "../ui/Button";
 import { useDialogController } from "../ui/useDialogController";
@@ -233,16 +234,15 @@ export function PublicHeader() {
 
         <div className="flex items-center gap-2 lg:hidden">
           <PublicThemeSelector />
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-9 min-h-[36px] min-w-[36px] px-2"
+          <button
+            type="button"
+            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-control border border-border bg-surface-elevated p-0 text-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-primary active:scale-[0.98] active:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100"
             aria-label="Open navigation menu"
             aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen(true)}
           >
-            <Menu className="h-5 w-5" aria-hidden="true" />
-          </Button>
+            <MobileNavIcon open={mobileMenuOpen} />
+          </button>
         </div>
       </div>
 

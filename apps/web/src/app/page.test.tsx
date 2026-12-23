@@ -253,6 +253,19 @@ describe("Landing Page (/)", () => {
     const openButton = screen.getByRole("button", {
       name: "Open navigation menu",
     });
+    expect(openButton.getAttribute("aria-expanded")).toBe("false");
+    expect(openButton.className).toContain("h-10");
+    expect(openButton.className).toContain("w-10");
+    expect(openButton.className).toContain("rounded-control");
+    expect(openButton.className).toContain("border");
+    expect(openButton.className).toContain("border-border");
+    expect(openButton.className).not.toContain("border-border-strong");
+    expect(openButton.className).toContain("bg-surface-elevated");
+    const openSvg = openButton.querySelector("svg");
+    expect(openSvg?.getAttribute("class")).toContain("h-6");
+    expect(openSvg?.getAttribute("class")).toContain("w-6");
+    expect(openSvg?.querySelectorAll("g").length).toBe(2);
+
     fireEvent.click(openButton);
     expect(showModalSpy).toHaveBeenCalledTimes(1);
 

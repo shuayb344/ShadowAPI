@@ -650,11 +650,17 @@ describe("Shell navigation & MobileNav", () => {
     });
     expect(mobileTrigger.className).toContain("h-10");
     expect(mobileTrigger.className).toContain("w-10");
-    expect(mobileTrigger.className).toContain("bg-transparent");
-    expect(mobileTrigger.className).not.toContain("border");
+    expect(mobileTrigger.className).toContain("rounded-control");
+    expect(mobileTrigger.className).toContain("border");
+    expect(mobileTrigger.className).toContain("border-border");
+    expect(mobileTrigger.className).not.toContain("border-border-strong");
+    expect(mobileTrigger.className).toContain("bg-surface-elevated");
+    expect(mobileTrigger.className).toContain("hover:bg-surface-hover");
+    expect(mobileTrigger.className).toContain("focus-visible:outline-2");
     const navSvg = mobileTrigger.querySelector("svg");
     expect(navSvg?.getAttribute("class")).toContain("h-6");
     expect(navSvg?.getAttribute("class")).toContain("w-6");
+    expect(navSvg?.querySelectorAll("g").length).toBe(2);
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     fireEvent.mouseOver(within(nav).getByRole("link", { name: "Endpoints" }));
