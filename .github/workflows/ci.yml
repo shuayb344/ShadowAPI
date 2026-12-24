@@ -63,6 +63,9 @@ jobs:
             git diff --check "${{ github.event.before }}..${{ github.sha }}"
           fi
 
+      - name: Run API lint
+        run: npm run lint --workspace=@shadowapi/api
+
       - name: Run API typecheck
         run: npm run typecheck --workspace=@shadowapi/api
 
@@ -96,6 +99,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run Web lint
+        run: npm run lint --workspace=@shadowapi/web
+
       - name: Run Web typecheck
         run: npm run typecheck --workspace=@shadowapi/web
 
@@ -124,6 +130,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Run MCP lint
+        run: npm run lint --workspace=@shadowapi/mcp
 
       - name: Run MCP typecheck
         run: npm run typecheck --workspace=@shadowapi/mcp

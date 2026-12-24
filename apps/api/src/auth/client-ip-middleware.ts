@@ -151,6 +151,7 @@ function sanitizeLogValue(raw: unknown, maxLength: number): string {
   if (typeof raw !== "string") {
     return "";
   }
+  // eslint-disable-next-line no-control-regex
   const stripped = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
   return stripped.length > maxLength ? stripped.slice(0, maxLength) : stripped;
 }

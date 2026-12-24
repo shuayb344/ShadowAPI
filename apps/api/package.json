@@ -10,6 +10,7 @@
     "start": "node --env-file-if-exists=../../.env dist/server.js",
     "db:generate": "node --env-file-if-exists=../../.env ./scripts/drizzle-kit.mjs generate",
     "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/db/migrate-cli.ts",
+    "lint": "eslint .",
     "test": "node --env-file-if-exists=../../.env ./scripts/vitest.mjs run",
     "test:watch": "node --env-file-if-exists=../../.env ./scripts/vitest.mjs",
     "typecheck": "tsc -p tsconfig.json"

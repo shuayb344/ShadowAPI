@@ -312,8 +312,8 @@ export function CreateCorsRuleDialog({
         </label>
 
         <p className="text-xs text-muted-foreground mt-2">
-          <strong>Note:</strong> Wildcard origin ("*") automatically disables
-          credentials. Browsers enforce that "*" never allows credentials
+          <strong>Note:</strong> Wildcard origin (&quot;*&quot;) automatically disables
+          credentials. Browsers enforce that &quot;*&quot; never allows credentials
           (RFC 6455).
         </p>
       </form>

@@ -21,8 +21,8 @@ const tokenExchangeSuccessSchema = z.object({
     .string()
     .min(1)
     .refine(
-      (val) =>
-        val === val.trim() && !/[\s\u0000-\u001f\u007f]/.test(val),
+      // eslint-disable-next-line no-control-regex
+      (val) => val === val.trim() && !/[\s\u0000-\u001f\u007f]/.test(val),
       { message: "Invalid access_token format" },
     ),
   token_type: z

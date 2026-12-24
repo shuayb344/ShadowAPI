@@ -11,8 +11,6 @@ import {
 import { getTestDatabaseUrl } from "../db/config.js";
 import {
   endpointCors,
-  endpoints,
-  projects,
   user,
 } from "../db/schema.js";
 

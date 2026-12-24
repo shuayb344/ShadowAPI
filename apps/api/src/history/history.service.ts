@@ -107,14 +107,14 @@ export async function waitForHistoryRecord(
     if (options.failureType !== undefined) {
       if (options.failureType === null) {
         // null failure type
-        conditions.push(eq(requestHistory.failureType, options.failureType as any));
+        conditions.push(eq(requestHistory.failureType, options.failureType as never));
       } else {
         conditions.push(eq(requestHistory.failureType, options.failureType));
       }
     }
     if (options.statusCode !== undefined) {
       if (options.statusCode === null) {
-        conditions.push(eq(requestHistory.statusCode, options.statusCode as any));
+        conditions.push(eq(requestHistory.statusCode, options.statusCode as never));
       } else {
         conditions.push(eq(requestHistory.statusCode, options.statusCode));
       }

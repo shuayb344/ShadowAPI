@@ -90,6 +90,7 @@ export function isInfrastructureFailureError(error: unknown): boolean {
  */
 export function sanitizeSafeText(value: string): string {
   const redacted = value
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(CREDENTIAL_PATTERN, "[REDACTED]")
     .replace(JWT_PATTERN, "[REDACTED_JWT]")

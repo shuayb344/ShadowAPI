@@ -78,6 +78,7 @@ export type MockDispatchHandler = (
 ) => void | Promise<void>;
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       mockContext?: MockResolutionContext;

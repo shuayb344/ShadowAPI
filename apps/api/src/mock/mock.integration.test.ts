@@ -35,7 +35,11 @@ import { waitForHistoryRecord } from "../history/history.service.js";
 import { calculateMonthlyQuotaPeriod } from "../quota/quota.service.js";
 import type { MockResolvedRequest } from "./mock.types.js";
 import { UNSUPPORTED_MEDIA_TYPE_MESSAGE } from "./mock-content-type.middleware.js";
-import { createMockRouter, defaultMockDispatchHandler } from "./mock.router.js";
+import {
+  createMockRouter,
+  defaultMockDispatchHandler,
+  delayWithAbort,
+} from "./mock.router.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -1320,7 +1324,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
               );
             }
 
-            let timer: NodeJS.Timeout | undefined;
+            let timer: NodeJS.Timeout | undefined = undefined;
             const req = http.request(
               {
                 port,
@@ -2150,14 +2154,69 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         },
       });
 
-      const startTime = Date.now();
       const res = await request(defaultApp)
         .get(`/mock/${activeEndpointPublicId}/delay-zero-test`);
-      const elapsed = Date.now() - startTime;
 
       expect(res.status).toBe(200);
       expect(res.text).toBe("zero-delay-payload");
-      expect(elapsed).toBeLessThan(150);
+
+      // Deterministically verify zero delay does not schedule a timer
+      const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+      try {
+        const fakeRes = {
+          writableEnded: false,
+          destroyed: false,
+          status: vi.fn().mockReturnThis(),
+          send: vi.fn().mockReturnThis(),
+        };
+
+        await expect(delayWithAbort(0, fakeRes as never)).resolves.toBe(true);
+
+        const zeroDelayReq = {
+          method: "GET",
+          mockContext: {
+            endpoint: {
+              id: activeEndpointId,
+              projectId: "zero-delay-project-id",
+              name: "Zero Delay Endpoint",
+              publicId: activeEndpointPublicId,
+              isEnabled: true,
+            },
+            route: {
+              id: "zero-delay-route-id",
+              endpointId: activeEndpointId,
+              method: "GET",
+              path: "/delay-zero-test",
+              isEnabled: true,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            },
+            matchType: "exact",
+            normalizedPath: "/delay-zero-test",
+            defaultScenario: {
+              id: "zero-delay-scenario-id",
+              routeId: "zero-delay-route-id",
+              name: "default",
+              isDefault: true,
+              priority: null,
+              statusCode: 200,
+              responseBody: "zero-delay-payload",
+              responseHeaders: null,
+              delayMs: 0,
+              failureType: null,
+            },
+            selectedScenario: null,
+          },
+        };
+
+        await defaultMockDispatchHandler(zeroDelayReq as never, fakeRes as never);
+
+        expect(fakeRes.status).toHaveBeenCalledWith(200);
+        expect(fakeRes.send).toHaveBeenCalledWith("zero-delay-payload");
+        expect(setTimeoutSpy).not.toHaveBeenCalled();
+      } finally {
+        setTimeoutSpy.mockRestore();
+      }
     });
 
     it("delays HEAD response while suppressing body and calculating Content-Length", async () => {
@@ -2391,15 +2450,14 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       expect(res405.headers["allow"]).toBeDefined();
 
       // 3. Invariant violation (orphan route without default scenario and non-matching request) returns 500 immediately
-      const [orphanRoute] = await connection.db
+      await connection.db
         .insert(routes)
         .values({
           endpointId: activeEndpointId,
           method: "GET",
           path: "/delay-orphan-test",
           isEnabled: true,
-        })
-        .returning();
+        });
 
       const start500 = Date.now();
       const res500 = await request(defaultApp)

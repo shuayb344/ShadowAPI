@@ -334,6 +334,7 @@ function isValidCanonicalPathname(pathname: string): boolean {
   if (
     pathname.includes("?") ||
     pathname.includes("#") ||
+    // eslint-disable-next-line no-control-regex
     /[\s\u0000-\u001f\u007f]/.test(pathname)
   ) {
     return false;

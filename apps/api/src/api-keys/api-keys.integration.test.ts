@@ -11,8 +11,6 @@ import {
 import { getTestDatabaseUrl } from "../db/config.js";
 import {
   apiKeys,
-  endpoints,
-  projects,
   user,
 } from "../db/schema.js";
 import { hashApiKey } from "./api-keys.utils.js";
@@ -41,7 +39,6 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
 
   // User A Project 2 (for project mismatch testing)
   let projectA2Id: string;
-  let endpointAProj2Id: string;
 
   // User B (cross-tenant user)
   let userBId: string;
@@ -133,7 +130,6 @@ describeWithDatabase("Per-Endpoint API Key Management API Integration Tests", ()
       .set("Cookie", userACookie)
       .send({ name: "User A Project 2 Endpoint" });
     expect(epAProj2Res.status).toBe(201);
-    endpointAProj2Id = epAProj2Res.body.endpoint.id;
 
     // Create Endpoint under Project B
     const epBRes = await request(app)

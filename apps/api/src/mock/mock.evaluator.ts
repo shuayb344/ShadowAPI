@@ -1,5 +1,4 @@
 import {
-  isPlainObject,
   type ConditionOperator,
   type ConditionSource,
   type JsonPrimitive,

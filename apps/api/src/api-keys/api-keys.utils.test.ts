@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
-  API_KEY_ENTROPY_BYTES,
   API_KEY_PREFIX,
   createKeyPrefix,
   extractMockApiKeyCredentials,

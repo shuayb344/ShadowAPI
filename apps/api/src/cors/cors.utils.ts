@@ -17,6 +17,7 @@ export function canonicalizeOrigin(rawInput: string): string {
   }
 
   // Reject control characters (0x00-0x1F, 0x7F) including \r, \n, \t before any trimming
+  // eslint-disable-next-line no-control-regex
   if (/[\x00-\x1F\x7F]/.test(rawInput)) {
     throw new Error("Origin contains invalid control characters");
   }

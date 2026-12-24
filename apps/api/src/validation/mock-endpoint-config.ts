@@ -34,6 +34,7 @@ const pathSchema = z
   .refine((value) => !/[?#]/.test(value), {
     message: "Path must not contain a query string or fragment",
   })
+  // eslint-disable-next-line no-control-regex
   .refine((value) => !/[\s\x00-\x1f\x7f]/.test(value), {
     message: "Path must not contain whitespace or control characters",
   });

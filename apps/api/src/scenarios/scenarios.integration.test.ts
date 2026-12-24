@@ -11,8 +11,6 @@ import {
 } from "../db/client.js";
 import { getTestDatabaseUrl } from "../db/config.js";
 import {
-  endpoints,
-  projects,
   requestHistory,
   routes,
   scenarioConditions,
@@ -27,14 +25,6 @@ import {
   responseHeadersSchema,
   updateScenarioSchema,
   type UpdateScenarioInput,
-  MAX_CONDITION_VALUE_BYTES,
-  MAX_AGGREGATE_CONDITION_BYTES,
-  MAX_CONDITION_NESTING_DEPTH,
-  MAX_CONDITION_NODES,
-  MAX_RESPONSE_HEADERS_COUNT,
-  MAX_HEADER_NAME_BYTES,
-  MAX_HEADER_VALUE_BYTES,
-  MAX_AGGREGATE_HEADER_BYTES,
 } from "./scenarios.schema.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -1354,7 +1344,6 @@ describeWithDatabase(
     let app: ReturnType<typeof createApp>;
 
     // Primary test user
-    let userAId: string;
     let userACookie: string;
     let projectAId: string;
     let endpointAId: string;
@@ -1373,7 +1362,6 @@ describeWithDatabase(
     let routeA3Id: string;
 
     // Secondary test user for ownership isolation testing
-    let userBId: string;
     let userBCookie: string;
     let projectBId: string;
     let endpointBId: string;
@@ -1402,7 +1390,6 @@ describeWithDatabase(
         });
       expect(userARes.status).toBe(200);
       userACookie = extractCookies(userARes);
-      userAId = userARes.body.user.id;
 
       // Create Project A under User A
       const projARes = await request(app)
@@ -1471,7 +1458,6 @@ describeWithDatabase(
         });
       expect(userBRes.status).toBe(200);
       userBCookie = extractCookies(userBRes);
-      userBId = userBRes.body.user.id;
 
       // Create Project B under User B
       const projBRes = await request(app)
@@ -4795,7 +4781,6 @@ describeWithDatabase(
     let projectBId: string;
     let endpointBId: string;
     let routeBId: string;
-    let defaultScenarioBId: string;
     let scenarioBId: string;
 
     beforeAll(async () => {
@@ -4954,7 +4939,6 @@ describeWithDatabase(
         .from(scenarios)
         .where(and(eq(scenarios.routeId, routeBId), eq(scenarios.isDefault, true)));
       expect(defaultScB).toBeDefined();
-      defaultScenarioBId = defaultScB.id;
 
       // Create Scenario under Route B
       const scBRes = await request(app)
@@ -5426,9 +5410,6 @@ describeWithDatabase(
       });
 
       it("replaces existing conditions with new conditions atomically and orders them deterministically", async () => {
-        const tieIdFirst = "00000000-0000-4000-8000-000000000001";
-        const tieIdSecond = "00000000-0000-4000-8000-000000000002";
-
         const newConditions = [
           { source: "header" as const, property: "x-new-1", operator: "exists" as const },
           { source: "body" as const, property: "data.null", operator: "equals" as const, value: null },
@@ -5847,7 +5828,6 @@ describeWithDatabase(
     let projectBId: string;
     let endpointBId: string;
     let routeBId: string;
-    let defaultScenarioBId: string;
     let scenarioBId: string;
 
     beforeAll(async () => {
@@ -6006,7 +5986,6 @@ describeWithDatabase(
         .from(scenarios)
         .where(and(eq(scenarios.routeId, routeBId), eq(scenarios.isDefault, true)));
       expect(defaultScB).toBeDefined();
-      defaultScenarioBId = defaultScB.id;
 
       // Create Scenario under Route B
       const scBRes = await request(app)

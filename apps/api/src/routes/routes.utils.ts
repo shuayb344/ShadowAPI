@@ -22,6 +22,7 @@ export class RoutePathError extends Error {
   }
 }
 
+// eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS_REGEX = /[\x00-\x1f\x7f]/;
 const MALFORMED_PERCENT_REGEX = /%(?![0-9a-fA-F]{2})/;
 const PERCENT_HEX_REPLACE_REGEX = /%([0-9a-fA-F]{2})/g;

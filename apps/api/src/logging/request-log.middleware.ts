@@ -24,6 +24,7 @@ export const DEFAULT_SKIPPED_PATHS: readonly string[] = ["/health"];
 
 const MAX_PATH_LENGTH = 512;
 const MAX_METHOD_LENGTH = 16;
+// eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS_PATTERN = /[\u0000-\u001f\u007f-\u009f]/g;
 
 /** One valid percent escape: `%` plus exactly two hexadecimal digits. */

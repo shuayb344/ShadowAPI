@@ -129,7 +129,7 @@ describe("History Retention Unit Tests", () => {
     });
 
     it("prevents overlapping execution when a cleanup is already in progress", async () => {
-      let resolveFirstTransaction: (val: any) => void;
+      let resolveFirstTransaction: (val: unknown) => void;
       const firstTransactionPromise = new Promise((resolve) => {
         resolveFirstTransaction = resolve;
       });

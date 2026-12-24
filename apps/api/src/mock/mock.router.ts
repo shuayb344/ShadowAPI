@@ -64,6 +64,7 @@ const ALLOWED_METHODS_ORDER = [
 
 const BODYLESS_STATUS_CODES = new Set([204, 205, 304]);
 
+// eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS_REGEX = /[\x00-\x1f\x7f]/;
 const MALFORMED_PERCENT_REGEX = /%(?![0-9a-fA-F]{2})/;
 
@@ -566,7 +567,7 @@ export function createMockRouter(options: MockRouterOptions): Router {
           return;
         }
 
-        if (Boolean(authRow.isExpired)) {
+        if (authRow.isExpired) {
           res.status(401).json({
             error: "Unauthorized",
             message: "API key has expired",

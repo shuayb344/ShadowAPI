@@ -64,6 +64,7 @@ export const routePathSchema = z
   .min(1, "Route path cannot be empty")
   .refine((val) => val.startsWith("/"), "Route path must begin with '/'")
   .refine(
+    // eslint-disable-next-line no-control-regex
     (val) => !/[\x00-\x1f\x7f]/.test(val),
     "Route path must not contain control characters",
   );

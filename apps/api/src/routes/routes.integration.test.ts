@@ -11,7 +11,6 @@ import {
 import { getTestDatabaseUrl } from "../db/config.js";
 import {
   endpoints,
-  projects,
   requestHistory,
   routes,
   scenarioConditions,
@@ -125,7 +124,6 @@ describeWithDatabase(
     let userBId: string;
     let userBCookie: string;
     let projectBId: string;
-    let endpointBId: string;
 
     beforeAll(async () => {
       const url = getTestDatabaseUrl();
@@ -203,7 +201,6 @@ describeWithDatabase(
         .set("Cookie", userBCookie)
         .send({ name: "Endpoint Beta" });
       expect(epBRes.status).toBe(201);
-      endpointBId = epBRes.body.endpoint.id;
     });
 
     afterAll(async () => {
@@ -1948,7 +1945,6 @@ describeWithDatabase(
     // Secondary project under User A
     let projectA2Id: string;
     let endpointA3Id: string;
-    let routeA3Id: string;
 
     // User B fixtures (for ownership isolation)
     let userBId: string;
@@ -2052,7 +2048,6 @@ describeWithDatabase(
         .set("Cookie", userACookie)
         .send({ method: "GET", path: "/api/catalog" });
       expect(rA3Res.status).toBe(201);
-      routeA3Id = rA3Res.body.route.id;
 
       // Register User B
       const userBEmail = `route-update-b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;

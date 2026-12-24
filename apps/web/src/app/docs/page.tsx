@@ -287,7 +287,7 @@ export default function DocsPage() {
                   <li>
                     Repeated slashes are collapsed (
                     <code className="type-code text-foreground">
-                      //users///1
+                      {"//users///1"}
                     </code>{" "}
                     →{" "}
                     <code className="type-code text-foreground">/users/1</code>
