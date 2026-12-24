@@ -281,5 +281,116 @@ describe("Landing Page (/)", () => {
       screen.getByRole("button", { name: "Close navigation menu", hidden: true }),
     );
     expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(openButton.getAttribute("aria-expanded")).toBe("false");
+  }, 15000);
+
+  it("supports backdrop click, Escape key, link clicks, CTA click, scroll lock, and repeated open/close cycles even when scrolled", () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    Object.defineProperty(window, "scrollY", {
+      value: 160,
+      writable: true,
+      configurable: true,
+    });
+
+    try {
+      const { unmount } = render(<HomePage />);
+      fireEvent.scroll(window);
+
+      const header = screen.getByRole("banner");
+      expect(header.className).toContain("pointer-events-none");
+
+      const openButton = screen.getByRole("button", {
+        name: "Open navigation menu",
+      });
+      const dialog = document.querySelector("dialog") as HTMLDialogElement;
+      expect(dialog).not.toBeNull();
+      expect(dialog.className).toContain("pointer-events-auto");
+
+      // 1. Open -> close via backdrop click
+      fireEvent.click(openButton);
+      expect(openButton.getAttribute("aria-expanded")).toBe("true");
+      expect(document.body.style.overflow).toBe("hidden");
+
+      fireEvent.mouseDown(dialog);
+      fireEvent.click(dialog);
+      expect(openButton.getAttribute("aria-expanded")).toBe("false");
+      expect(document.body.style.overflow).toBe("");
+
+      // 2. Reopen -> close via Escape (cancel event)
+      fireEvent.click(openButton);
+      expect(openButton.getAttribute("aria-expanded")).toBe("true");
+      const cancelEvent = new Event("cancel", { cancelable: true });
+      fireEvent(dialog, cancelEvent);
+      expect(cancelEvent.defaultPrevented).toBe(true);
+      expect(openButton.getAttribute("aria-expanded")).toBe("false");
+
+      // 3. Reopen -> close via each mobile nav link and guest AuthCtaButton
+      const mobileNav = document.querySelector(
+        'nav[aria-label="Mobile navigation"]',
+      ) as HTMLElement;
+
+      for (const label of ["Features", "Documentation", "MCP", "GitHub"]) {
+        fireEvent.click(openButton);
+        expect(openButton.getAttribute("aria-expanded")).toBe("true");
+        fireEvent.click(
+          within(mobileNav).getByRole("link", { name: label, hidden: true }),
+        );
+        expect(openButton.getAttribute("aria-expanded")).toBe("false");
+      }
+
+      fireEvent.click(openButton);
+      expect(openButton.getAttribute("aria-expanded")).toBe("true");
+      fireEvent.click(
+        within(dialog).getByRole("link", { name: "Get Started", hidden: true }),
+      );
+      expect(openButton.getAttribute("aria-expanded")).toBe("false");
+
+      // 4. Reopen -> close via close button after repeated cycles
+      fireEvent.click(openButton);
+      expect(openButton.getAttribute("aria-expanded")).toBe("true");
+      fireEvent.click(
+        within(dialog).getByRole("button", {
+          name: "Close navigation menu",
+          hidden: true,
+        }),
+      );
+      expect(openButton.getAttribute("aria-expanded")).toBe("false");
+      unmount();
+
+      // 5. Authenticated CTA ("Go to Dashboard") inside mobile drawer closes menu
+      mockAuthenticatedSession();
+      render(<HomePage />);
+      const authOpenButton = screen.getByRole("button", {
+        name: "Open navigation menu",
+      });
+      const authDialog = document.querySelector("dialog") as HTMLDialogElement;
+      fireEvent.click(authOpenButton);
+      expect(authOpenButton.getAttribute("aria-expanded")).toBe("true");
+      fireEvent.click(
+        within(authDialog).getByRole("link", {
+          name: "Go to Dashboard",
+          hidden: true,
+        }),
+      );
+      expect(authOpenButton.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      Object.defineProperty(window, "scrollY", {
+        value: 0,
+        writable: true,
+        configurable: true,
+      });
+    }
   }, 15000);
 });

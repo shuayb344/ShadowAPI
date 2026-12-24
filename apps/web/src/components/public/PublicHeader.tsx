@@ -128,6 +128,22 @@ export function PublicHeader() {
     };
   }, [mobileMenuOpen]);
 
+  useEffect(() => {
+    if (!mobileMenuOpen || typeof document === "undefined") {
+      return;
+    }
+
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousHtmlOverflow;
+    };
+  }, [mobileMenuOpen]);
+
   const {
     dialogRef,
     titleId,
@@ -252,7 +268,7 @@ export function PublicHeader() {
         onCancel={handleCancel}
         onMouseDown={handleMouseDown}
         onClick={handleClick}
-        className="my-0 mr-0 ml-auto h-dvh max-h-dvh w-[300px] max-w-[85vw] border-l border-border-strong bg-surface p-0 text-foreground shadow-overlay backdrop:bg-overlay lg:hidden"
+        className="pointer-events-auto my-0 mr-0 ml-auto h-dvh max-h-dvh w-[300px] max-w-[85vw] border-l border-border-strong bg-surface p-0 text-foreground shadow-overlay backdrop:bg-overlay lg:hidden"
       >
         <div className="flex h-full flex-col">
           <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
@@ -311,7 +327,10 @@ export function PublicHeader() {
                 Sign in
               </Link>
             )}
-            <AuthCtaButton className="flex h-10 w-full items-center justify-center bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover clip-angular-sm" />
+            <AuthCtaButton
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex h-10 w-full items-center justify-center bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover clip-angular-sm"
+            />
           </div>
         </div>
       </dialog>

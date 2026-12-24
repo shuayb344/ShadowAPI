@@ -1,5 +1,6 @@
 "use client";
 
+import type { MouseEventHandler } from "react";
 import Link from "next/link";
 
 import { useSession } from "../../lib/auth-client";
@@ -9,6 +10,7 @@ export interface AuthCtaButtonProps {
   guestHref?: string;
   guestLabel?: string;
   authenticatedLabel?: string;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
 }
 
 const DEFAULT_PRIMARY_CLASSES =
@@ -23,6 +25,7 @@ export function AuthCtaButton({
   guestHref = "/sign-up",
   guestLabel = "Get Started",
   authenticatedLabel = "Go to Dashboard",
+  onClick,
 }: AuthCtaButtonProps) {
   const { data: session, isPending } = useSession();
   const isAuthenticated = !isPending && Boolean(session?.user);
@@ -30,6 +33,7 @@ export function AuthCtaButton({
   return (
     <Link
       href={isAuthenticated ? "/dashboard" : guestHref}
+      onClick={onClick}
       className={className}
     >
       {isAuthenticated ? authenticatedLabel : guestLabel}
