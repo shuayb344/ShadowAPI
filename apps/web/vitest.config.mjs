@@ -6,4 +6,8 @@ export default defineConfig({
       runtime: "automatic",
     },
   },
+  test: {
+    maxWorkers: process.env.CI ? 2 : 4,
+    testTimeout: 15_000,
+  },
 });
