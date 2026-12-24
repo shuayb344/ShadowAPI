@@ -325,12 +325,11 @@ Tasks:
 > 503/504 classification for pool-acquisition and statement timeouts (ADR-027). Load testing, multi-instance
 > rate-limit coordination, and deployment verification remain outstanding.
 >
-> **Frontend refinement milestone (`fdd514d`..`415b7fd`):** shared design-system refinements,
-> `MobileNavIcon`, branded `AppInitScreen`, shared responsive `OverflowMenu`, simplified/refined
-> endpoint, route, API key, CORS, and scenario rows, and Route Detail mobile header refinements are
-> complete and verified with frontend Vitest (83/83 files, 907/907 tests), frontend typecheck,
-> `PasswordField` accessibility test (2/2), and `git diff --check`. Production build, Playwright E2E
-> suite, and complete authenticated browser visual review remain to be verified for this milestone.
+> **Frontend refinement milestone (`fdd514d`..`415b7fd`) & mobile navigation / `OverflowMenu` follow-up (`03edaca`..`a9ad9e0`):** shared design-system refinements,
+> `MobileNavIcon`, branded `AppInitScreen`, shared responsive `OverflowMenu` (refined in `03edaca` to a transparent borderless default with `surface-hover` hover/open states), simplified/refined
+> endpoint, route, API key, CORS, and scenario rows, Route Detail mobile header refinements, and landing page mobile navigation fix (`a9ad9e0`: `pointer-events-auto` on scrolled `PublicHeader` `<dialog>`, background scroll locking, and `AuthCtaButton` dismissal) are
+> complete and verified with frontend Vitest (83/83 files, 909/909 tests), frontend typecheck,
+> and Playwright mobile navigation E2E (`e2e/landing-mobile-nav.spec.ts`, 1/1). Physical-device mobile verification, production build, and full multi-spec E2E suite remain pending.
 
 **Outcome:** Security limits reviewed, API keys and CORS enforced, critical workflows covered,
 user-facing errors improved, and behavior documented.
@@ -362,7 +361,7 @@ Tasks:
 - [x] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d`; ADR-023; hosted header and deployment smoke tests remain pending in Phase 7).
 - [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
-- [x] Critical end-to-end workflows are covered by automated tests (E2E-1 authentication lifecycle in `e2e/auth-lifecycle.spec.ts` and E2E-2 core product workflow in `e2e/core-workflow.spec.ts` pass locally against real Next.js + Express + PostgreSQL on `59baed9`; Playwright E2E has not been re-run on the `fdd514d`..`415b7fd` frontend refinement commits).
+- [x] Critical end-to-end workflows are covered by automated tests (E2E-1 authentication lifecycle in `e2e/auth-lifecycle.spec.ts` and E2E-2 core product workflow in `e2e/core-workflow.spec.ts` pass locally against real Next.js + Express + PostgreSQL on `59baed9`; landing page mobile navigation E2E in `e2e/landing-mobile-nav.spec.ts` passes `1/1` on `a9ad9e0`; full multi-spec Playwright E2E has not been re-run on the latest frontend commits).
 - [x] API and configuration behavior is documented (user-facing documentation routes `/docs` at `apps/web/src/app/docs/page.tsx` and `/docs/mcp` at `apps/web/src/app/docs/mcp/page.tsx` are implemented, locally verified, and committed/pushed in `d83c751`; alongside `apps/mcp/README.md`, `MIGRATIONS.md`, and `DECISIONS.md`).
 - [ ] CI runs formatting/linting, type checking, tests, and builds successfully (GitHub Actions CI run #23 passed all four jobs — `api`, `web`, `mcp`, `e2e` — on commit `67960c1`; linting/formatting tooling remains outstanding).
 

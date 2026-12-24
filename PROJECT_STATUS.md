@@ -9,10 +9,13 @@
 
 **Phase 0 — Discovery and architecture**, **Phase 1 — Foundation** (partially complete: linting/formatting outstanding), **Phase 2 — Authentication and projects** (partially complete: email/password E2E-1 & E2E-2 verified locally; hosted Google OAuth pending Phase 7), **Phase 3 — Endpoints and scenarios** (complete), **Phase 4 — Request history, failure simulation, and quotas** (complete locally across API, Web UI, and E2E-2), **Phase 5 — Hardening and documentation** (partially complete: `/docs` and `/docs/mcp` pushed in `d83c751`, E2E-1 and E2E-2 verified locally, frontend refinement milestone `fdd514d`..`415b7fd` complete locally; linting/formatting outstanding), **Phase 6 — Remote MCP integration** (complete, locally & CI verified, not deployed), **Phase 7 — Production readiness & deployment** (unstarted; Neon strategy ADR-029 approved), and **Phase 8 — Public landing page experience** (complete, with `/docs` and `/docs/mcp` pushed in `d83c751`). **Nothing is deployed.**
 
-- **Latest local verification (frontend refinement milestone `fdd514d`..`415b7fd`):**
+- **Latest local verification (mobile navigation & `OverflowMenu` refinements `03edaca`..`a9ad9e0`):**
+  - **Commits:** `03edaca` (`style(web): simplify overflow menu triggers` — transparent borderless default, `surface-hover` hover/open states, preserved 40×40px touch target and disabled precedence) and `a9ad9e0` (`fix(web): restore mobile navigation interactions` — added `pointer-events-auto` to `PublicHeader` mobile `<dialog>` so it remains interactive when `<header>` has `pointer-events-none` while scrolled, added background scroll locking with cleanup, and wired `AuthCtaButton` `onClick` dismissal).
+  - **Verified in this milestone:** Frontend Vitest (**83/83 test files passed**, **909/909 tests passed**), frontend TypeScript typecheck (`tsc --noEmit`, **passed**), and Playwright mobile navigation E2E (`e2e/landing-mobile-nav.spec.ts`, **1/1 passed** in Chromium touch-enabled mobile viewport).
+  - **Pending:** Physical-device mobile browser verification; full production build (`npm run build`) and full multi-spec E2E run (`npm run test:e2e`) were not re-run after `03edaca`..`a9ad9e0`.
+- **Previous frontend refinement milestone (`fdd514d`..`415b7fd`):**
   - **Commits:** `fdd514d` (shared design-system tokens, control borders, and row hover behavior), `a1d9a5a` (shared `MobileNavIcon`), `20d04ed` (branded `AppInitScreen`), `afd52c0` (shared responsive `OverflowMenu`), `2cf2dbf` (simplified endpoint and route row actions), `eba3f4d` (refined API key, CORS, and scenario rows), and `415b7fd` (Route Detail mobile header refinements).
-  - **Verified in this milestone:** Frontend Vitest (**83/83 test files passed**, **907/907 tests passed**), TypeScript typecheck (**passed**), `PasswordField` accessibility test (**2/2 passed**), and `git diff --check` (**passed**).
-  - **NOT verified in this session:** Production build (`npm run build`), Playwright E2E suite (`npm run test:e2e`), and complete authenticated browser visual review.
+  - **Verified in that milestone:** Frontend Vitest (**83/83 test files passed**, **907/907 tests passed**), TypeScript typecheck (**passed**), `PasswordField` accessibility test (**2/2 passed**), and `git diff --check` (**passed**).
 - **Previous baseline verification (`59baed9`, pushed on `main`):** `@shadowapi/api` (68 test files, 1,990 tests), `@shadowapi/mcp` (10 test files, 90 tests), `@shadowapi/web` (82 test files, 891 tests), `npm run typecheck`, `npm run build`, and `npm run test:e2e` (2/2 Playwright specs: `auth-lifecycle.spec.ts` and `core-workflow.spec.ts`).
   and `DECISIONS.md` (including ADR-018 through ADR-021 for routing, scenarios, quotas, and CORS).
   Technical validation items remain open:
@@ -1458,6 +1461,12 @@ Executed and observed during the earlier Backend Completion Audit inspection (hi
    - Migration runner tests (24 tests in `apps/api/src/db/`: 17 unit tests in `migrate.test.ts`, 4 PostgreSQL integration tests in `migrate.integration.test.ts`, and 3 PostgreSQL recovery tests in `migrate.recovery.integration.test.ts`), covering lock acquisition, lock contention, lock release after success and failure, exit-code propagation from a child process, connection cleanup, credential-free target logging, unexpected-error conversion, the npm CLI entry guard, same-backend-session verification, and `SIGINT`/`SIGTERM` interruption with rollback and lock release.
    - Database schema, table existence, foreign keys, unique/check constraints, and indexes verified in `shadowapi_dev`.
 3. **Tests actually executed and verified:**
+   - **Latest mobile navigation & `OverflowMenu` refinement verification (`03edaca`..`a9ad9e0`):**
+     - Frontend Vitest (`@shadowapi/web`): **83/83 test files passed, 909/909 tests passed**.
+     - TypeScript typecheck (`@shadowapi/web`, `tsc --noEmit`): **passed**.
+     - Playwright mobile navigation E2E (`npx playwright test e2e/landing-mobile-nav.spec.ts`): **1/1 passed** (`390×844` touch-enabled Chromium viewport).
+     - `git diff --check`: **passed**.
+     - **Pending:** Physical-device mobile browser verification; production build and full multi-spec E2E suite were not re-run.
    - **Latest frontend refinement verification (`fdd514d`..`415b7fd`):**
      - Frontend Vitest (`@shadowapi/web`): **83/83 test files passed, 907/907 tests passed**.
      - TypeScript typecheck (`@shadowapi/web`): **passed**.

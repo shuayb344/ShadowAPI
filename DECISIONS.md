@@ -1388,15 +1388,16 @@ deployment (Phase 7).
 
 ## ADR-030 — Frontend refinement UI patterns and responsive row actions
 
-- **Status:** Accepted (implemented and locally verified in `fdd514d`..`415b7fd`; production build, Playwright E2E, and complete authenticated browser visual review pending)
-- **Context:** As management tables and detail views grew across endpoints, routes, API keys, CORS rules, and scenarios, inline action clusters crowded mobile viewports and row hover/control styling varied across surfaces.
+- **Status:** Accepted (implemented and locally verified in `fdd514d`..`415b7fd` and `03edaca`..`a9ad9e0`; physical-device verification, production build, and full multi-spec E2E pending)
+- **Context:** As management tables and detail views grew across endpoints, routes, API keys, CORS rules, and scenarios, inline action clusters crowded mobile viewports and row hover/control styling varied across surfaces. Additionally, on the public landing page, scrolling caused `PublicHeader` to apply `pointer-events-none` on `<header>`, which inherited into the mobile `<dialog>` drawer and blocked mobile interactions.
 - **Decision:**
-  - **Shared `OverflowMenu`:** Adopt `OverflowMenu` (`apps/web/src/components/ui/OverflowMenu.tsx`) as the common responsive secondary-action pattern across management lists.
+  - **Shared `OverflowMenu`:** Adopt `OverflowMenu` (`apps/web/src/components/ui/OverflowMenu.tsx`) as the common responsive secondary-action pattern across management lists, using a transparent borderless default trigger with `surface-hover` hover/open states, preserved `40×40px` touch target, and disabled-state precedence (`03edaca`).
+  - **Public mobile navigation `<dialog>`:** Preserve `pointer-events-none` on the scrolled `<header>` for desktop click-through, explicitly restore `pointer-events-auto` on the mobile `<dialog>`, lock background `body`/`html` scroll while open with cleanup, and close the drawer on `AuthCtaButton` activation (`a9ad9e0`).
   - **Responsive action consolidation:** Consolidate secondary row actions into overflow menus on mobile viewports while preserving direct inline desktop actions (`EndpointRegistryTable`, `DashboardEndpointsPanel`, `EndpointRoutesSection`, `EndpointApiKeysSection`, `CorsRuleList`, `RouteScenariosSection`).
   - **Subtle interactive row feedback:** Standardize interactive row hover styling on the `--surface-hover-subtle` design token (`surface-hover-subtle`).
   - **Accessible password visibility toggle:** Preserve a minimum `36px` touch target on the password visibility toggle button in `PasswordField` (`apps/web/src/components/auth/PasswordField.tsx`).
-- **Reasoning / trade-offs:** Consolidating mobile secondary actions into one accessible menu prevents horizontal crowding without hiding primary or desktop workflows. Standardizing hover tokens and preserving a `36px` touch target keeps interactive feedback and accessibility consistent across the web UI.
-- **Consequences:** New management row components should reuse `OverflowMenu` and `surface-hover-subtle` instead of introducing custom per-table dropdowns or ad-hoc hover states.
+- **Reasoning / trade-offs:** Consolidating mobile secondary actions into one accessible menu prevents horizontal crowding without hiding primary or desktop workflows, while a borderless transparent trigger avoids visual clutter. Restoring `pointer-events-auto` directly on `<dialog>` fixes top-layer touch/pointer inheritance without sacrificing floating-header click-through.
+- **Consequences:** New management row components should reuse `OverflowMenu` and `surface-hover-subtle` instead of introducing custom per-table dropdowns or ad-hoc hover states, and any `<dialog>` nested inside a `pointer-events-none` container must explicitly set `pointer-events-auto`.
 
 ---
 
@@ -1433,4 +1434,4 @@ deployment (Phase 7).
 | 027 | HTTP timeouts, management rate limiting, pagination, creation caps, and database timeout classification | Accepted — implemented and locally verified; deployment unverified |
 | 028 | Remote MCP service, OAuth 2.1 + RFC 8693 token exchange, and REST-only tool boundary | Accepted — implemented and locally verified through C2.2.4; hosted deployment unverified |
 | 029 | Neon PostgreSQL direct connection strategy for initial single-instance deployment | Accepted — Strategy A approved for initial single-instance deployment; Neon provisioning and staging verification pending |
-| 030 | Frontend refinement UI patterns and responsive row actions | Accepted — `OverflowMenu`, mobile action consolidation, `surface-hover-subtle`, and 36px `PasswordField` touch target implemented (`fdd514d`..`415b7fd`); production build, E2E, and browser visual review pending |
+| 030 | Frontend refinement UI patterns and responsive row actions | Accepted — `OverflowMenu` (transparent borderless trigger), `PublicHeader` mobile `<dialog>` `pointer-events-auto` + scroll lock, mobile action consolidation, `surface-hover-subtle`, and 36px `PasswordField` touch target implemented (`fdd514d`..`415b7fd`, `03edaca`..`a9ad9e0`); physical-device verification pending |
