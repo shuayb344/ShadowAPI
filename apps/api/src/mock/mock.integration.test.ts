@@ -1775,6 +1775,97 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       });
     });
 
+    describe("JSONB string condition round-trip", () => {
+      it("matches query string condition \"true\" and falls back when absent", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "GET",
+          path: "/jsonb-query-string-condition",
+          scenario: { statusCode: 200, responseBody: "default-200-body" },
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "Error Response",
+          priority: 10,
+          statusCode: 500,
+          responseBody: "conditional-500-body",
+          conditions: [
+            {
+              source: "query",
+              property: "simulateError",
+              operator: "equals",
+              value: "true",
+            },
+          ],
+        });
+
+        const resDefault = await request(defaultApp).get(
+          `/mock/${activeEndpointPublicId}/jsonb-query-string-condition`,
+        );
+        expect(resDefault.status).toBe(200);
+        expect(resDefault.text).toBe("default-200-body");
+
+        const resConditional = await request(defaultApp).get(
+          `/mock/${activeEndpointPublicId}/jsonb-query-string-condition?simulateError=true`,
+        );
+        expect(resConditional.status).toBe(500);
+        expect(resConditional.text).toBe("conditional-500-body");
+      });
+
+      it("preserves string types in body conditions for JSON-like strings", async () => {
+        const { route } = await insertRoute({
+          endpointId: activeEndpointId,
+          method: "POST",
+          path: "/jsonb-body-string-condition",
+          scenario: { statusCode: 200, responseBody: "default-body-response" },
+        });
+
+        await insertConditionalScenario({
+          routeId: route.id,
+          name: "jsonb-body-error",
+          priority: 10,
+          statusCode: 500,
+          responseBody: "conditional-body-error",
+          conditions: [
+            {
+              source: "body",
+              property: "simulateError",
+              operator: "equals",
+              value: "true",
+            },
+            {
+              source: "body",
+              property: "code",
+              operator: "equals",
+              value: "42",
+            },
+          ],
+        });
+
+        const resMatch = await request(defaultApp)
+          .post(`/mock/${activeEndpointPublicId}/jsonb-body-string-condition`)
+          .set("Content-Type", "application/json")
+          .send({ simulateError: "true", code: "42" });
+        expect(resMatch.status).toBe(500);
+        expect(resMatch.text).toBe("conditional-body-error");
+
+        const resBooleanMismatch = await request(defaultApp)
+          .post(`/mock/${activeEndpointPublicId}/jsonb-body-string-condition`)
+          .set("Content-Type", "application/json")
+          .send({ simulateError: true, code: "42" });
+        expect(resBooleanMismatch.status).toBe(200);
+        expect(resBooleanMismatch.text).toBe("default-body-response");
+
+        const resNumberMismatch = await request(defaultApp)
+          .post(`/mock/${activeEndpointPublicId}/jsonb-body-string-condition`)
+          .set("Content-Type", "application/json")
+          .send({ simulateError: "true", code: 42 });
+        expect(resNumberMismatch.status).toBe(200);
+        expect(resNumberMismatch.text).toBe("default-body-response");
+      });
+    });
+
     describe("Strict AND logic across conditions", () => {
       it("requires all conditions in a scenario to match", async () => {
         const { route } = await insertRoute({

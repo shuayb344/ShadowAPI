@@ -1,5 +1,5 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, types } from "pg";
 
 import {
   DEFAULT_DATABASE_CONNECTION_TIMEOUT_MS,
@@ -13,6 +13,15 @@ import { describeDatabaseError } from "./errors.js";
 import * as schema from "./schema.js";
 
 export type Database = NodePgDatabase<typeof schema>;
+
+/** PostgreSQL OID for the JSONB type. */
+const POSTGRES_JSONB_OID = 3802;
+
+// pg's default JSONB parser runs JSON.parse before Drizzle receives the value.
+// Drizzle's jsonb column decoder then runs JSON.parse again when the value is a
+// string, which corrupts JSON string scalars such as "true" and "42". Return
+// the raw JSON text so Drizzle decodes every JSONB value exactly once.
+types.setTypeParser(POSTGRES_JSONB_OID, (value) => value);
 
 /** How long an idle pooled connection is kept before it is closed. */
 export const DATABASE_IDLE_TIMEOUT_MS = 30_000;
