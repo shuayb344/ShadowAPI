@@ -101,8 +101,8 @@ describe("CorsRuleList", () => {
     expect(overflowTrigger.className).toContain("md:hidden");
     expect(overflowTrigger.className).toContain("h-10");
     expect(overflowTrigger.className).toContain("w-10");
-    expect(overflowTrigger.className).toContain("border-border");
-    expect(overflowTrigger.className).toContain("bg-surface");
+    expect(overflowTrigger.className).toContain("bg-transparent");
+    expect(overflowTrigger.className).not.toContain("border-border");
 
     const originText = within(rows[1]).getByText(origin);
     expect(originText.textContent).toBe(origin);

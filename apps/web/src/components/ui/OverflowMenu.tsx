@@ -354,7 +354,11 @@ export function OverflowMenu({
         onKeyDown={handleTriggerKeyDown}
         className={iconButtonClassName(
           "neutral",
-          `h-10 w-10 min-h-[40px] min-w-[40px] rounded-control border border-border bg-surface hover:border-border-strong ${triggerClassName ?? ""}`,
+          `h-10 w-10 min-h-[40px] min-w-[40px] rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+            isOpen && !disabled
+              ? "bg-surface-hover text-foreground"
+              : "bg-transparent"
+          } ${triggerClassName ?? ""}`,
         )}
       >
         <MoreVertical aria-hidden="true" className="h-4 w-4" />

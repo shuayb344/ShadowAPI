@@ -30,7 +30,7 @@ function buildItems(overrides?: Partial<OverflowMenuItem>[]): OverflowMenuItem[]
 }
 
 describe("OverflowMenu", () => {
-  it("renders a 40x40px trigger with accessible label and closed state", () => {
+  it("renders a 40x40px transparent borderless trigger with accessible label and closed state", () => {
     render(<OverflowMenu items={buildItems()} triggerLabel="More actions" />);
 
     const trigger = screen.getByRole("button", { name: "More actions" });
@@ -38,7 +38,31 @@ describe("OverflowMenu", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.className).toContain("h-10");
     expect(trigger.className).toContain("w-10");
+    expect(trigger.className).toContain("min-h-[40px]");
+    expect(trigger.className).toContain("min-w-[40px]");
+    expect(trigger.className).toContain("rounded-control");
+    expect(trigger.className).toContain("bg-transparent");
+    expect(trigger.className).not.toContain("bg-surface ");
+    expect(trigger.className).not.toContain("border-border");
+    expect(trigger.className).toContain("focus-visible:outline-focus");
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("applies subtle open-state styling when opened and preserves disabled precedence", () => {
+    const { rerender } = render(<OverflowMenu items={buildItems()} />);
+
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(trigger);
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger.className).toContain("bg-surface-hover");
+    expect(trigger.className).toContain("text-foreground");
+
+    rerender(<OverflowMenu items={buildItems()} disabled />);
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    expect(trigger.className).toContain("disabled:opacity-50");
+    expect(trigger.className).toContain("disabled:hover:bg-transparent");
+    expect(trigger.className).toContain("bg-transparent");
   });
 
   it("opens on click, renders items into a portal, and closes on outside click", () => {
