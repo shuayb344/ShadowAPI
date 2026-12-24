@@ -82,7 +82,7 @@ export const MCP_DOCS_SECTIONS: readonly McpDocsSectionMeta[] = [
     groupId: "getting-started",
     title: "Requirements & Client Compatibility",
     description:
-      "OAuth 2.1, PKCE, and CIMD protocol requirements and Phase 7 live client testing status.",
+      "OAuth 2.1, PKCE, and CIMD protocol requirements and live client testing status.",
   },
   {
     id: "connection-discovery",
@@ -373,7 +373,7 @@ export const MCP_DOCS_EXAMPLES = {
 
   normalizedError: `{
   "error": "insufficient_scope",
-  "message": "Missing required scope: scenarios:write",
+  "message": "Missing required OAuth scope: scenarios:write",
   "requiredScope": "scenarios:write"
 }`,
 } as const;

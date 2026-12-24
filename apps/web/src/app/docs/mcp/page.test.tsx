@@ -118,10 +118,16 @@ describe("Public MCP Documentation Page (/docs/mcp)", () => {
     expect(within(main).getByText(/Strips responseBody from every returned summary item/i)).toBeDefined();
     expect(within(main).getAllByText(/confirm: true/).length).toBeGreaterThan(0);
 
-    // Deferred features & Phase 7 status
+    // Deferred features & hosted client testing status
     expect(within(main).getByText(/No local stdio transport:/)).toBeDefined();
     expect(within(main).getByText(/No personal access tokens \(PATs\):/)).toBeDefined();
-    expect(within(main).getByText(/Phase 7 deployment work/i)).toBeDefined();
+    expect(within(main).getAllByText(/deployed on Render/i).length).toBeGreaterThan(0);
+    expect(
+      within(main).getAllByText(/remains unverified until tested/i).length,
+    ).toBeGreaterThan(0);
+    expect(
+      within(main).getByText(/Missing required OAuth scope: scenarios:write/),
+    ).toBeDefined();
 
     // Code examples & cross-link
     expect(

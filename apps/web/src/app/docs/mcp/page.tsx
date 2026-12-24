@@ -151,12 +151,12 @@ export default function McpDocsPage() {
                 </ul>
                 <DocsCallout variant="note" title="Hosted Client Testing Status">
                   <p>
-                    The MCP server, OAuth 2.1 flow, and RFC 8693 token exchange
-                    are implemented and verified in automated unit and
-                    two-server integration tests. Live hosted interoperability
-                    testing with external clients (such as Claude Desktop,
-                    Cursor, VS Code, Windsurf, ChatGPT, and CLI agents) remains
-                    Phase 7 deployment work.
+                    The MCP server is deployed on Render, and the OAuth 2.1
+                    flow and RFC 8693 token exchange are implemented and verified
+                    in automated unit and two-server integration tests. Live
+                    hosted interoperability testing with external clients (such as
+                    Claude Desktop, Cursor, VS Code, Windsurf, ChatGPT, and CLI
+                    agents) remains unverified until tested.
                   </p>
                 </DocsCallout>
               </section>
@@ -606,8 +606,9 @@ export default function McpDocsPage() {
                 >
                   <p>
                     Remote Streamable HTTP + OAuth 2.1 + PKCE + CIMD is
-                    implemented and locally tested, while hosted deployment and
-                    live external client testing belong to Phase 7.
+                    implemented, locally tested, and deployed on Render, while
+                    live external client interoperability testing remains
+                    unverified until tested.
                   </p>
                 </DocsCallout>
                 <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">
