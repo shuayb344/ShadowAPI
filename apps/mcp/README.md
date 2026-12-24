@@ -2,7 +2,7 @@
 
 Remote Model Context Protocol (MCP) server for ShadowAPI, providing authenticated access to ShadowAPI management operations over stateless Streamable HTTP without direct database access.
 
-> **Status:** Implemented and locally verified (through C2.2.4, including two-server E2E integration against `shadowapi_test`). **Production deployment and live browser-to-MCP client smoke testing remain Phase 7 work.**
+> **Status:** Implemented, locally verified (including two-server E2E integration against `shadowapi_test`), and deployed on Render. **Live hosted browser-to-MCP client interoperability testing remains unverified until tested in production.**
 
 ---
 
@@ -118,7 +118,7 @@ Note: `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match the con
 
 ## Testing
 
-- **MCP unit & HTTP transport tests** (7 files, 76 tests):
+- **MCP unit & HTTP transport tests** (10 files, 90 tests):
   ```bash
   npm test --workspace @shadowapi/mcp
   ```
@@ -129,11 +129,10 @@ Note: `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match the con
 
 ---
 
-## Current Limitations & Phase 7 Deployment Requirements
+## Current Limitations & Production Verification Notes
 
 - **Limitations**: Remote Streamable HTTP only (`stdio` deferred); no cross-request token caching (one RFC 8693 exchange per tool call).
-- **Phase 7 Deployment Requirements**:
-  - Set `NODE_ENV=production` with `https://` URLs for all MCP/OAuth endpoints.
-  - Configure matching `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` (`>= 32` UTF-8 bytes) in both `apps/api` and `apps/mcp`.
-  - Size `AUTH_TOKEN_RATE_LIMIT_MAX` and `TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX` on `apps/api` for aggregate `apps/mcp` traffic.
-  - Run live hosted browser-to-MCP client smoke tests during Phase 7.
+- **Deployment & Verification**:
+  - Deployed on Render with `NODE_ENV=production` and `https://` OAuth/API endpoints.
+  - Requires matching `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` (`>= 32` UTF-8 bytes) between `apps/api` and `apps/mcp`, and `AUTH_TOKEN_RATE_LIMIT_MAX` / `TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX` sized on `apps/api` for aggregate `apps/mcp` traffic.
+  - Live hosted browser-to-MCP client interoperability smoke tests remain pending production verification.

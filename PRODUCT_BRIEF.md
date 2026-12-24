@@ -98,8 +98,7 @@ The `auth` schema tables (`user`, `session`, `account`, `verification`) and thei
   and sign-in (`/sign-in`) pages that redirect to `/dashboard` upon success, and a protected
   dashboard (`/dashboard`) that verifies session state, prevents content flashing, and provides a
   sign-out action with a synchronous concurrency lock.
-- **Pending:** Google OAuth end-to-end flow and a complete browser-to-deployed authentication
-  flow remain to be implemented and verified.
+- **Pending:** Google OAuth end-to-end flow and production smoke verification of the deployed authentication flow remain to be verified.
 
 ### 4.2 Projects — [APPROVED]
 
@@ -242,7 +241,7 @@ is deferred and not yet implemented in the backend.)
     Renaming collisions on `(route_id, name)` are caught and returned as HTTP 409 Conflict. Successful updates return HTTP 200 with `{ "scenario": { ... } }`,
     projecting a 13-key scenario object (12 scenario fields plus the conditions array).
   - Scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) is implemented in the dedicated
-    scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 207 tests: 175 PostgreSQL integration tests + 32 schema unit tests; Scenario Deletion is committed and pushed, but not deployed).
+    scenarios module (`apps/api/src/scenarios/`) and verified with 25 PostgreSQL integration tests (bringing the scenarios test suite to 207 tests: 175 PostgreSQL integration tests + 32 schema unit tests).
     It enforces session authentication (`requireAuth`), validates `:projectId`, `:endpointId`, `:routeId`, and `:scenarioId` as UUIDs (`singleScenarioParamsSchema`),
     and executes within a single database transaction adhering to ADR-015's parent-first locking sequence: first verifying 4-tier ownership across
     `routes → endpoints → projects` (`projects.ownerId = userId`) and locking the parent route via `FOR UPDATE OF routes`, then verifying scenario membership
@@ -292,7 +291,7 @@ is deferred and not yet implemented in the backend.)
     - Captures `statusCode: null` for connection resets and premature client disconnects occurring before headers are sent.
     - Admitted requests that encounter scenario invariant resolution errors record a history entry with `statusCode: 500` and `matched: false`.
 - **Implemented in subsequent tasks:** Backend request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history`), 7-day retention cleanup (`apps/api/src/history/history.retention.ts`), per-endpoint CORS management and runtime preflight middleware, per-endpoint API key management and runtime authentication, project usage retrieval, account deletion cascade (`DELETE /api/account`), frontend UI views for request history (`RequestHistorySection.tsx`, `RecentRequestsPanel.tsx`), Request Tester (`/tester`), API keys (`EndpointApiKeysSection.tsx`), CORS rules (`CorsRuleList.tsx`), and account deletion (`/settings`, `DeleteAccountDialog.tsx`), and real-browser E2E-2 core product workflow (`e2e/core-workflow.spec.ts`) are implemented and verified locally.
-- **Pending:** Runtime `path_param` matching, endpoint duplication, hosted Google OAuth verification, production deployment, and client-IP-based HTTP rate limiting remain pending (proxy trust has not yet been verified; management API rate limiting is implemented per authenticated user with a configurable initial default of 600 requests per minute — see §4.14 — while unauthenticated management requests are not covered by that per-user limiter and still incur authentication/session lookup work). (Condition editing is supported through atomic condition collection replacement on scenario updating).
+- **Pending:** Runtime `path_param` matching, endpoint duplication, hosted Google OAuth verification, production smoke verification of deployed services, and client-IP-based HTTP rate limiting remain pending (proxy trust has not yet been verified; management API rate limiting is implemented per authenticated user with a configurable initial default of 600 requests per minute — see §4.14 — while unauthenticated management requests are not covered by that per-user limiter and still incur authentication/session lookup work). (Condition editing is supported through atomic condition collection replacement on scenario updating).
 
 #### Endpoint identity
 - `endpoints.id` is the internal endpoint UUID primary key.

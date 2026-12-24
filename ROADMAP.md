@@ -171,7 +171,7 @@ configured mock responses over stable URLs.
 > scenario creation (`POST /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios`) [68 integration tests],
 > scenario retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests],
 > scenario updating (`PATCH /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [33 integration tests and 32 schema unit tests, including atomic condition collection replacement], and
-> scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 207 scenario tests total: 175 integration + 32 schema unit; Scenario Deletion is committed and pushed, but not deployed]
+> scenario deletion (`DELETE /api/projects/:projectId/endpoints/:endpointId/routes/:routeId/scenarios/:scenarioId`) [25 integration tests; 207 scenario tests total: 175 integration + 32 schema unit; implemented and locally verified]
 > are implemented in a dedicated module (`apps/api/src/scenarios/`) and verified against PostgreSQL. Scenario deletion enforces UUID path parameters,
 > 4-tier ownership verification across `routes → endpoints → projects` (`projects.ownerId = userId`), generic 404 masking (`Resource not found` for missing/foreign/mismatched parent resources; `Scenario not found` when the parent route is owned but the scenario is missing),
 > transactional execution following ADR-015's locking sequence (`FOR UPDATE OF routes` followed by `FOR UPDATE OF scenarios`), serializing concurrent route-level
@@ -370,10 +370,10 @@ Tasks:
 **Outcome:** ShadowAPI can be used through an MCP-compatible client using a documented,
 authenticated MCP integration.
 
-> **Progress: complete (locally verified, not deployed).** The remote MCP service (`apps/mcp`) is
-> designed, approved (`ADR-028`), implemented across C2.1–C2.2.5, and verified with unit, HTTP
-> transport, and two-server PostgreSQL E2E tests. Hosted deployment and live browser-to-MCP smoke
-> testing remain Phase 7 work.
+> **Progress: implemented, locally verified, and deployed on Render.** The remote MCP service (`apps/mcp`) is
+> designed, approved (`ADR-028`), implemented across C2.1–C2.2.5, verified with unit, HTTP
+> transport, and two-server PostgreSQL E2E tests, and deployed on Render. Live browser-to-MCP
+> interoperability testing remains pending production verification.
 
 Tasks:
 
@@ -405,10 +405,15 @@ Tasks:
 **Outcome:** A publicly accessible deployment with documented constraints and presentation
 material.
 
+> **Progress: deployed; production verification pending.** Services are deployed (Next.js frontend on
+> Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon). Production smoke
+> checks, hosted Google OAuth verification, live external MCP client interoperability, and portfolio
+> presentation materials remain pending verification.
+
 Tasks:
 
-- Deploy the frontend, backend, and database.
-- Configure secrets and environment variables safely.
+- Deploy the frontend, backend, and database. *(Done — Vercel, Render API & MCP, Neon PostgreSQL.)*
+- Configure secrets and environment variables safely. *(Done on hosting platforms; dashboard values not verified by repository.)*
 - Reassess backend hosting and free-tier limits before the public launch (no keep-alive
   infrastructure added).
 - Run production smoke tests.
@@ -417,8 +422,8 @@ Tasks:
 
 **Exit criteria**
 
-- [ ] Frontend, backend, and database are deployed.
-- [ ] Secrets are configured outside version control.
+- [x] Frontend, backend, and database are deployed (Next.js on Vercel, Express REST API and MCP server on Render, PostgreSQL on Neon).
+- [ ] Secrets are configured outside version control (configured for deployment; independent production verification pending).
 - [ ] Backend hosting reassessed against the documented free-tier limitations.
 - [ ] Production smoke tests pass for sign-in and a mock request round trip.
 - [ ] Known limitations (cold starts, history best-effort, free-tier caps) are documented.
