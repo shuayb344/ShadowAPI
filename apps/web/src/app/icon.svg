@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <rect width="24" height="24" fill="#A94F30" />
+  <path
+    d="M12 2L21 7V17L12 22L3 17V7L12 2Z"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="1.75"
+  />
+  <path
+    d="M12 7L17 10V15L12 18L7 15V10L12 7Z"
+    fill="#FFFFFF"
+    fill-opacity="0.18"
+    stroke="#FFFFFF"
+    stroke-width="1.5"
+  />
+</svg>
