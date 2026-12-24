@@ -3,8 +3,8 @@
 > **Evidence rule.** This file records only work that has actually been done and verified.
 > Preparing documentation is not implementation testing. Implementation, local testing,
 > deployment, and production verification are tracked separately: services are deployed
-> (Next.js on Vercel, Express REST API on Render, MCP server on Render, PostgreSQL on Neon),
-> while production smoke checks and live external client interoperability remain unverified.
+> (Next.js on Vercel at `https://shadowapi-phi.vercel.app`, Express REST API on Render at `https://shadowapi-yhav.onrender.com`, MCP server on Render at `https://shadowapi-mcp.onrender.com`, PostgreSQL on Neon).
+> Initial production smoke verification passed; interactive acceptance testing and live external client interoperability remain pending.
 
 ## Current phase
 
@@ -1583,10 +1583,11 @@ Architecture / technical:
    - **C2.2.5 (ADR-028, Docs & CI):** Documented `ADR-028` in `DECISIONS.md`, developer guide in `apps/mcp/README.md`, and `@shadowapi/mcp` CI job in `.github/workflows/ci.yml`.
    - **Verified evidence:** Historical C2.2.5 snapshot passed MCP (`7` files, `76` tests) and API (`68` files, `1,989` tests, including `4` MCP E2E tests); current `apps/mcp` suite has `10` files and `90` tests (verified locally), alongside MCP typecheck + build, API typecheck, Web typecheck, and independent security reviews approved through C2.2.4. Live external browser-to-MCP client interoperability remains unverified in production.
 
-4. **Phase 7 — Production Readiness & Deployment (Deployed; production verification pending):**
-   - **Deployed infrastructure:** Next.js frontend on Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon.
+4. **Phase 7 — Production Readiness & Deployment (Deployed; smoke-verified; manual acceptance pending):**
+   - **Deployed infrastructure:** Next.js frontend on Vercel (`https://shadowapi-phi.vercel.app`), Express REST API on Render (`https://shadowapi-yhav.onrender.com`), MCP server on Render (`https://shadowapi-mcp.onrender.com`), and PostgreSQL on Neon.
    - **Phase 7.4.2 (Neon Database Connection Strategy Audit):** Complete. Strategy A (`ADR-029`) approved: use Neon's direct PostgreSQL connection endpoint (`DATABASE_URL` with `sslmode=verify-full`, `DATABASE_POOL_MAX=10`) for both initial single-instance API runtime and migrations, with no application code changes required.
-   - **Remaining production verification items:** Production smoke checks (sign-in and mock request round trip), hosted Google OAuth verification, live external MCP client interoperability testing, and Neon cold-start / operational observation remain pending.
+   - **Production smoke verification (passed):** Verified `200` on Vercel frontend (`/`, `/docs/mcp`, `/sign-in`, `/api/auth/ok`, `/api/auth/get-session`), `200` on Render API `/health` and `/ready` (confirming Neon database readiness), `200` on `/.well-known/oauth-authorization-server` and `/api/auth/jwks`, `200` on Render MCP `/health` and `/.well-known/oauth-protected-resource`, and `401` challenge discovery on `/mcp` with matching issuer/resource metadata.
+   - **Remaining manual acceptance items:** Interactive sign-up/sign-in and mock request round trips, hosted Google OAuth verification, live external MCP client interoperability testing, and Neon cold-start / operational observation remain pending.
 
 5. **Phase 8 — Public Landing Page Experience Upgrade & Acceptance Audit (Complete, locally verified):**
    - Completed end-to-end acceptance audit across all 8 landing-page sections (`#hero`, `#product-demo`, `#how-it-works`, `#capabilities`, `#failure-simulation`, `#mcp-integration`, Final CTA, and `PublicFooter` + `InteractiveWordmark`), including Taste v2.6 visual/editorial refinements, WAI-ARIA automatic-activation tablist keyboard navigation (`tablist-keyboard.ts`), unified flush underline tabs, autoplay temporary pause vs. manual suspension/resume, and `HeroWorkbench` `"Replay flow"` touch-target refinement (`min-h-9 sm:min-h-8`).

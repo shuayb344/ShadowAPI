@@ -5,7 +5,7 @@ developers. ShadowAPI lets you create hosted mock HTTP endpoints, configure mult
 scenarios, simulate delays and server errors, and inspect request history through a dashboard —
 without writing custom mocking code.
 
-> **Project status:** Phase 3 (endpoints and scenarios), Phase 6 (remote MCP integration), and Phase 8 (public landing page experience, plus public `/docs` and `/docs/mcp` pages committed and pushed in `d83c751`) are implemented and locally tested. Phase 1 (foundation) and Phase 5 (hardening and documentation) are partially complete (CI run #23 passed all four jobs — `api`, `web`, `mcp`, and `e2e` — on historical commit `67960c1`; baseline verification on `59baed9` passed `api` [68 files, 1,990 tests], `mcp` [10 files, 90 tests], `web` [82 files, 891 tests], `typecheck`, `build`, and the then-2 Playwright specs [2/2]; the subsequent frontend refinement milestone `fdd514d`..`415b7fd` and mobile navigation / `OverflowMenu` follow-up `03edaca`..`a9ad9e0` passed frontend Vitest [83/83 files, 909/909 tests], frontend typecheck, and `e2e/landing-mobile-nav.spec.ts` [1/1], while physical-device mobile verification, a fresh production build, and a full 3-spec E2E run across all existing Playwright specs [`auth-lifecycle.spec.ts`, `core-workflow.spec.ts`, `landing-mobile-nav.spec.ts`] remain pending; linting/formatting tooling remains outstanding). Phase 2 (authentication and projects) has email/password E2E-1 (`59cdbe7`) and core workflow E2E-2 (`59baed9`) locally verified, with hosted Google OAuth verification pending. Phase 4 (request history, failure simulation, and quotas) is implemented and locally tested across backend, frontend, and E2E-2 (`59baed9`). **Deployment (Phase 7) is live:** Next.js frontend on Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon. Production smoke verification, hosted Google OAuth verification, and live external MCP client interoperability remain pending.
+> **Project status:** Phase 3 (endpoints and scenarios), Phase 6 (remote MCP integration), and Phase 8 (public landing page experience, plus public `/docs` and `/docs/mcp` pages committed and pushed in `d83c751`) are implemented and locally tested. Phase 1 (foundation) and Phase 5 (hardening and documentation) are partially complete (CI run #23 passed all four jobs — `api`, `web`, `mcp`, and `e2e` — on historical commit `67960c1`; baseline verification on `59baed9` passed `api` [68 files, 1,990 tests], `mcp` [10 files, 90 tests], `web` [82 files, 891 tests], `typecheck`, `build`, and the then-2 Playwright specs [2/2]; the subsequent frontend refinement milestone `fdd514d`..`415b7fd` and mobile navigation / `OverflowMenu` follow-up `03edaca`..`a9ad9e0` passed frontend Vitest [83/83 files, 909/909 tests], frontend typecheck, and `e2e/landing-mobile-nav.spec.ts` [1/1], while physical-device mobile verification, a fresh production build, and a full 3-spec E2E run across all existing Playwright specs [`auth-lifecycle.spec.ts`, `core-workflow.spec.ts`, `landing-mobile-nav.spec.ts`] remain pending; linting/formatting tooling remains outstanding). Phase 2 (authentication and projects) has email/password E2E-1 (`59cdbe7`) and core workflow E2E-2 (`59baed9`) locally verified, with hosted Google OAuth verification pending. Phase 4 (request history, failure simulation, and quotas) is implemented and locally tested across backend, frontend, and E2E-2 (`59baed9`). **Deployment (Phase 7) is live:** Next.js frontend on Vercel (`https://shadowapi-phi.vercel.app`), Express REST API on Render (`https://shadowapi-yhav.onrender.com`), MCP server on Render (`https://shadowapi-mcp.onrender.com`), and PostgreSQL on Neon. Production smoke verification passed for public endpoints, database readiness, auth proxy, and OAuth/MCP discovery metadata; hosted Google OAuth, interactive workflows, and live external MCP client interoperability remain pending manual acceptance testing.
 > See `PROJECT_STATUS.md` for verified implementation details and `DECISIONS.md` for architecture decisions.
 
 ## Overview
@@ -77,7 +77,7 @@ See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature
 | Database | PostgreSQL, Drizzle ORM, Drizzle Kit | Implemented `auth`, `public`, and OAuth/JWKS schemas (migrations `0000`, `0001`, `0002`), runtime pool with graceful shutdown, and locked `db:migrate` runner |
 | Authentication | Better Auth 1.7.15 (self-hosted in Express) | Implemented backend mounting, `requireAuth` (session + delegated OAuth `at+jwt`), Google sign-in UI/config, OAuth 2.1 + RFC 8693 token exchange, PostgreSQL integration tests, and frontend client |
 | MCP Server | Express 5, `@modelcontextprotocol/sdk`, `jose` (`apps/mcp`) | Implemented and locally tested stateless Streamable HTTP MCP service with 14 tools, RFC 9728 metadata, RFC 8693 token exchange, and REST-only API boundary; deployed on Render (live external client interoperability pending production verification) |
-| Deployment | Vercel (frontend), Render (API & MCP), Neon (PostgreSQL) | Deployed (Vercel frontend, Render Express REST API, Render MCP server, Neon PostgreSQL); production smoke checks and live external client verification remain pending |
+| Deployment | Vercel (frontend), Render (API & MCP), Neon (PostgreSQL) | Deployed (`https://shadowapi-phi.vercel.app`, `https://shadowapi-yhav.onrender.com`, `https://shadowapi-mcp.onrender.com`, Neon PostgreSQL); production smoke verification passed; interactive acceptance testing and live external client verification remain pending |
 | Testing | Vitest, Supertest, React Testing Library, Playwright | CI run #23 passed all 4 jobs (`api`: 68/68 test files, 1,990/1,990 tests; `web`, `mcp`, and `e2e` Playwright) on commit `67960c1` |
 | CI | GitHub Actions | Workflow committed (`.github/workflows/ci.yml`) with `api`, `web`, `mcp`, and `e2e` jobs; CI run #23 passed on commit `67960c1` |
 | Repository layout | npm workspace monorepo (`apps/web`, `apps/api`, `apps/mcp`) | Implemented |
@@ -223,17 +223,17 @@ Required:
 - `NODE_ENV=production`
 - `DATABASE_URL` with `sslmode=verify-full` for Neon or another non-local host
 - `BETTER_AUTH_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace, not a placeholder)
-- `BETTER_AUTH_URL=https://api.shadowapi.com` (canonical OAuth 2.1 issuer and API origin, using `https://`)
-- `FRONTEND_URL=https://app.shadowapi.com` (public Vercel frontend origin, using `https://`)
-- `API_RESOURCE_URL=https://api.shadowapi.com` (canonical REST API resource identifier, using `https://`)
-- `MCP_RESOURCE_URL=https://mcp.shadowapi.com` (canonical MCP resource identifier, using `https://`)
+- `BETTER_AUTH_URL=https://shadowapi-yhav.onrender.com` (canonical OAuth 2.1 issuer and API origin, using `https://`)
+- `FRONTEND_URL=https://shadowapi-phi.vercel.app` (public Vercel frontend origin, using `https://`)
+- `API_RESOURCE_URL=https://shadowapi-yhav.onrender.com` (canonical REST API resource identifier, using `https://`)
+- `MCP_RESOURCE_URL=https://shadowapi-mcp.onrender.com` (canonical MCP resource identifier, using `https://`)
 - `MCP_SERVICE_CLIENT_ID` (`1..128` chars matching `[A-Za-z0-9._-]+`; must match `apps/mcp`)
 - `MCP_SERVICE_CLIENT_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace, not a placeholder; must match `apps/mcp`)
 - `AUTH_PROXY_CLIENT_IP_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace; same value as Vercel)
 
-Conditional (required for the split-domain `app.shadowapi.com` / `api.shadowapi.com` production topology):
+Conditional (only if deploying under a shared custom parent domain, e.g. `app.example.com` / `api.example.com`; not used for the current `shadowapi-phi.vercel.app` / `shadowapi-yhav.onrender.com` deployment):
 
-- `AUTH_COOKIE_DOMAIN=.shadowapi.com` (bare parent domain of both `BETTER_AUTH_URL` and `FRONTEND_URL` for cross-subdomain session/OAuth cookies)
+- `AUTH_COOKIE_DOMAIN` (bare parent domain of both `BETTER_AUTH_URL` and `FRONTEND_URL` for cross-subdomain session/OAuth cookies)
 
 Platform and deployment values:
 
@@ -245,7 +245,7 @@ Optional tuning and feature variables:
 
 - `LOG_LEVEL` (`debug`, `info`, `warn`, or `error`; default `info`)
 - `MCP_ACCESS_TOKEN_EXPIRES_IN` (integer `300..900` seconds; default `600`)
-- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (all-or-nothing pair; callback URI is `${FRONTEND_URL}/api/auth/callback/google`, i.e., `https://app.shadowapi.com/api/auth/callback/google`)
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (all-or-nothing pair; callback URI is `${FRONTEND_URL}/api/auth/callback/google`, i.e., `https://shadowapi-phi.vercel.app/api/auth/callback/google`)
 - `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` (for zero-downtime proxy secret rotation; requires `AUTH_PROXY_CLIENT_IP_SECRET`)
 - `DATABASE_CONNECTION_TIMEOUT_MS` (`1000..2147483647`, default `10000`), `DATABASE_STATEMENT_TIMEOUT_MS` (`1..2147483647`, default `15000`), `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` (`1..2147483647`, default `30000`), `DATABASE_POOL_MAX` (`1..50`, default `10`)
 - `MOCK_RATE_LIMIT_WINDOW_MS` (`1000..3600000`, default `60000`), `MOCK_RATE_LIMIT_MAX` (`1..100000`, default `240`)
@@ -275,12 +275,12 @@ verified here.
 Required:
 
 - `NODE_ENV=production`
-- `MCP_RESOURCE_URL=https://mcp.shadowapi.com` (`https://`, origin only)
-- `API_BASE_URL=https://api.shadowapi.com` (`https://`, no query or fragment)
-- `API_RESOURCE_URL=https://api.shadowapi.com` (`https://`, origin only)
-- `OAUTH_ISSUER_URL=https://api.shadowapi.com` (`https://`, must match API `BETTER_AUTH_URL`)
-- `OAUTH_JWKS_URL=https://api.shadowapi.com/api/auth/jwks` (`https://`, non-root path)
-- `OAUTH_TOKEN_ENDPOINT=https://api.shadowapi.com/api/auth/oauth2/token` (`https://`, non-root path)
+- `MCP_RESOURCE_URL=https://shadowapi-mcp.onrender.com` (`https://`, origin only)
+- `API_BASE_URL=https://shadowapi-yhav.onrender.com` (`https://`, no query or fragment)
+- `API_RESOURCE_URL=https://shadowapi-yhav.onrender.com` (`https://`, origin only)
+- `OAUTH_ISSUER_URL=https://shadowapi-yhav.onrender.com` (`https://`, must match API `BETTER_AUTH_URL`)
+- `OAUTH_JWKS_URL=https://shadowapi-yhav.onrender.com/api/auth/jwks` (`https://`, non-root path)
+- `OAUTH_TOKEN_ENDPOINT=https://shadowapi-yhav.onrender.com/api/auth/oauth2/token` (`https://`, non-root path)
 - `MCP_SERVICE_CLIENT_ID` (must match the API service's `MCP_SERVICE_CLIENT_ID` identically)
 - `MCP_SERVICE_CLIENT_SECRET` (must match the API service's `MCP_SERVICE_CLIENT_SECRET` identically)
 
@@ -302,13 +302,13 @@ Cross-service and operational notes:
 
 Required in the Vercel project:
 
-- `API_BASE_URL=https://api.shadowapi.com` (`https://` origin pointing to the Render API)
+- `API_BASE_URL=https://shadowapi-yhav.onrender.com` (`https://` origin pointing to the Render API)
 - `AUTH_PROXY_CLIENT_IP_SECRET` (`>= 32` UTF-8 bytes, no surrounding whitespace; exact same value as the Render API)
 - `VERCEL=1` and `NODE_ENV=production` are normally supplied by the Vercel platform. Do not set `VERCEL=1` locally. A self-hosted production web deployment must use `NODE_ENV=production`, the same proxy secret, and a trusted client-IP header.
 
 Optional:
 
-- `NEXT_PUBLIC_APP_URL=https://app.shadowapi.com` (explicit HTTPS frontend origin for OAuth continuation; falls back to `NEXT_PUBLIC_FRONTEND_URL` then `window.location.origin` in the browser).
+- `NEXT_PUBLIC_APP_URL=https://shadowapi-phi.vercel.app` (explicit HTTPS frontend origin for OAuth continuation; falls back to `NEXT_PUBLIC_FRONTEND_URL` then `window.location.origin` in the browser).
 
 Do not set `DATABASE_URL`, `TEST_DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
 `GOOGLE_CLIENT_SECRET`, database tuning variables, `TRUST_PROXY_HOPS`, or `PORT` on Vercel. The web
@@ -464,8 +464,8 @@ GitHub Actions CI run #23 passed all four jobs (`api`, `web`, `mcp`, and `e2e`) 
 ## Current status and limitations
 
 - **Implementation, local testing, deployment, and production verification status:**
-  - **Deployed services:** Next.js web application on Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon.
-  - **Pending production verification:** End-to-end production smoke checks (sign-in and mock round trip), hosted Google OAuth verification, and live external MCP client interoperability testing remain unverified in production.
+  - **Deployed services:** Next.js web application on Vercel (`https://shadowapi-phi.vercel.app`), Express REST API on Render (`https://shadowapi-yhav.onrender.com`), MCP server on Render (`https://shadowapi-mcp.onrender.com`), and PostgreSQL on Neon.
+  - **Production verification status:** Initial production smoke verification passed (frontend, REST API `/health` and `/ready` confirming Neon DB readiness, MCP `/health` and `/.well-known/oauth-protected-resource`, OAuth `/.well-known/oauth-authorization-server` and `/api/auth/jwks`, and Vercel `/api/auth/*` proxy). Interactive acceptance testing (Google OAuth, sign-up/sign-in, mock round trips) and live external MCP client interoperability remain pending.
   - **Public documentation routes (`/docs`, `/docs/mcp`):** Implemented, locally tested, and committed/pushed in `d83c751`.
   - **Pending hardening items:** Linting/formatting tooling and a full 3-spec Playwright E2E re-run remain pending.
   - **Request history is best-effort:** Entries are recorded asynchronously and may be lost on crash or DB failure.

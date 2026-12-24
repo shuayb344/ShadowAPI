@@ -2,7 +2,7 @@
 
 Remote Model Context Protocol (MCP) server for ShadowAPI, providing authenticated access to ShadowAPI management operations over stateless Streamable HTTP without direct database access.
 
-> **Status:** Implemented, locally verified (including two-server E2E integration against `shadowapi_test`), and deployed on Render. **Live hosted browser-to-MCP client interoperability testing remains unverified until tested in production.**
+> **Status:** Implemented, locally verified (including two-server E2E integration against `shadowapi_test`), and deployed on Render (`https://shadowapi-mcp.onrender.com`, backed by `https://shadowapi-yhav.onrender.com`). Production smoke verification passed for `/health`, `/.well-known/oauth-protected-resource`, and `/mcp` `401` challenge discovery; **live hosted browser-to-MCP client interoperability testing remains pending manual verification.**
 
 ---
 
@@ -133,6 +133,6 @@ Note: `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match the con
 
 - **Limitations**: Remote Streamable HTTP only (`stdio` deferred); no cross-request token caching (one RFC 8693 exchange per tool call).
 - **Deployment & Verification**:
-  - Deployed on Render with `NODE_ENV=production` and `https://` OAuth/API endpoints.
+  - Deployed on Render (`https://shadowapi-mcp.onrender.com`) with `NODE_ENV=production` and `https://` OAuth/API endpoints (`https://shadowapi-yhav.onrender.com`).
   - Requires matching `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` (`>= 32` UTF-8 bytes) between `apps/api` and `apps/mcp`, and `AUTH_TOKEN_RATE_LIMIT_MAX` / `TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX` sized on `apps/api` for aggregate `apps/mcp` traffic.
   - Live hosted browser-to-MCP client interoperability smoke tests remain pending production verification.
