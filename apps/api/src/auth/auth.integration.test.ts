@@ -525,3 +525,100 @@ describeWithDatabase("Better Auth PostgreSQL Integration", () => {
     expect(res.headers["set-cookie"]).toBeDefined();
   });
 });
+
+describeWithDatabase("Password change security", () => {
+  let connection: DatabaseConnection;
+  const changeEmail = `password-change-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  const originalPassword = "OriginalPassword123!";
+  const newPassword = "UpdatedPassword456!";
+
+  beforeAll(() => {
+    connection = createDatabaseConnection(getTestDatabaseUrl());
+  });
+
+  afterAll(async () => {
+    try {
+      await connection?.db.delete(user).where(eq(user.email, changeEmail));
+    } finally {
+      await connection?.close();
+    }
+  });
+
+  it("rejects unauthenticated and wrong-password changes, then revokes other sessions and accepts only the new password", async () => {
+    const auth = createAuth(connection.db, {
+      baseUrl: "http://localhost:3000",
+      secret: "test-auth-secret-for-password-change-suite-32chars",
+      google: null,
+    });
+    const app = createApp({ auth });
+    app.get("/test/protected", requireAuth(auth), (req, res) => {
+      res.status(200).json({ userId: req.user?.id });
+    });
+
+    const signUpRes = await request(app).post("/api/auth/sign-up/email").send({
+      email: changeEmail,
+      password: originalPassword,
+      name: "Password Change User",
+    });
+    expect(signUpRes.status).toBe(200);
+    const firstSessionCookie = extractCookies(signUpRes);
+
+    const signInRes = await request(app).post("/api/auth/sign-in/email").send({
+      email: changeEmail,
+      password: originalPassword,
+    });
+    expect(signInRes.status).toBe(200);
+    const secondSessionCookie = extractCookies(signInRes);
+
+    // Unauthenticated password change is rejected.
+    const unauthRes = await request(app).post("/api/auth/change-password").send({
+      currentPassword: originalPassword,
+      newPassword,
+    });
+    expect(unauthRes.status).toBe(401);
+
+    // A wrong current password is rejected and does not change credentials.
+    const wrongRes = await request(app)
+      .post("/api/auth/change-password")
+      .set("Cookie", firstSessionCookie)
+      .send({ currentPassword: "WrongPassword123!", newPassword });
+    expect(wrongRes.status).toBe(400);
+
+    // Valid change with revokeOtherSessions invalidates the other session only.
+    const changeRes = await request(app)
+      .post("/api/auth/change-password")
+      .set("Cookie", firstSessionCookie)
+      .send({
+        currentPassword: originalPassword,
+        newPassword,
+        revokeOtherSessions: true,
+      });
+    expect(changeRes.status).toBe(200);
+
+    // Better Auth may rotate the current session cookie on password change.
+    const currentSessionCookie =
+      extractCookies(changeRes) || firstSessionCookie;
+    const currentSessionRes = await request(app)
+      .get("/test/protected")
+      .set("Cookie", currentSessionCookie);
+    expect(currentSessionRes.status).toBe(200);
+
+    const revokedSessionRes = await request(app)
+      .get("/test/protected")
+      .set("Cookie", secondSessionCookie);
+    expect(revokedSessionRes.status).toBe(401);
+
+    // The old password no longer signs in; the new password does.
+    const oldPasswordRes = await request(app).post("/api/auth/sign-in/email").send({
+      email: changeEmail,
+      password: originalPassword,
+    });
+    expect(oldPasswordRes.status).toBe(401);
+
+    const newPasswordRes = await request(app).post("/api/auth/sign-in/email").send({
+      email: changeEmail,
+      password: newPassword,
+    });
+    expect(newPasswordRes.status).toBe(200);
+  });
+});

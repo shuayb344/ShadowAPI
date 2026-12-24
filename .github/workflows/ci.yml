@@ -20,6 +20,7 @@ jobs:
   api:
     name: API (Express & PostgreSQL)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -42,12 +43,12 @@ jobs:
       BETTER_AUTH_URL: "http://localhost:3000"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: "npm"
@@ -63,6 +64,13 @@ jobs:
             git diff --check "${{ github.event.before }}..${{ github.sha }}"
           fi
 
+      - name: Check database test configuration
+        run: |
+          if [ -z "${TEST_DATABASE_URL:-}" ]; then
+            echo "TEST_DATABASE_URL is required so PostgreSQL integration suites do not skip."
+            exit 1
+          fi
+
       - name: Run API lint
         run: npm run lint --workspace=@shadowapi/api
 
@@ -71,6 +79,15 @@ jobs:
 
       - name: Run API production build
         run: npm run build --workspace=@shadowapi/api
+
+      - name: Check for migration drift
+        run: |
+          npm run db:generate --workspace=@shadowapi/api
+          if [ -n "$(git status --porcelain -- apps/api/drizzle)" ]; then
+            git status --short -- apps/api/drizzle
+            echo "Drizzle schema drift detected. Run db:generate locally and commit the migration."
+            exit 1
+          fi
 
       - name: Apply database migrations
         run: npm run db:migrate --workspace=@shadowapi/api
@@ -81,17 +98,18 @@ jobs:
   web:
     name: Web (Next.js)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       API_BASE_URL: "http://127.0.0.1:3001"
       BETTER_AUTH_URL: "http://localhost:3000"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: "npm"
@@ -114,16 +132,17 @@ jobs:
   mcp:
     name: MCP (Remote MCP Server)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       NODE_ENV: "test"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: "npm"
@@ -146,6 +165,7 @@ jobs:
   e2e:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [api, web]
     services:
       postgres:
@@ -164,18 +184,25 @@ jobs:
     env:
       TEST_DATABASE_URL: "postgresql://shadowapi:shadowapi_test_password@127.0.0.1:5432/shadowapi_test"
       BETTER_AUTH_SECRET: "ci-test-auth-secret-do-not-use-in-production-32chars"
+      E2E_WEB_MODE: "production"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: "npm"
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Run E2E lint
+        run: npm run lint:e2e
+
+      - name: Run E2E typecheck
+        run: npm run typecheck:e2e
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
@@ -185,7 +212,7 @@ jobs:
 
       - name: Upload Playwright failure artifacts
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-failure-artifacts
           path: |

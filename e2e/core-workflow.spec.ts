@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
+import { E2E_API_ORIGIN } from "./helpers/constants.ts";
 import {
   deleteTestUserByEmail,
   getCascadeCleanupSnapshot,
 } from "./helpers/test-db.ts";
-
-const E2E_API_ORIGIN = "http://127.0.0.1:3101";
 
 test.describe("Core product workflow", () => {
   const uniqueSuffix = `${Date.now()}-${randomUUID().slice(0, 8)}`;
@@ -52,6 +51,7 @@ test.describe("Core product workflow", () => {
     // Workflow A — User registration, project creation, and endpoint creation
     // =========================================================================
     await page.goto("/sign-up");
+    await page.waitForLoadState("networkidle");
     await page.getByLabel("Name").fill(testName);
     await page.getByLabel("Email").fill(testEmail);
     await page.locator("#password").fill(testPassword);

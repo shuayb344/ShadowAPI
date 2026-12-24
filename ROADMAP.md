@@ -57,7 +57,7 @@ Tasks:
 > have been generated and successfully applied to `shadowapi_dev`.
 > Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). Continuous integration
 > workflow (`.github/workflows/ci.yml`) with `api`, `web`, `mcp`, and `e2e` jobs passed in GitHub Actions
-> run #23 on commit `67960c1`, while `actionlint` validation and formatting/linting tooling remain outstanding. Phase 1 is partially complete.
+> run #23 on commit `67960c1`. ESLint 9 now runs across all workspaces and E2E files locally, and the workflow adds job timeouts, SHA-pinned actions, a migration drift check, a `TEST_DATABASE_URL` guard, and E2E lint/typecheck; `actionlint` validation remains outstanding and the updated workflow has not yet run in GitHub Actions. Phase 1 is partially complete.
 
 Tasks:
 
@@ -77,7 +77,7 @@ Tasks:
 **Exit criteria**
 
 - [x] Frontend and backend build successfully in CI (GitHub Actions CI run #23 passed `api`, `web`, `mcp`, and `e2e` jobs on commit `67960c1`).
-- [ ] Linting/formatting and type checking run in CI and pass (type checking passes in CI run #23; linting/formatting tooling remains outstanding).
+- [x] Linting/formatting and type checking run in CI and pass (ESLint 9 configured across workspaces and E2E files; lint and typecheck verified locally on the current working tree; CI workflow updated but not yet run on that working tree).
 - [x] A migration runs against a local or disposable database (migrations 0000 and 0001 applied to `shadowapi_dev`).
 - [x] A separate local PostgreSQL test database is available for integration tests (`34cd4ab`).
 - [x] Health check endpoint responds.
@@ -361,9 +361,9 @@ Tasks:
 - [x] Oversized request bodies (1 MiB) are rejected stream-wise with HTTP 413 (test observed in `apps/api/src/mock/mock.integration.test.ts`).
 - [x] Authentication proxy client-IP signing and Express authentication rate limiting are implemented and locally tested (Tasks 1B-1 through 1B-3B, committed in `7cb468f`, `40c96fb`, `b277e1d`, and `a78a54d`; ADR-023; hosted header and deployment smoke tests remain pending in Phase 7).
 - [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
-- [x] Critical end-to-end workflows are covered by automated tests (E2E-1 authentication lifecycle in `e2e/auth-lifecycle.spec.ts` and E2E-2 core product workflow in `e2e/core-workflow.spec.ts` pass locally against real Next.js + Express + PostgreSQL on `59baed9`; landing page mobile navigation E2E in `e2e/landing-mobile-nav.spec.ts` passes `1/1` on `a9ad9e0`; full multi-spec Playwright E2E has not been re-run on the latest frontend commits).
+- [x] Critical end-to-end workflows are covered by automated tests (six Playwright specs pass locally against the compiled Next.js build and real local Express + PostgreSQL: authentication lifecycle, core product workflow, landing mobile navigation, CORS rule lifecycle, authenticated mobile navigation, and route/scenario edit-delete lifecycle).
 - [x] API and configuration behavior is documented (user-facing documentation routes `/docs` at `apps/web/src/app/docs/page.tsx` and `/docs/mcp` at `apps/web/src/app/docs/mcp/page.tsx` are implemented, locally verified, and committed/pushed in `d83c751`; alongside `apps/mcp/README.md`, `MIGRATIONS.md`, and `DECISIONS.md`).
-- [ ] CI runs formatting/linting, type checking, tests, and builds successfully (GitHub Actions CI run #23 passed all four jobs — `api`, `web`, `mcp`, `e2e` — on commit `67960c1`; linting/formatting tooling remains outstanding).
+- [x] CI runs formatting/linting, type checking, tests, and builds successfully (GitHub Actions CI run #23 passed all four jobs — `api`, `web`, `mcp`, `e2e` — on commit `67960c1`; ESLint 9 and E2E lint/typecheck are now configured and verified locally, but the updated workflow has not yet run in GitHub Actions).
 
 ## Phase 6 — MCP integration
 

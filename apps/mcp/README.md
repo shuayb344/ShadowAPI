@@ -118,7 +118,7 @@ Note: `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match the con
 
 ## Testing
 
-- **MCP unit & HTTP transport tests** (10 files, 90 tests):
+- **MCP unit & HTTP transport tests** (10 files, 92 tests, including an official `@modelcontextprotocol/sdk` client initialize + `tools/list` compatibility test):
   ```bash
   npm test --workspace @shadowapi/mcp
   ```

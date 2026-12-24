@@ -11,11 +11,13 @@
     "dev:mcp": "npm run dev --workspace @shadowapi/mcp",
     "dev:web": "npm run dev --workspace @shadowapi/web",
     "build": "npm run build --workspaces",
-    "lint": "npm run lint --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present && npm run lint:e2e",
+    "lint:e2e": "eslint e2e playwright.config.ts",
     "test": "npm run test --workspaces --if-present",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present && npm run typecheck:e2e",
+    "typecheck:e2e": "tsc -p tsconfig.e2e.json"
   },
   "engines": {
     "node": ">=22.9.0"

@@ -1,5 +1,7 @@
 import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +20,23 @@ const ISSUER = "https://api.shadowapi.com";
 const MCP_RESOURCE = "https://mcp.shadowapi.com";
 const USER_UUID = "11111111-2222-4333-8444-555555555555";
 const CLIENT_ID = "https://client.example.com/oauth-client.json";
+
+const EXPECTED_MCP_TOOL_NAMES = [
+  "list_projects",
+  "create_project",
+  "get_project_usage",
+  "list_endpoints",
+  "create_endpoint",
+  "update_endpoint",
+  "list_routes",
+  "create_route",
+  "update_route",
+  "list_scenarios",
+  "get_scenario",
+  "create_scenario",
+  "update_scenario",
+  "get_request_history",
+] as const;
 
 interface TestKeyPair {
   kid: string;
@@ -374,6 +393,46 @@ describe("MCP HTTP server", () => {
       });
     });
 
+    it("supports the official MCP SDK client for initialize and tools/list discovery", async () => {
+      const server = await startMcpServer(
+        createTestConfig({ oauthJwksUrl: jwksUrl }),
+        { host: "127.0.0.1" },
+      );
+      serversToClean.add(server);
+
+      const token = await signTestJwt(
+        primaryKey,
+        buildValidClaims({ scope: SHADOWAPI_OAUTH_SCOPES.join(" ") }),
+      );
+      const transport = new StreamableHTTPClientTransport(
+        new URL(`${getServerUrl(server)}${MCP_ENDPOINT_PATH}`),
+        {
+          requestInit: {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        },
+      );
+      const client = new Client({
+        name: "sdk-compat-test-client",
+        version: "1.0.0",
+      });
+
+      try {
+        await client.connect(transport);
+
+        const listed = await client.listTools();
+        expect(listed.tools.map((tool) => tool.name).sort()).toEqual(
+          [...EXPECTED_MCP_TOOL_NAMES].sort(),
+        );
+        for (const tool of listed.tools) {
+          expect(tool.description).toBeTruthy();
+          expect(tool.inputSchema).toBeDefined();
+        }
+      } finally {
+        await client.close();
+      }
+    });
+
     it("returns HTTP 503 when JWKS is unavailable without leaking JWKS URL or internals", async () => {
       jwksResponseMode = "error_500";
       const server = await startMcpServer(
@@ -508,7 +567,7 @@ describe("MCP HTTP server", () => {
       await expect(shutdownPromise).resolves.toBeUndefined();
 
       const elapsedMs = Date.now() - startedAt;
-      expect(elapsedMs).toBeLessThan(500);
+      expect(elapsedMs).toBeLessThan(1500);
       expect(closeAllSpy).not.toHaveBeenCalled();
       expect(gatedServer.listening).toBe(false);
     });

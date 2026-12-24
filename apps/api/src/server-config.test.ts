@@ -11,6 +11,7 @@ import {
   getMockRateLimitConfig,
   getNodeEnv,
   getPort,
+  getTokenExchangeRateLimitConfig,
   getTrustProxyHops,
   resolveTrustProxySetting,
 } from "./server-config.js";
@@ -232,6 +233,46 @@ describe("getMockRateLimitConfig", () => {
       ).toThrow("MOCK_RATE_LIMIT_MAX must be an integer between 1 and 100000");
     },
   );
+});
+
+describe("getTokenExchangeRateLimitConfig", () => {
+  it("returns the approved token endpoint, client, and user defaults", () => {
+    expect(getTokenExchangeRateLimitConfig({})).toEqual({
+      tokenEndpoint: { windowMs: 60_000, maxRequests: 1_200 },
+      client: { windowMs: 60_000, maxRequests: 1_200 },
+      user: { windowMs: 60_000, maxRequests: 600 },
+    });
+  });
+
+  it("accepts independent boundary overrides for each limiter", () => {
+    expect(
+      getTokenExchangeRateLimitConfig({
+        AUTH_TOKEN_RATE_LIMIT_WINDOW_MS: "1000",
+        AUTH_TOKEN_RATE_LIMIT_MAX: "1",
+        TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_WINDOW_MS: "3600000",
+        TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX: "100000",
+        TOKEN_EXCHANGE_USER_RATE_LIMIT_WINDOW_MS: " 60000 ",
+        TOKEN_EXCHANGE_USER_RATE_LIMIT_MAX: " 250 ",
+      }),
+    ).toEqual({
+      tokenEndpoint: { windowMs: 1_000, maxRequests: 1 },
+      client: { windowMs: 3_600_000, maxRequests: 100_000 },
+      user: { windowMs: 60_000, maxRequests: 250 },
+    });
+  });
+
+  it.each([
+    ["AUTH_TOKEN_RATE_LIMIT_WINDOW_MS", "0", "AUTH_TOKEN_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000"],
+    ["AUTH_TOKEN_RATE_LIMIT_MAX", "100001", "AUTH_TOKEN_RATE_LIMIT_MAX must be an integer between 1 and 100000"],
+    ["TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_WINDOW_MS", "abc", "TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000"],
+    ["TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX", "0", "TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX must be an integer between 1 and 100000"],
+    ["TOKEN_EXCHANGE_USER_RATE_LIMIT_WINDOW_MS", "", "TOKEN_EXCHANGE_USER_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000"],
+    ["TOKEN_EXCHANGE_USER_RATE_LIMIT_MAX", "12.5", "TOKEN_EXCHANGE_USER_RATE_LIMIT_MAX must be an integer between 1 and 100000"],
+  ])("rejects invalid %s=%j", (name, value, expectedMessage) => {
+    expect(() => getTokenExchangeRateLimitConfig({ [name]: value })).toThrow(
+      expectedMessage,
+    );
+  });
 });
 
 const VALID_PROXY_SECRET = "production-client-ip-secret-32-bytes!!";

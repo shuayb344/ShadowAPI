@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
+import { E2E_API_ORIGIN, E2E_API_PORT, E2E_WEB_ORIGIN, E2E_WEB_PORT } from "./e2e/helpers/constants.ts";
 import { getTestDatabaseUrl } from "./apps/api/src/db/config.ts";
 
 // Load local .env without overriding explicit environment variables (e.g. CI).
@@ -14,10 +15,9 @@ if (existsSync(rootEnvPath) && typeof process.loadEnvFile === "function") {
 // Never fall back to DATABASE_URL from .env.
 const validatedTestDatabaseUrl = getTestDatabaseUrl(process.env);
 
-const E2E_WEB_PORT = 3100;
-const E2E_API_PORT = 3101;
-const E2E_WEB_ORIGIN = `http://127.0.0.1:${E2E_WEB_PORT}`;
-const E2E_API_ORIGIN = `http://127.0.0.1:${E2E_API_PORT}`;
+// Run against a production Next.js build by default in CI. Local runs use the
+// faster development server unless E2E_WEB_MODE=production is set.
+const useProductionWebServer = process.env.E2E_WEB_MODE === "production";
 
 function buildWebEnv(): Record<string, string> {
   const env: Record<string, string> = {};
@@ -73,7 +73,7 @@ export default defineConfig({
   expect: {
     timeout: 15_000,
   },
-  reporter: process.env.CI ? "list" : [["list"], ["html", { open: "never" }]],
+  reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: E2E_WEB_ORIGIN,
     trace: "on-first-retry",
@@ -94,10 +94,16 @@ export default defineConfig({
       env: buildApiEnv(),
     },
     {
-      command: `npm run dev --workspace=@shadowapi/web -- --webpack --port ${E2E_WEB_PORT} --hostname 127.0.0.1`,
+      // In production E2E mode, serve the compiled Next.js build as a test
+      // runtime so environment validation stays in test mode and permits the
+      // local HTTP API origin (production mode requires HTTPS and signed
+      // client-IP headers).
+      command: useProductionWebServer
+        ? `npm run build --workspace=@shadowapi/web && NODE_ENV=test npm run start --workspace=@shadowapi/web -- --port ${E2E_WEB_PORT} --hostname 127.0.0.1`
+        : `npm run dev --workspace=@shadowapi/web -- --webpack --port ${E2E_WEB_PORT} --hostname 127.0.0.1`,
       url: `${E2E_WEB_ORIGIN}/sign-in`,
       reuseExistingServer: false,
-      timeout: 120_000,
+      timeout: useProductionWebServer ? 240_000 : 120_000,
       env: buildWebEnv(),
     },
   ],

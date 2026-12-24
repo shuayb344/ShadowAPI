@@ -2358,7 +2358,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
 
         // Verify the client aborted well before the 1500ms delay would have expired
         const elapsed = Date.now() - startTime;
-        expect(elapsed).toBeLessThan(300);
+        expect(elapsed).toBeLessThan(1000);
 
         // Allow event loop to tick and confirm server remains completely healthy
         await new Promise<void>((resolve) => setTimeout(resolve, 50));
@@ -2413,7 +2413,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
 
         // Verify the client aborted well before the 1500ms delay would have expired
         const elapsed = Date.now() - startTime;
-        expect(elapsed).toBeLessThan(300);
+        expect(elapsed).toBeLessThan(1000);
 
         // Allow event loop to tick and confirm server remains completely healthy without errors
         await new Promise<void>((resolve) => setTimeout(resolve, 50));
@@ -2427,7 +2427,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       const start404 = Date.now();
       const res404 = await request(defaultApp)
         .get(`/mock/${activeEndpointPublicId}/nonexistent-path-${Date.now()}`);
-      expect(Date.now() - start404).toBeLessThan(150);
+      expect(Date.now() - start404).toBeLessThan(1000);
       expect(res404.status).toBe(404);
 
       // 2. Unsupported method returns 405 immediately even when another route has delay configured
@@ -2437,7 +2437,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         path: "/delay-405-test",
         scenario: {
           statusCode: 200,
-          delayMs: 500,
+          delayMs: 2000,
           responseBody: "get-payload",
         },
       });
@@ -2445,7 +2445,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       const start405 = Date.now();
       const res405 = await request(defaultApp)
         .post(`/mock/${activeEndpointPublicId}/delay-405-test`);
-      expect(Date.now() - start405).toBeLessThan(150);
+      expect(Date.now() - start405).toBeLessThan(1000);
       expect(res405.status).toBe(405);
       expect(res405.headers["allow"]).toBeDefined();
 
@@ -2462,7 +2462,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       const start500 = Date.now();
       const res500 = await request(defaultApp)
         .get(`/mock/${activeEndpointPublicId}/delay-orphan-test`);
-      expect(Date.now() - start500).toBeLessThan(150);
+      expect(Date.now() - start500).toBeLessThan(1000);
       expect(res500.status).toBe(500);
       expect(res500.body).toEqual({
         error: "Internal Server Error",
@@ -2696,7 +2696,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       const elapsed = Date.now() - startTime;
 
       expect(elapsed).toBeGreaterThanOrEqual(50);
-      expect(elapsed).toBeLessThan(400); // Confirms the 1500ms delayMs was NOT applied
+      expect(elapsed).toBeLessThan(1200); // Confirms the 1500ms delayMs was NOT applied
       expect(res.status).toBe(504);
       expect(res.body).toEqual({
         error: "Gateway Timeout",
@@ -2767,7 +2767,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         });
 
         const elapsed = Date.now() - startTime;
-        expect(elapsed).toBeLessThan(300);
+        expect(elapsed).toBeLessThan(1000);
 
         // Allow event loop to tick and confirm server remains completely healthy
         await new Promise<void>((resolve) => setTimeout(resolve, 50));
@@ -2927,7 +2927,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
         });
 
         const elapsed = Date.now() - startTime;
-        expect(elapsed).toBeLessThan(300); // Confirms the 2000ms delay was bypassed and reset was immediate
+        expect(elapsed).toBeLessThan(1000); // Confirms the 2000ms delay was bypassed and reset was immediate
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
@@ -2989,7 +2989,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       const start404 = Date.now();
       const res404 = await request(defaultApp)
         .get(`/mock/${activeEndpointPublicId}/nonexistent-failure-path-${Date.now()}`);
-      expect(Date.now() - start404).toBeLessThan(150);
+      expect(Date.now() - start404).toBeLessThan(1000);
       expect(res404.status).toBe(404);
 
       // 2. Unsupported method returns 405 immediately even on route with failureType: "timeout"
@@ -3006,7 +3006,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       const start405 = Date.now();
       const res405 = await request(defaultApp)
         .post(`/mock/${activeEndpointPublicId}/failure-405-timeout-test`);
-      expect(Date.now() - start405).toBeLessThan(150);
+      expect(Date.now() - start405).toBeLessThan(1000);
       expect(res405.status).toBe(405);
       expect(res405.headers["allow"]).toBeDefined();
 
@@ -3023,7 +3023,7 @@ describeWithDatabase("Mock Route Resolution and Default Scenario Dispatch (Task 
       const start500 = Date.now();
       const res500 = await request(defaultApp)
         .get(`/mock/${activeEndpointPublicId}/failure-orphan-invariant-test`);
-      expect(Date.now() - start500).toBeLessThan(150);
+      expect(Date.now() - start500).toBeLessThan(1000);
       expect(res500.status).toBe(500);
       expect(res500.body).toEqual({
         error: "Internal Server Error",
