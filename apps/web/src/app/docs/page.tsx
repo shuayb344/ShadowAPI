@@ -377,12 +377,13 @@ export default function DocsPage() {
                 />
                 <DocsCallout variant="warning" title="path_param is deferred">
                   <p>
-                    The scenario schema accepts{" "}
+                    Parameterized path matching is not implemented at runtime.
+                    Newly submitted{" "}
                     <code className="type-code text-foreground">path_param</code>{" "}
-                    as a condition source, but parameterized path matching is
-                    not implemented at runtime. Any{" "}
+                    conditions are rejected by API and MCP validation, and any
+                    legacy stored{" "}
                     <code className="type-code text-foreground">path_param</code>{" "}
-                    condition always evaluates to{" "}
+                    condition evaluates to{" "}
                     <code className="type-code text-foreground">false</code>{" "}
                     (including{" "}
                     <code className="type-code text-foreground">not_exists</code>

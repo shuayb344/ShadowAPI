@@ -182,10 +182,21 @@ export function inspectJsonValue(
  */
 const conditionByteLengthMap = new WeakMap<object, number>();
 
-export const CONDITION_SOURCES = [
+export const SUPPORTED_CONDITION_SOURCES = [
   "query",
   "body",
   "header",
+] as const;
+export type SupportedConditionSource =
+  (typeof SUPPORTED_CONDITION_SOURCES)[number];
+
+/**
+ * All condition sources that may exist in stored scenario conditions or
+ * reach the runtime evaluator (including legacy `"path_param"` records).
+ * Newly submitted conditions are restricted to `SUPPORTED_CONDITION_SOURCES`.
+ */
+export const CONDITION_SOURCES = [
+  ...SUPPORTED_CONDITION_SOURCES,
   "path_param",
 ] as const;
 export type ConditionSource = (typeof CONDITION_SOURCES)[number];
@@ -202,7 +213,7 @@ export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
  * Validation schema for a single scenario condition.
  *
  * Rules:
- * - `source`: one of 'query', 'body', 'header', 'path_param'.
+ * - `source`: one of 'query', 'body', 'header' ('path_param' is rejected as unsupported).
  * - `property`: trimmed string, 1 to 255 characters.
  * - `operator`: one of 'equals', 'not_equals', 'exists', 'not_exists'.
  * - For 'equals' and 'not_equals', `value` is required (can be any JSON value including JSON null).
@@ -212,8 +223,11 @@ export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
  */
 export const createConditionSchema = z
   .strictObject({
-    source: z.enum(CONDITION_SOURCES, {
-      error: `Source must be one of: ${CONDITION_SOURCES.join(", ")}`,
+    source: z.enum(SUPPORTED_CONDITION_SOURCES, {
+      error: (issue) =>
+        issue.input === "path_param"
+          ? `Condition source "path_param" is not currently supported. Supported sources are: ${SUPPORTED_CONDITION_SOURCES.join(", ")}`
+          : `Source must be one of: ${SUPPORTED_CONDITION_SOURCES.join(", ")}`,
     }),
     property: z
       .string({ error: "Condition property is required" })

@@ -31,7 +31,8 @@ export type ScenarioFailureType = "http_error" | "timeout" | "connection_reset";
 /**
  * Source inspected when evaluating a scenario condition.
  *
- * Note: `"path_param"` is accepted by the backend schema, but currently
+ * Note: `"path_param"` is rejected for new submissions by API and MCP
+ * validation, but may still exist in legacy stored conditions and
  * evaluates to `false` at runtime on the backend.
  */
 export type ConditionSource = "query" | "body" | "header" | "path_param";

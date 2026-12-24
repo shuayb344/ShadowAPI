@@ -6633,6 +6633,161 @@ describeWithDatabase(
         }
       }, 15000);
     });
+
+    describe("Unsupported path_param condition rejection and legacy compatibility", () => {
+      it("rejects newly submitted path_param conditions on POST with HTTP 400", async () => {
+        const res = await request(app)
+          .post(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`,
+          )
+          .set("Cookie", userACookie)
+          .send({
+            name: "path-param-rejected-post",
+            priority: 15,
+            conditions: [
+              { source: "path_param", property: "id", operator: "equals", value: "123" },
+            ],
+          });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("Bad Request");
+        expect(res.body.message).toContain("path_param");
+        expect(res.body.message).toContain("not currently supported");
+      });
+
+      it("rejects newly submitted path_param conditions on PATCH with HTTP 400 without modifying stored conditions", async () => {
+        const beforeRes = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(beforeRes.status).toBe(200);
+        const beforeConditions = beforeRes.body.scenario.conditions;
+
+        const patchRes = await request(app)
+          .patch(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie)
+          .send({
+            conditions: [
+              { source: "path_param", property: "userId", operator: "exists" },
+            ],
+          });
+
+        expect(patchRes.status).toBe(400);
+        expect(patchRes.body.error).toBe("Bad Request");
+        expect(patchRes.body.message).toContain("path_param");
+        expect(patchRes.body.message).toContain("not currently supported");
+
+        const afterRes = await request(app)
+          .get(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${conditionalScenarioAId}`,
+          )
+          .set("Cookie", userACookie);
+        expect(afterRes.status).toBe(200);
+        expect(afterRes.body.scenario.conditions).toEqual(beforeConditions);
+      });
+
+      it("preserves legacy stored path_param conditions on GET and non-condition PATCH, and allows replacing them", async () => {
+        const [legacyScenario] = await connection.db
+          .insert(scenarios)
+          .values({
+            routeId: routeAId,
+            name: "legacy-path-param-scenario",
+            isDefault: false,
+            priority: 25,
+            statusCode: 200,
+          })
+          .returning({ id: scenarios.id });
+
+        await connection.db.insert(scenarioConditions).values({
+          scenarioId: legacyScenario!.id,
+          source: "path_param",
+          property: "userId",
+          operator: "exists",
+          value: null,
+        });
+
+        try {
+          const getRes = await request(app)
+            .get(
+              `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${legacyScenario!.id}`,
+            )
+            .set("Cookie", userACookie);
+          expect(getRes.status).toBe(200);
+          expect(getRes.body.scenario.conditions).toHaveLength(1);
+          expect(getRes.body.scenario.conditions[0].source).toBe("path_param");
+
+          const patchMetaRes = await request(app)
+            .patch(
+              `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${legacyScenario!.id}`,
+            )
+            .set("Cookie", userACookie)
+            .send({ name: "legacy-path-param-renamed" });
+          expect(patchMetaRes.status).toBe(200);
+          expect(patchMetaRes.body.scenario.conditions).toHaveLength(1);
+          expect(patchMetaRes.body.scenario.conditions[0].source).toBe("path_param");
+
+          const patchReplaceRes = await request(app)
+            .patch(
+              `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${legacyScenario!.id}`,
+            )
+            .set("Cookie", userACookie)
+            .send({
+              conditions: [
+                { source: "query", property: "userId", operator: "exists" },
+              ],
+            });
+          expect(patchReplaceRes.status).toBe(200);
+          expect(patchReplaceRes.body.scenario.conditions).toHaveLength(1);
+          expect(patchReplaceRes.body.scenario.conditions[0].source).toBe("query");
+        } finally {
+          await connection.db
+            .delete(scenarios)
+            .where(eq(scenarios.id, legacyScenario!.id));
+        }
+      });
+
+      it("continues to accept supported condition sources (query, body, header) on POST and PATCH", async () => {
+        const postRes = await request(app)
+          .post(
+            `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios`,
+          )
+          .set("Cookie", userACookie)
+          .send({
+            name: "supported-sources-scenario",
+            priority: 30,
+            conditions: [
+              { source: "query", property: "q", operator: "equals", value: "1" },
+              { source: "body", property: "active", operator: "equals", value: true },
+              { source: "header", property: "x-env", operator: "exists" },
+            ],
+          });
+        expect(postRes.status).toBe(201);
+        const createdId = postRes.body.scenario.id;
+
+        try {
+          const patchRes = await request(app)
+            .patch(
+              `/api/projects/${projectAId}/endpoints/${endpointAId}/routes/${routeAId}/scenarios/${createdId}`,
+            )
+            .set("Cookie", userACookie)
+            .send({
+              conditions: [
+                { source: "header", property: "x-role", operator: "equals", value: "admin" },
+              ],
+            });
+          expect(patchRes.status).toBe(200);
+          expect(patchRes.body.scenario.conditions).toHaveLength(1);
+          expect(patchRes.body.scenario.conditions[0].source).toBe("header");
+        } finally {
+          await connection.db
+            .delete(scenarios)
+            .where(eq(scenarios.id, createdId));
+        }
+      });
+    });
   },
 );
 
@@ -7090,6 +7245,49 @@ describe("Scenario Update Schema (updateScenarioSchema & responseHeadersSchema)"
         expect(res.data.responseHeaders).toBeNull();
         expect(res.data.delayMs).toBe(0);
         expect(res.data.failureType).toBeNull();
+      }
+    });
+
+    it("rejects path_param in createConditionSchema, createScenarioSchema, and updateScenarioSchema with an actionable error", () => {
+      const condRes = createConditionSchema.safeParse({
+        source: "path_param",
+        property: "id",
+        operator: "equals",
+        value: "42",
+      });
+      expect(condRes.success).toBe(false);
+      if (!condRes.success) {
+        expect(condRes.error.issues[0]?.message).toBe(
+          'Condition source "path_param" is not currently supported. Supported sources are: query, body, header',
+        );
+      }
+
+      const createRes = createScenarioSchema.safeParse({
+        name: "path-param-scenario",
+        priority: 10,
+        conditions: [
+          { source: "path_param", property: "id", operator: "exists" },
+        ],
+      });
+      expect(createRes.success).toBe(false);
+      if (!createRes.success) {
+        expect(createRes.error.issues[0]?.message).toContain("path_param");
+        expect(createRes.error.issues[0]?.message).toContain(
+          "not currently supported",
+        );
+      }
+
+      const updateRes = updateScenarioSchema.safeParse({
+        conditions: [
+          { source: "path_param", property: "id", operator: "not_exists" },
+        ],
+      });
+      expect(updateRes.success).toBe(false);
+      if (!updateRes.success) {
+        expect(updateRes.error.issues[0]?.message).toContain("path_param");
+        expect(updateRes.error.issues[0]?.message).toContain(
+          "not currently supported",
+        );
       }
     });
   });

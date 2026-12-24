@@ -21,10 +21,14 @@ export const SCENARIO_FAILURE_TYPES = [
   "connection_reset",
 ] as const;
 
-export const CONDITION_SOURCES = [
+export const SUPPORTED_CONDITION_SOURCES = [
   "query",
   "body",
   "header",
+] as const;
+
+export const CONDITION_SOURCES = [
+  ...SUPPORTED_CONDITION_SOURCES,
   "path_param",
 ] as const;
 
@@ -65,7 +69,12 @@ export const routePathSchema = z
   );
 
 export const conditionSchema = z.strictObject({
-  source: z.enum(CONDITION_SOURCES),
+  source: z.enum(SUPPORTED_CONDITION_SOURCES, {
+    error: (issue) =>
+      issue.input === "path_param"
+        ? `Condition source "path_param" is not currently supported. Supported sources are: ${SUPPORTED_CONDITION_SOURCES.join(", ")}`
+        : `Source must be one of: ${SUPPORTED_CONDITION_SOURCES.join(", ")}`,
+  }),
   property: z
     .string()
     .trim()

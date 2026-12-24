@@ -393,7 +393,7 @@ Users must not be able to execute arbitrary JavaScript as part of response gener
   - Query parameters.
   - JSON request body properties.
   - Request headers.
-  - Decoded path parameter values *(accepted by the scenario schema and stored in PostgreSQL, but runtime matching is not implemented — `path_param` conditions evaluate to `false` at runtime; the frontend must not present `path_param` as a functioning condition)*.
+  - Decoded path parameter values *(rejected for new submissions by API and MCP validation because runtime matching is not implemented; legacy stored `path_param` conditions evaluate to `false` at runtime; the frontend must not present `path_param` as a functioning condition)*.
 - Supported operators: `equals`, `not_equals`, `exists`, `not_exists`.
 - No OR groups or nested condition groups in the initial release (alternative logic is represented
   using separate scenarios with different priorities).

@@ -613,4 +613,96 @@ describe("MCP Tool Registration and Execution", () => {
       status: 503,
     });
   });
+
+  it("rejects path_param conditions in create_scenario and update_scenario while advertising only supported sources", async () => {
+    const { server, recordedApiCalls, exchangeSpy } = await setupTestHarness();
+
+    const listRpc = await callMcpRpc(server, "tools/list");
+    const tools = (
+      listRpc.result as {
+        tools: Array<{
+          name: string;
+          inputSchema?: {
+            properties?: {
+              conditions?: {
+                items?: {
+                  properties?: {
+                    source?: { enum?: string[] };
+                  };
+                };
+              };
+            };
+          };
+        }>;
+      }
+    ).tools;
+
+    for (const toolName of ["create_scenario", "update_scenario"]) {
+      const tool = tools.find((t) => t.name === toolName);
+      const sourceEnum =
+        tool?.inputSchema?.properties?.conditions?.items?.properties?.source
+          ?.enum;
+      expect(sourceEnum).toEqual(["query", "body", "header"]);
+      expect(sourceEnum).not.toContain("path_param");
+    }
+
+    const createRpc = await callMcpRpc(server, "tools/call", {
+      name: "create_scenario",
+      arguments: {
+        projectId: PROJECT_ID,
+        endpointId: ENDPOINT_ID,
+        routeId: ROUTE_ID,
+        name: "Path param test",
+        priority: 10,
+        conditions: [
+          { source: "path_param", property: "id", operator: "equals", value: "123" },
+        ],
+      },
+    });
+    expect(createRpc.result?.isError).toBe(true);
+    const createErrText = createRpc.result?.content?.[0]?.text ?? "";
+    expect(createErrText).toContain(
+      'Condition source "path_param" is not currently supported. Supported sources are: query, body, header',
+    );
+
+    const updateRpc = await callMcpRpc(server, "tools/call", {
+      name: "update_scenario",
+      arguments: {
+        projectId: PROJECT_ID,
+        endpointId: ENDPOINT_ID,
+        routeId: ROUTE_ID,
+        scenarioId: SCENARIO_ID,
+        confirm: true,
+        conditions: [
+          { source: "path_param", property: "userId", operator: "exists" },
+        ],
+      },
+    });
+    expect(updateRpc.result?.isError).toBe(true);
+    const updateErrText = updateRpc.result?.content?.[0]?.text ?? "";
+    expect(updateErrText).toContain(
+      'Condition source "path_param" is not currently supported. Supported sources are: query, body, header',
+    );
+
+    expect(exchangeSpy).not.toHaveBeenCalled();
+    expect(recordedApiCalls).toHaveLength(0);
+
+    // Supported condition sources remain accepted.
+    for (const source of ["query", "body", "header"] as const) {
+      recordedApiCalls.length = 0;
+      const validRpc = await callMcpRpc(server, "tools/call", {
+        name: "create_scenario",
+        arguments: {
+          projectId: PROJECT_ID,
+          endpointId: ENDPOINT_ID,
+          routeId: ROUTE_ID,
+          name: `Valid ${source}`,
+          priority: 10,
+          conditions: [{ source, property: "x", operator: "exists" }],
+        },
+      });
+      expect(validRpc.result?.isError).not.toBe(true);
+      expect(recordedApiCalls).toHaveLength(1);
+    }
+  });
 });
