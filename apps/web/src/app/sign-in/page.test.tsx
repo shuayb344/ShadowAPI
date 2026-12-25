@@ -719,6 +719,8 @@ describe("SignInPage", () => {
     });
 
     it("invokes signIn.social with provider google and frontend origin callback URLs", async () => {
+      window.history.replaceState({}, "", "/sign-in?utm_source=docs");
+
       vi.mocked(signIn.social).mockResolvedValueOnce({
         data: { url: "https://accounts.google.com/o/oauth2/v2/auth", redirect: true },
         error: null,
@@ -740,6 +742,38 @@ describe("SignInPage", () => {
         callbackURL: `${expectedOrigin}/dashboard`,
         errorCallbackURL: `${expectedOrigin}/sign-in`,
       });
+
+      window.history.replaceState({}, "", "/");
+    });
+
+    it("preserves signed OAuth query in Google callbackURL and errorCallbackURL during MCP OAuth", async () => {
+      const oauthSearch =
+        "?client_id=https%3A%2F%2Fclient.example.com%2Fcimd.json&redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2Fcb&response_type=code&exp=1900000000&ba_param=client_id&ba_param=redirect_uri&sig=synthetic-hmac-sig";
+      window.history.replaceState({}, "", `/sign-in${oauthSearch}`);
+
+      vi.mocked(signIn.social).mockResolvedValueOnce({
+        data: { url: "https://accounts.google.com/o/oauth2/v2/auth", redirect: true },
+        error: null,
+      } as never);
+
+      renderSignIn();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" }),
+      );
+
+      await waitFor(() => {
+        expect(signIn.social).toHaveBeenCalledTimes(1);
+      });
+
+      const expectedOrigin = window.location.origin;
+      expect(signIn.social).toHaveBeenCalledWith({
+        provider: "google",
+        callbackURL: `${expectedOrigin}/consent${oauthSearch}`,
+        errorCallbackURL: `${expectedOrigin}/sign-in${oauthSearch}`,
+      });
+
+      window.history.replaceState({}, "", "/");
     });
 
     it("shows loading/disabled state and prevents duplicate submissions while in flight", async () => {

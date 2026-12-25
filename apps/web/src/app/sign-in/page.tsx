@@ -154,10 +154,18 @@ export default function SignInPage() {
 
     try {
       const origin = window.location.origin;
+      const search = window.location.search;
+      const hasOAuthQuery = hasSignedOAuthQuery(search);
+      const callbackPath = hasOAuthQuery
+        ? buildAuthSwitchHref("/consent", search)
+        : "/dashboard";
+      const errorCallbackPath = hasOAuthQuery
+        ? buildAuthSwitchHref("/sign-in", search)
+        : "/sign-in";
       const response = await signIn.social({
         provider: "google",
-        callbackURL: `${origin}/dashboard`,
-        errorCallbackURL: `${origin}/sign-in`,
+        callbackURL: `${origin}${callbackPath}`,
+        errorCallbackURL: `${origin}${errorCallbackPath}`,
       });
 
       if (!isMountedRef.current || requestIdRef.current !== requestId) {
