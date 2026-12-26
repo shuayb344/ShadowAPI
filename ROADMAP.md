@@ -110,13 +110,15 @@ Tasks:
   `public.projects.owner_id` foreign key (ADR-016) (auth schema, Express mounting, and cross-schema
   foreign key complete via migrations 0000 and 0001).
 - Implement registration and sign-in (email/password registration, automatic sign-in, separate
-  sign-in, frontend sign-up/sign-in pages, and protected dashboard complete; Google OAuth pending).
+  sign-in, frontend sign-up/sign-in pages, and protected dashboard complete; Google OAuth MCP flow
+  production-verified via VS Code Copilot, standalone web Google sign-in acceptance pending).
 - Implement backend session middleware (`requireAuth` complete and tested).
 - Validate the implemented `/api/auth/*` forwarding route and Better Auth with integration tests
   (Task 1B signed client-IP forwarding and Express authentication rate limiting implemented and
-  verified locally in unit/integration tests; combined live browser-to-proxy-to-Express testing,
-  hosted Vercel/Render header verification, and Google callback remain unverified).
-- Integrate Google sign-in (configuration validation complete; OAuth callback and live flow unverified).
+  verified locally in unit/integration tests; Google OAuth callback through `/api/auth/*`
+  production-verified during MCP sign-in, standalone web Google sign-in acceptance pending).
+- Integrate Google sign-in (configuration validation complete; Google OAuth MCP flow
+  production-verified via VS Code Copilot, standalone web Google sign-in acceptance pending).
 - Implement authorization and ownership checks (session middleware complete; project resource
   ownership checks complete and verified in integration tests).
 - Implement project management (create/list/view/rename/delete) (complete: backend POST, GET, GET /:id, PATCH, DELETE implemented and tested; frontend shell, `ProjectProvider`, dialogs, and dashboard empty state implemented and tested in `happy-dom` through `bedacc0`).
@@ -128,8 +130,8 @@ Tasks:
 - [x] Unauthenticated management requests are rejected.
 - [x] A user cannot read or modify another user's projects (test observed).
 - [x] Public mock requests do not require ShadowAPI authentication (mock router mounted at `/mock` before `requireAuth` middleware; verified with PostgreSQL integration tests).
-- [ ] Email/password and Google sign-in flows are verified end to end (email/password lifecycle verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI run #23; live hosted Google OAuth remains pending Phase 7).
-- [ ] Better Auth is verified behind the same-origin proxy (session cookie verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI run #23; hosted Google callback remains pending Phase 7).
+- [ ] Email/password and Google sign-in flows are verified end to end (email/password lifecycle verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI run #23; Google OAuth MCP flow production-verified in VS Code Copilot; standalone web Google sign-in acceptance remains pending Phase 7).
+- [ ] Better Auth is verified behind the same-origin proxy (session cookie verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI run #23; Google OAuth callback verified during production MCP sign-in; standalone web Google sign-in acceptance remains pending Phase 7).
 - [x] Project deletion behavior for related records is implemented and tested.
 - [x] Account deletion cascade behavior across all user-dependent tables is implemented and tested (test observed: verified in `apps/api/src/account/account.integration.test.ts`).
 
@@ -405,10 +407,13 @@ Tasks:
 **Outcome:** A publicly accessible deployment with documented constraints and presentation
 material.
 
-> **Progress: deployed; production verification pending.** Services are deployed (Next.js frontend on
-> Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon). Production smoke
-> checks, hosted Google OAuth verification, live external MCP client interoperability, and portfolio
-> presentation materials remain pending verification.
+> **Progress: deployed; partial production verification passed.** Services are deployed (Next.js frontend on
+> Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon). Initial production smoke
+> verification and Google OAuth MCP acceptance in VS Code Copilot passed (14 tools discovered, 6 read-only tool
+> types executed across 10 calls; all 14 tools previously exercised via email/password). 8 remaining tools have not
+> yet been re-executed under Google authentication (7 write-capable tools and 1 read-only tool: `get_scenario`),
+> and web sign-in/mock round-trip smoke tests, backend hosting reassessment, and portfolio presentation materials
+> remain pending.
 
 Tasks:
 
