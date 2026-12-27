@@ -674,6 +674,13 @@ export default function DocsPage() {
                     blocks browser-restricted headers such as{" "}
                     <code className="type-code text-foreground">cookie</code>{" "}
                     and <code className="type-code text-foreground">host</code>.
+                    Project-scoped{" "}
+                    <code className="type-code text-foreground">
+                      sessionStorage
+                    </code>{" "}
+                    drafts preserve endpoint, method, path, query parameters,
+                    and non-sensitive header names/values, while sensitive
+                    header values and request bodies are never persisted.
                   </p>
                 </DocsCallout>
               </section>

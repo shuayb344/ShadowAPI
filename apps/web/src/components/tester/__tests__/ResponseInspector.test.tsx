@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 
 import type { TestMockExecutionResult } from "../../../lib/api";
 import { ResponseInspector } from "../ResponseInspector";
@@ -275,5 +275,88 @@ describe("ResponseInspector", () => {
     const topAlert = screen.getByRole("alert");
     expect(topAlert.className).toContain("border-error-border");
     expect(topAlert.className).toContain("bg-error-bg");
+  });
+
+  it("renders an animated reduced-motion-safe loading indicator without fake progress or repeated live announcements", () => {
+    render(<ResponseInspector result={null} isLoading />);
+
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Executing test request...");
+
+    const spinner = status.querySelector("svg");
+    expect(spinner).not.toBeNull();
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+    expect(spinner?.getAttribute("class")).toContain("animate-spin");
+    expect(spinner?.getAttribute("class")).toContain(
+      "motion-reduce:animate-none",
+    );
+
+    const elapsed = screen.getByLabelText("Elapsed execution time");
+    expect(elapsed.textContent).toBe("Elapsed: 0s");
+    expect(elapsed.getAttribute("aria-live")).toBe("off");
+
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByText(/%/)).toBeNull();
+  });
+
+  it("updates elapsed execution time every second and cleans up intervals on completion and unmount", () => {
+    vi.useFakeTimers();
+    const clearIntervalSpy = vi.spyOn(window, "clearInterval");
+
+    try {
+      const { rerender, unmount } = render(
+        <ResponseInspector result={null} isLoading />,
+      );
+
+      expect(screen.getByLabelText("Elapsed execution time").textContent).toBe(
+        "Elapsed: 0s",
+      );
+      expect(vi.getTimerCount()).toBe(1);
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByLabelText("Elapsed execution time").textContent).toBe(
+        "Elapsed: 1s",
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.getByLabelText("Elapsed execution time").textContent).toBe(
+        "Elapsed: 3s",
+      );
+
+      // Stopping loading cleans up the interval
+      rerender(
+        <ResponseInspector
+          result={{
+            outcome: "success",
+            statusCode: 200,
+            statusText: "OK",
+            headers: [],
+            body: "ok",
+            durationMs: 3010,
+          }}
+          isLoading={false}
+        />,
+      );
+      expect(clearIntervalSpy).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Restarting loading resets elapsed time to 0s, and unmounting cleans up the interval
+      rerender(<ResponseInspector result={null} isLoading />);
+      expect(screen.getByLabelText("Elapsed execution time").textContent).toBe(
+        "Elapsed: 0s",
+      );
+      expect(vi.getTimerCount()).toBe(1);
+
+      unmount();
+      expect(clearIntervalSpy).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      clearIntervalSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

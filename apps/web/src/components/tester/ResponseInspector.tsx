@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
 import type { TestMockExecutionResult, TestMockOutcome } from "../../lib/api";
 import { Alert } from "../ui/Alert";
 import { Badge, type BadgeVariant } from "../ui/Badge";
+import { Skeleton } from "../ui/Skeleton";
 
 export interface ResponseInspectorProps {
   result: TestMockExecutionResult | null;
@@ -67,6 +70,26 @@ export function ResponseInspector({
   isLoading = false,
   error = null,
 }: ResponseInspectorProps) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isLoading) {
+      setElapsedSeconds(0);
+      return;
+    }
+
+    const startedAt = Date.now();
+    setElapsedSeconds(0);
+
+    const intervalId = window.setInterval(() => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    }, 1000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [isLoading]);
+
   const outcomeDisplay = result ? resolveOutcomeDisplay(result) : null;
   const formattedBody =
     result && result.body !== null && result.body !== ""
@@ -94,11 +117,52 @@ export function ResponseInspector({
       </div>
 
       {isLoading ? (
-        <div
-          role="status"
-          className="py-10 text-sm font-medium text-muted-foreground"
-        >
-          Executing test request...
+        <div className="space-y-4 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-surface-elevated px-4 py-3">
+            <div
+              role="status"
+              className="flex items-center gap-3 text-sm font-medium text-foreground"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                className="h-4 w-4 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+              >
+                <circle
+                  className="opacity-25"
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                />
+                <path
+                  className="opacity-75"
+                  fill="currentColor"
+                  d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"
+                />
+              </svg>
+              <span>Executing test request...</span>
+            </div>
+
+            <span
+              aria-live="off"
+              aria-label="Elapsed execution time"
+              className="font-mono text-xs text-muted-foreground tabular-nums"
+            >
+              Elapsed: {elapsedSeconds}s
+            </span>
+          </div>
+
+          <div aria-hidden="true" className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Skeleton rounded="none" className="h-14 w-full" />
+              <Skeleton rounded="none" className="h-14 w-full" />
+              <Skeleton rounded="none" className="h-14 w-full" />
+            </div>
+            <Skeleton rounded="none" className="h-28 w-full" />
+          </div>
         </div>
       ) : error ? (
         <Alert variant="error" description={error} />

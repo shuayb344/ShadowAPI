@@ -16,7 +16,9 @@ import {
   isApiError,
   TEST_MOCK_SUPPORTED_METHODS,
   validateAndBuildTestMockRequest,
+  validateAndNormalizeTestMockPath,
   type Endpoint,
+  type Route,
   type SupportedHttpMethod,
   type TestMockExecuteRequest,
 } from "../../lib/api";
@@ -27,6 +29,11 @@ import { Button, buttonClassName } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
+import {
+  clearRequestTesterDraft,
+  loadRequestTesterDraft,
+  saveRequestTesterDraft,
+} from "./request-draft-storage";
 
 interface KeyValueRowState {
   id: number;
@@ -47,6 +54,43 @@ const INITIAL_ENDPOINT_LIST_STATE: EndpointListState = {
   error: null,
   isLoading: false,
 };
+
+interface RouteListState {
+  projectId: string | null;
+  endpointId: string | null;
+  items: Route[];
+  error: string | null;
+  isLoading: boolean;
+}
+
+const INITIAL_ROUTE_LIST_STATE: RouteListState = {
+  projectId: null,
+  endpointId: null,
+  items: [],
+  error: null,
+  isLoading: false,
+};
+
+const COMMON_HEADER_NAME_SUGGESTIONS = [
+  "Content-Type",
+  "Accept",
+  "Authorization",
+  "X-API-Key",
+  "X-Request-ID",
+  "Cache-Control",
+  "If-None-Match",
+  "User-Agent",
+  "Origin",
+] as const;
+
+const COMMON_HEADER_VALUE_SUGGESTIONS = [
+  "application/json",
+  "application/x-www-form-urlencoded",
+  "multipart/form-data",
+  "text/plain",
+  "application/xml",
+  "*/*",
+] as const;
 
 export interface BuiltTestRequestMeta {
   endpoint: Endpoint;
@@ -79,6 +123,8 @@ export function RequestBuilder({
   const formId = useId();
   const bodyFieldId = useId();
   const bodyHelpId = useId();
+  const headerNameListId = useId();
+  const headerValueListId = useId();
 
   const {
     projects,
@@ -92,6 +138,9 @@ export function RequestBuilder({
   const [endpointsState, setEndpointsState] = useState<EndpointListState>(
     INITIAL_ENDPOINT_LIST_STATE,
   );
+  const [routesState, setRoutesState] = useState<RouteListState>(
+    INITIAL_ROUTE_LIST_STATE,
+  );
   const [selectedEndpointId, setSelectedEndpointId] = useState("");
   const [methodInput, setMethodInput] = useState<SupportedHttpMethod>("GET");
   const [pathInput, setPathInput] = useState("/");
@@ -103,15 +152,21 @@ export function RequestBuilder({
   const [strippedHeadersNotice, setStrippedHeadersNotice] = useState<
     string[]
   >([]);
+  const [hydratedProjectId, setHydratedProjectId] = useState<string | null>(
+    null,
+  );
 
   const isMountedRef = useRef(true);
   const activeProjectIdRef = useRef<string | null>(activeProjectId);
   const preferredEndpointIdRef = useRef<string | null>(preferredEndpointId);
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestGenerationRef = useRef(0);
+  const routesAbortControllerRef = useRef<AbortController | null>(null);
+  const routesGenerationRef = useRef(0);
   const nextRowIdRef = useRef(0);
   const validationAlertRef = useRef<HTMLDivElement | null>(null);
   const shouldFocusValidationErrorRef = useRef(false);
+  const skipNextSaveRef = useRef(false);
 
   useLayoutEffect(() => {
     activeProjectIdRef.current = activeProjectId;
@@ -163,11 +218,11 @@ export function RequestBuilder({
       });
       const preferredId = preferredEndpointIdRef.current;
       setSelectedEndpointId((prev) => {
-        if (prev && list.some((ep) => ep.id === prev)) {
-          return prev;
-        }
         if (preferredId && list.some((ep) => ep.id === preferredId)) {
           return preferredId;
+        }
+        if (prev && list.some((ep) => ep.id === prev)) {
+          return prev;
         }
         return list[0]?.id ?? "";
       });
@@ -205,13 +260,82 @@ export function RequestBuilder({
   }, []);
 
   useEffect(() => {
+    skipNextSaveRef.current = true;
+    setValidationError(null);
+    setStrippedHeadersNotice([]);
+
+    if (!activeProjectId) {
+      setSelectedEndpointId("");
+      setMethodInput("GET");
+      setPathInput("/");
+      setQueryRows([]);
+      setHeaderRows([]);
+      setBodyInput("");
+      setHydratedProjectId(null);
+      return;
+    }
+
+    const draft = loadRequestTesterDraft(activeProjectId);
+    if (draft) {
+      setSelectedEndpointId(draft.endpointId);
+      setMethodInput(draft.method);
+      setPathInput(draft.path);
+      setQueryRows(
+        draft.queryParams.map((row) => ({
+          id: ++nextRowIdRef.current,
+          key: row.key,
+          value: row.value,
+        })),
+      );
+      setHeaderRows(
+        draft.headers.map((row) => ({
+          id: ++nextRowIdRef.current,
+          key: row.key,
+          value: row.value,
+        })),
+      );
+      setBodyInput("");
+    } else {
+      setSelectedEndpointId("");
+      setMethodInput("GET");
+      setPathInput("/");
+      setQueryRows([]);
+      setHeaderRows([]);
+      setBodyInput("");
+    }
+    setHydratedProjectId(activeProjectId);
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    if (!activeProjectId || hydratedProjectId !== activeProjectId) {
+      return;
+    }
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+
+    saveRequestTesterDraft(activeProjectId, {
+      endpointId: selectedEndpointId,
+      method: methodInput,
+      path: pathInput,
+      queryParams: queryRows.map(({ key, value }) => ({ key, value })),
+      headers: headerRows.map(({ key, value }) => ({ key, value })),
+    });
+  }, [
+    activeProjectId,
+    hydratedProjectId,
+    selectedEndpointId,
+    methodInput,
+    pathInput,
+    queryRows,
+    headerRows,
+  ]);
+
+  useEffect(() => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
     requestGenerationRef.current += 1;
-
-    setSelectedEndpointId("");
-    setValidationError(null);
-    setStrippedHeadersNotice([]);
 
     if (!activeProjectId) {
       setEndpointsState(INITIAL_ENDPOINT_LIST_STATE);
@@ -267,6 +391,110 @@ export function RequestBuilder({
     visibleEndpoints[0] ??
     null;
 
+  const selectedEndpointIdForRoutes = selectedEndpoint?.id ?? null;
+
+  useEffect(() => {
+    routesAbortControllerRef.current?.abort();
+    routesAbortControllerRef.current = null;
+    const generation = ++routesGenerationRef.current;
+
+    if (!activeProjectId || !selectedEndpointIdForRoutes) {
+      setRoutesState(INITIAL_ROUTE_LIST_STATE);
+      return;
+    }
+
+    const controller = new AbortController();
+    routesAbortControllerRef.current = controller;
+
+    setRoutesState({
+      projectId: activeProjectId,
+      endpointId: selectedEndpointIdForRoutes,
+      items: [],
+      error: null,
+      isLoading: true,
+    });
+
+    void api.routes
+      .list(activeProjectId, selectedEndpointIdForRoutes, {
+        signal: controller.signal,
+      })
+      .then((routes) => {
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          routesGenerationRef.current !== generation ||
+          activeProjectIdRef.current !== activeProjectId
+        ) {
+          return;
+        }
+        setRoutesState({
+          projectId: activeProjectId,
+          endpointId: selectedEndpointIdForRoutes,
+          items: routes,
+          error: null,
+          isLoading: false,
+        });
+      })
+      .catch((err: unknown) => {
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          routesGenerationRef.current !== generation ||
+          activeProjectIdRef.current !== activeProjectId ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setRoutesState({
+          projectId: activeProjectId,
+          endpointId: selectedEndpointIdForRoutes,
+          items: [],
+          error: isApiError(err) ? err.message : "Failed to load routes.",
+          isLoading: false,
+        });
+      })
+      .finally(() => {
+        if (
+          isMountedRef.current &&
+          routesAbortControllerRef.current === controller &&
+          routesGenerationRef.current === generation
+        ) {
+          routesAbortControllerRef.current = null;
+        }
+      });
+
+    return () => {
+      controller.abort();
+      if (routesAbortControllerRef.current === controller) {
+        routesAbortControllerRef.current = null;
+      }
+      routesGenerationRef.current += 1;
+    };
+  }, [activeProjectId, selectedEndpointIdForRoutes]);
+
+  const isRoutesStateStale =
+    activeProjectId !== null &&
+    selectedEndpointIdForRoutes !== null &&
+    (routesState.projectId !== activeProjectId ||
+      routesState.endpointId !== selectedEndpointIdForRoutes);
+  const visibleRoutes = isRoutesStateStale ? [] : routesState.items;
+  const routesError = isRoutesStateStale ? null : routesState.error;
+  const showRoutesLoading =
+    Boolean(activeProjectId && selectedEndpointIdForRoutes) &&
+    (isRoutesStateStale || routesState.isLoading);
+
+  const normalizedPathForRouteMatch =
+    validateAndNormalizeTestMockPath(pathInput).path ?? null;
+  const matchingRoute =
+    normalizedPathForRouteMatch !== null && selectedEndpointIdForRoutes !== null
+      ? (visibleRoutes.find(
+          (route) =>
+            route.endpointId === selectedEndpointIdForRoutes &&
+            route.method === methodInput &&
+            route.path === normalizedPathForRouteMatch,
+        ) ?? null)
+      : null;
+
   const isBodyDisabled = methodInput === "GET" || methodInput === "HEAD";
   const canSend =
     Boolean(activeProjectId) &&
@@ -316,6 +544,39 @@ export function RequestBuilder({
     setHeaderRows((prev) => prev.filter((row) => row.id !== id));
     if (validationError) setValidationError(null);
     if (strippedHeadersNotice.length > 0) setStrippedHeadersNotice([]);
+  }
+
+  function handleReset() {
+    const defaultEndpointId =
+      preferredEndpointId &&
+      visibleEndpoints.some((ep) => ep.id === preferredEndpointId)
+        ? preferredEndpointId
+        : (visibleEndpoints[0]?.id ?? "");
+
+    const willChangeDraftState =
+      selectedEndpointId !== defaultEndpointId ||
+      methodInput !== "GET" ||
+      pathInput !== "/" ||
+      queryRows.length > 0 ||
+      headerRows.length > 0 ||
+      bodyInput !== "";
+
+    if (willChangeDraftState) {
+      skipNextSaveRef.current = true;
+    }
+
+    if (activeProjectId) {
+      clearRequestTesterDraft(activeProjectId);
+    }
+
+    setSelectedEndpointId(defaultEndpointId);
+    setMethodInput("GET");
+    setPathInput("/");
+    setQueryRows([]);
+    setHeaderRows([]);
+    setBodyInput("");
+    setValidationError(null);
+    setStrippedHeadersNotice([]);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -499,21 +760,50 @@ export function RequestBuilder({
             {selectedEndpoint && (
               <div
                 aria-label="Selected endpoint details"
-                className="flex flex-wrap items-center justify-between gap-2 border-y border-border py-2.5"
+                className="space-y-2.5 border-y border-border py-2.5"
               >
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="truncate text-sm font-medium text-foreground">
-                    {selectedEndpoint.name}
-                  </span>
-                  <code className="max-w-full break-all border border-border bg-surface-inset px-2 py-0.5 font-mono text-xs text-foreground">
-                    {selectedEndpoint.publicId}
-                  </code>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="truncate text-sm font-medium text-foreground">
+                      {selectedEndpoint.name}
+                    </span>
+                    <code className="max-w-full break-all border border-border bg-surface-inset px-2 py-0.5 font-mono text-xs text-foreground">
+                      {selectedEndpoint.publicId}
+                    </code>
+                  </div>
+                  <Badge
+                    variant={selectedEndpoint.isEnabled ? "success" : "outline"}
+                  >
+                    {selectedEndpoint.isEnabled ? "Enabled" : "Disabled"}
+                  </Badge>
                 </div>
-                <Badge
-                  variant={selectedEndpoint.isEnabled ? "success" : "outline"}
-                >
-                  {selectedEndpoint.isEnabled ? "Enabled" : "Disabled"}
-                </Badge>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <Link
+                    href={`/endpoints/${selectedEndpoint.id}`}
+                    className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  >
+                    Endpoint Details
+                  </Link>
+
+                  {matchingRoute ? (
+                    <Link
+                      href={`/endpoints/${selectedEndpoint.id}/routes/${matchingRoute.id}`}
+                      className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                    >
+                      Edit Route &amp; Scenarios
+                    </Link>
+                  ) : !showRoutesLoading &&
+                    !routesError &&
+                    normalizedPathForRouteMatch ? (
+                    <span className="text-muted-foreground">
+                      No matching route for{" "}
+                      <span className="font-mono">
+                        {methodInput} {normalizedPathForRouteMatch}
+                      </span>
+                    </span>
+                  ) : null}
+                </div>
               </div>
             )}
           </div>
@@ -654,6 +944,7 @@ export function RequestBuilder({
                     <Input
                       label={`Header ${index + 1} name`}
                       placeholder="x-api-key"
+                      list={headerNameListId}
                       className="h-10 text-base sm:h-9 sm:text-sm"
                       value={row.key}
                       disabled={isExecuting}
@@ -664,6 +955,7 @@ export function RequestBuilder({
                     <Input
                       label={`Header ${index + 1} value`}
                       placeholder="value"
+                      list={headerValueListId}
                       className="h-10 text-base sm:h-9 sm:text-sm"
                       value={row.value}
                       disabled={isExecuting}
@@ -685,6 +977,17 @@ export function RequestBuilder({
                 ))}
               </div>
             )}
+
+            <datalist id={headerNameListId}>
+              {COMMON_HEADER_NAME_SUGGESTIONS.map((headerName) => (
+                <option key={headerName} value={headerName} />
+              ))}
+            </datalist>
+            <datalist id={headerValueListId}>
+              {COMMON_HEADER_VALUE_SUGGESTIONS.map((headerValue) => (
+                <option key={headerValue} value={headerValue} />
+              ))}
+            </datalist>
           </div>
 
           <div className="space-y-2 border-t border-border pt-5">
@@ -714,7 +1017,7 @@ export function RequestBuilder({
             <p id={bodyHelpId} className="text-xs text-muted-foreground">
               {isBodyDisabled
                 ? `Request bodies are disabled for ${methodInput} requests.`
-                : "Up to 1 MiB UTF-8 payload."}
+                : "Up to 1 MiB UTF-8 payload. Not saved in browser draft storage."}
             </p>
           </div>
 
@@ -738,6 +1041,16 @@ export function RequestBuilder({
               onClick={() => onCancel?.()}
             >
               Cancel
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-10 w-full px-4 whitespace-nowrap sm:h-9 sm:w-auto"
+              disabled={isExecuting}
+              onClick={handleReset}
+            >
+              Reset
             </Button>
           </div>
         </form>

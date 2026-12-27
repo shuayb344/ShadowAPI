@@ -40,7 +40,8 @@ const INITIAL_EXECUTION_STATE: ExecutionState = {
 
 function RequestTesterWorkbench() {
   const searchParams = useSearchParams();
-  const preferredEndpointId = searchParams?.get("endpointId") ?? null;
+  const preferredEndpointId =
+    searchParams?.get("endpointId")?.trim() || null;
 
   const {
     projects,
