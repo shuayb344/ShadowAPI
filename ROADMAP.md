@@ -57,7 +57,7 @@ Tasks:
 > have been generated and successfully applied to `shadowapi_dev`.
 > Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). Continuous integration
 > workflow (`.github/workflows/ci.yml`) with `api`, `web`, `mcp`, and `e2e` jobs passed in GitHub Actions
-> run #23 on commit `67960c1`. ESLint 9 now runs across all workspaces and E2E files locally, and the workflow adds job timeouts, SHA-pinned actions, a migration drift check, a `TEST_DATABASE_URL` guard, and E2E lint/typecheck; `actionlint` validation remains outstanding and the updated workflow has not yet run in GitHub Actions. Phase 1 is partially complete.
+> run #23 on commit `67960c1` and subsequently passed all four jobs (`api`, `web`, `mcp`, `e2e`) on `main` commit `59d757a183abff703d7c6f0ec997ded811b18646` with ESLint 9, E2E lint/typecheck, job timeouts, SHA-pinned actions, migration drift check, `TEST_DATABASE_URL` guard, and `E2E_WEB_MODE=production`; `actionlint` validation remains outstanding. Phase 1 is partially complete.
 
 Tasks:
 
@@ -130,8 +130,8 @@ Tasks:
 - [x] Unauthenticated management requests are rejected.
 - [x] A user cannot read or modify another user's projects (test observed).
 - [x] Public mock requests do not require ShadowAPI authentication (mock router mounted at `/mock` before `requireAuth` middleware; verified with PostgreSQL integration tests).
-- [ ] Email/password and Google sign-in flows are verified end to end (email/password lifecycle verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI run #23; Google OAuth MCP flow production-verified in VS Code Copilot; standalone web Google sign-in acceptance remains pending Phase 7).
-- [ ] Better Auth is verified behind the same-origin proxy (session cookie verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI run #23; Google OAuth callback verified during production MCP sign-in; standalone web Google sign-in acceptance remains pending Phase 7).
+- [x] Email/password and Google sign-in flows are verified end to end (email/password lifecycle verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI; Google OAuth MCP flow production-verified in VS Code Copilot; standalone web Google OAuth production-verified in Firefox on `https://shadowapi-phi.vercel.app/sign-in` -> `/api/auth/callback/google` -> `/dashboard` with post-refresh persistence).
+- [x] Better Auth is verified behind the same-origin proxy (session cookie verified in E2E-1 `e2e/auth-lifecycle.spec.ts` and CI; Google OAuth callback verified during production MCP sign-in and standalone web Google sign-in in Firefox).
 - [x] Project deletion behavior for related records is implemented and tested.
 - [x] Account deletion cascade behavior across all user-dependent tables is implemented and tested (test observed: verified in `apps/api/src/account/account.integration.test.ts`).
 
@@ -365,7 +365,7 @@ Tasks:
 - [x] Invalid routes (404) and unsupported methods (405) return consistent errors (including JSON fallback `{ error: "Not Found", message: "Route not found" }` for unknown `/api/*` routes in `apps/api/src/app.ts`).
 - [x] Critical end-to-end workflows are covered by automated tests (six Playwright specs pass locally against the compiled Next.js build and real local Express + PostgreSQL: authentication lifecycle, core product workflow, landing mobile navigation, CORS rule lifecycle, authenticated mobile navigation, and route/scenario edit-delete lifecycle).
 - [x] API and configuration behavior is documented (user-facing documentation routes `/docs` at `apps/web/src/app/docs/page.tsx` and `/docs/mcp` at `apps/web/src/app/docs/mcp/page.tsx` are implemented, locally verified, and committed/pushed in `d83c751`; alongside `apps/mcp/README.md`, `MIGRATIONS.md`, and `DECISIONS.md`).
-- [x] CI runs formatting/linting, type checking, tests, and builds successfully (GitHub Actions CI run #23 passed all four jobs — `api`, `web`, `mcp`, `e2e` — on commit `67960c1`; ESLint 9 and E2E lint/typecheck are now configured and verified locally, but the updated workflow has not yet run in GitHub Actions).
+- [x] CI runs formatting/linting, type checking, tests, and builds successfully (GitHub Actions CI passed all four jobs — `api`, `web`, `mcp`, `e2e` — on `main` commit `59d757a183abff703d7c6f0ec997ded811b18646`; `actionlint` validation remains outstanding).
 
 ## Phase 6 — MCP integration
 
@@ -407,12 +407,13 @@ Tasks:
 **Outcome:** A publicly accessible deployment with documented constraints and presentation
 material.
 
-> **Progress: deployed; Google OAuth MCP tool acceptance complete (2026-12-27).** Services are deployed
+> **Progress: deployed; Google OAuth MCP, standalone web Google OAuth, and Stage 1A/1B failure-simulation acceptance complete (2026-12-27).** Services are deployed
 > (Next.js frontend on Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon).
-> Initial production smoke verification and Google OAuth MCP acceptance in VS Code Copilot passed (14/14 tools
-> discovered, 14/14 tool types exercised under Google OAuth, and read-back persistence verified). Broader
-> production security testing, OAuth edge cases, failure-mode testing, web sign-in/mock round-trip smoke tests,
-> backend hosting reassessment, and portfolio presentation materials remain pending.
+> Initial production smoke verification, Google OAuth MCP acceptance in VS Code Copilot (14/14 tools
+> discovered, 14/14 tool types exercised, read-back persistence verified), standalone web Google OAuth in Firefox,
+> and Stage 1A/1B failure-simulation acceptance (`502` `http_error`, `504` `timeout`, `connection_reset`, and `5,000 ms` `delayMs` via direct Render API and Web `/tester`) passed. Broader
+> production security testing, OAuth edge cases, `30,000 ms` delay boundary, signed client-IP forwarding across Vercel → Render, API-key/CORS production probes,
+> backend hosting reassessment, temporary test-project cleanup, and portfolio presentation materials remain pending.
 
 Tasks:
 
@@ -429,8 +430,8 @@ Tasks:
 - [x] Frontend, backend, and database are deployed (Next.js on Vercel, Express REST API and MCP server on Render, PostgreSQL on Neon).
 - [ ] Secrets are configured outside version control (configured for deployment; independent production verification pending).
 - [ ] Backend hosting reassessed against the documented free-tier limitations.
-- [ ] Production smoke tests pass for sign-in and a mock request round trip.
-- [ ] Known limitations (cold starts, history best-effort, free-tier caps) are documented.
+- [x] Production smoke tests pass for sign-in and a mock request round trip (standalone web Google OAuth verified in Firefox; Stage 1A/1B mock round trips verified via direct Render API and Web `/tester`).
+- [x] Known limitations (cold starts, history best-effort, free-tier caps) are documented.
 - [ ] Portfolio material (screenshots, demo, explanation) is prepared.
 
 ## Phase 8 — Public landing page experience
