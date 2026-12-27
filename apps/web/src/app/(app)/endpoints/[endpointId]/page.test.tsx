@@ -1260,16 +1260,18 @@ describe("EndpointDetailsPage (/endpoints/[endpointId])", () => {
         expect(metadataLink.getAttribute("aria-current")).toBe("location");
         expect(metadataLink.className).toContain("border-primary");
         expect(routesLink.getAttribute("aria-current")).toBeNull();
-        for (const headingId of [
-          "endpoint-metadata-heading",
-          "endpoint-routes-heading",
-          "endpoint-access-heading",
-          "request-history-heading",
-        ]) {
-          expect(observeMock).toHaveBeenCalledWith(
-            document.getElementById(headingId),
-          );
-        }
+        await waitFor(() => {
+          for (const headingId of [
+            "endpoint-metadata-heading",
+            "endpoint-routes-heading",
+            "endpoint-access-heading",
+            "request-history-heading",
+          ]) {
+            expect(observeMock).toHaveBeenCalledWith(
+              document.getElementById(headingId),
+            );
+          }
+        });
 
         // Anchor click updates active indicator immediately
         fireEvent.click(routesLink);
