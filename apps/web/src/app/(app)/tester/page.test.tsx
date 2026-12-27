@@ -46,6 +46,10 @@ vi.mock("../../../lib/api", async () => {
         ...actual.api.endpoints,
         list: vi.fn(),
       },
+      routes: {
+        ...actual.api.routes,
+        list: vi.fn(),
+      },
       testMock: {
         ...actual.api.testMock,
         execute: vi.fn(),
@@ -124,7 +128,8 @@ describe("RequestTesterPage", () => {
   const openCreateProjectMock = vi.fn();
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    window.sessionStorage.clear();
     vi.mocked(useSearchParams).mockReturnValue(
       new URLSearchParams() as unknown as ReturnType<typeof useSearchParams>,
     );
@@ -133,10 +138,12 @@ describe("RequestTesterPage", () => {
       openRenameProject: vi.fn(),
       openDeleteProject: vi.fn(),
     });
+    vi.mocked(api.routes.list).mockResolvedValue([]);
   });
 
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
   });
 
   it("renders RequestBuilder and ResponseInspector, executes validated requests via api.testMock.execute, and displays results", async () => {
