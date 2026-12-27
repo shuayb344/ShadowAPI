@@ -5,7 +5,10 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROTECTED_RESOURCE_METADATA_PATH } from "./auth/metadata.js";
+import {
+  MCP_PROTECTED_RESOURCE_METADATA_PATH,
+  PROTECTED_RESOURCE_METADATA_PATH,
+} from "./auth/metadata.js";
 import { SHADOWAPI_OAUTH_SCOPES } from "./auth/scopes.js";
 import type { McpConfig } from "./config.js";
 import {
@@ -842,6 +845,83 @@ describe("MCP HTTP server", () => {
       await parseMcpResponseBody(res);
       expect(seenTokenExchangeRequestIds).toEqual(["corr-id-end-to-end-99"]);
       expect(seenApiRequestIds).toEqual(["corr-id-end-to-end-99"]);
+    });
+
+    it("supports path-scoped MCP_RESOURCE_URL for WWW-Authenticate, exact aud matching, and both metadata endpoints with rate limiting", async () => {
+      const pathScopedResource = `${MCP_RESOURCE}/mcp`;
+      const server = await startMcpServer(
+        createTestConfig({
+          mcpResourceUrl: pathScopedResource,
+          oauthJwksUrl: jwksUrl,
+          ipRateLimit: { windowMs: 60_000, maxRequests: 2 },
+        }),
+        {
+          host: "127.0.0.1",
+          createMcpServer: () => {
+            const mcp = new McpServer({ name: MCP_SERVICE_NAME, version: "0.0.0" });
+            mcp.registerTool("ping", {}, async () => ({
+              content: [{ type: "text", text: "pong" }],
+            }));
+            return mcp;
+          },
+        },
+      );
+      serversToClean.add(server);
+
+      const baseUrl = getServerUrl(server);
+      const mcpUrl = `${baseUrl}${MCP_ENDPOINT_PATH}`;
+
+      // Origin-only audience token must be rejected when resource includes /mcp
+      const originOnlyAudToken = await signTestJwt(
+        primaryKey,
+        buildValidClaims({ aud: MCP_RESOURCE }),
+      );
+      const unauthRes = await fetch(mcpUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${originOnlyAudToken}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(unauthRes.status).toBe(401);
+      expect(unauthRes.headers.get("www-authenticate")).toContain(
+        `resource_metadata="${MCP_RESOURCE}${MCP_PROTECTED_RESOURCE_METADATA_PATH}"`,
+      );
+
+      // Exact path-scoped audience token must succeed
+      const exactAudToken = await signTestJwt(
+        primaryKey,
+        buildValidClaims({ aud: pathScopedResource }),
+      );
+      const authRes = await fetch(mcpUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${exactAudToken}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "ping", arguments: {} },
+        }),
+      });
+      expect(authRes.status).toBe(200);
+
+      // Both metadata endpoints return the exact path-scoped resource and share metadataIpLimiter
+      const rootMetaRes = await fetch(`${baseUrl}${PROTECTED_RESOURCE_METADATA_PATH}`);
+      expect(rootMetaRes.status).toBe(200);
+      expect(await rootMetaRes.json()).toMatchObject({ resource: pathScopedResource });
+
+      const mcpMetaRes = await fetch(`${baseUrl}${MCP_PROTECTED_RESOURCE_METADATA_PATH}`);
+      expect(mcpMetaRes.status).toBe(200);
+      expect(await mcpMetaRes.json()).toMatchObject({ resource: pathScopedResource });
+
+      const rateLimitedRes = await fetch(`${baseUrl}${MCP_PROTECTED_RESOURCE_METADATA_PATH}`);
+      expect(rateLimitedRes.status).toBe(429);
     });
   });
 });

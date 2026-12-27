@@ -339,7 +339,6 @@ export function getMcpConfig(
       data.MCP_RESOURCE_URL,
       nodeEnv,
       DEFAULT_DEV_MCP_RESOURCE_URL,
-      { originOnly: true },
     ),
     apiBaseUrl: validateUrl(
       "API_BASE_URL",

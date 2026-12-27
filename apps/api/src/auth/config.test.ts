@@ -371,6 +371,39 @@ describe("getAuthConfig", () => {
     ).toThrow(/AUTH_COOKIE_DOMAIN must not be localhost or an IP address/);
   });
 
+  it("allows an endpoint path on MCP_RESOURCE_URL with trailing-slash normalization while keeping API_RESOURCE_URL origin-only", () => {
+    const config = getAuthConfig(
+      env({
+        ...validEnv,
+        NODE_ENV: "production",
+        BETTER_AUTH_URL: "https://api.example.com",
+        FRONTEND_URL: "https://app.example.com",
+        MCP_RESOURCE_URL: "https://mcp.example.com/mcp/",
+        API_RESOURCE_URL: "https://api.example.com/",
+      }),
+    );
+    expect(config.oauth?.mcpResourceUrl).toBe("https://mcp.example.com/mcp");
+    expect(config.oauth?.apiResourceUrl).toBe("https://api.example.com");
+
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          API_RESOURCE_URL: "https://api.example.com/v1",
+        }),
+      ),
+    ).toThrow(/API_RESOURCE_URL must be an origin without a path/);
+
+    expect(() =>
+      getAuthConfig(
+        env({
+          ...validEnv,
+          MCP_RESOURCE_URL: "https://mcp.example.com/mcp?foo=bar",
+        }),
+      ),
+    ).toThrow(/MCP_RESOURCE_URL must not include a query string/);
+  });
+
   it("validates MCP_ACCESS_TOKEN_EXPIRES_IN bounds (300..900)", () => {
     expect(
       getAuthConfig(env({ ...validEnv, MCP_ACCESS_TOKEN_EXPIRES_IN: "900" }))

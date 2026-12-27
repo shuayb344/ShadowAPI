@@ -538,3 +538,250 @@ describeWithDatabase(
     });
   },
 );
+
+describeWithDatabase(
+  "MCP End-to-End Integration with Path-Specific MCP_RESOURCE_URL (/mcp)",
+  () => {
+    let connection: DatabaseConnection;
+    let apiServer: Server;
+    let mcpServer: Server;
+    let baseApiUrl: string;
+    let baseMcpUrl: string;
+
+    const runId = randomUUID();
+    const baseUrl = "http://localhost:3000";
+    const frontendUrl = "https://app.test.example.com";
+    const originResourceUrl = `https://mcp-e2e-path-${runId}.example.com`;
+    const mcpResourceUrl = `${originResourceUrl}/mcp`;
+    const apiResourceUrl = `https://api-e2e-path-${runId}.example.com`;
+    const serviceClientId = `mcp-e2e-path-svc-${runId}`;
+    const serviceClientSecret = `e2e-path+sec%ret&val=ue-${runId}-32b!`;
+    const publicClientId = `cimd-e2e-path-${runId}`;
+
+    const authConfig: AuthConfig = {
+      baseUrl,
+      secret: "test-mcp-e2e-path-integration-secret-at-least-32-bytes!",
+      google: null,
+      oauth: {
+        frontendUrl,
+        mcpResourceUrl,
+        apiResourceUrl,
+        cookieDomain: null,
+        mcpAccessTokenExpiresIn: 600,
+        apiAccessTokenExpiresIn: 60,
+      },
+    };
+
+    const jwkId = randomUUID();
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const publicJwk = publicKey.export({ format: "jwk" });
+    const privateJwk = privateKey.export({ format: "jwk" });
+    const createdUserIds: string[] = [];
+
+    function signTokenForAudience(params: {
+      sub: string;
+      aud: string;
+      scope: string;
+    }): string {
+      const now = Math.floor(Date.now() / 1000);
+      const header = { alg: "EdDSA", typ: "at+jwt", kid: jwkId };
+      const payload = {
+        iss: baseUrl,
+        aud: params.aud,
+        sub: params.sub,
+        azp: publicClientId,
+        client_id: publicClientId,
+        scope: params.scope,
+        iat: now - 5,
+        exp: now + 600,
+        jti: randomUUID(),
+      };
+      const signingInput = `${encodeBase64UrlJson(header)}.${encodeBase64UrlJson(payload)}`;
+      const signature = cryptoSign(
+        null,
+        Buffer.from(signingInput, "utf8"),
+        privateKey,
+      ).toString("base64url");
+      return `${signingInput}.${signature}`;
+    }
+
+    beforeAll(async () => {
+      connection = createDatabaseConnection(getTestDatabaseUrl());
+      const auth = createAuth(connection.db, authConfig, {
+        mcpServiceClientId: serviceClientId,
+      });
+
+      await provisionMcpServiceClient({
+        auth,
+        db: connection.db,
+        config: { clientId: serviceClientId, clientSecret: serviceClientSecret },
+        apiResourceUrl,
+        mcpResourceUrl,
+      });
+
+      const encryptedPrivateKey = await symmetricEncrypt({
+        key: authConfig.secret,
+        data: JSON.stringify(privateJwk),
+      });
+
+      await connection.db.insert(jwks).values({
+        id: jwkId,
+        publicKey: JSON.stringify(publicJwk),
+        privateKey: JSON.stringify(encryptedPrivateKey),
+        alg: "EdDSA",
+        crv: "Ed25519",
+      });
+
+      await connection.db.insert(oauthClient).values({
+        clientId: publicClientId,
+        name: "E2E Path CIMD Client",
+        tokenEndpointAuthMethod: "none",
+        grantTypes: ["authorization_code"],
+        redirectUris: ["https://mcp-client.example.com/callback"],
+        scopes: [...SHADOWAPI_OAUTH_SCOPES],
+        disabled: false,
+      });
+
+      const app = createApp({
+        auth,
+        authConfig,
+        db: connection.db,
+        authRateLimit: { enabled: false },
+        managementRateLimit: { enabled: false },
+      });
+
+      apiServer = http.createServer(app);
+      await new Promise<void>((resolve) => {
+        apiServer.listen(0, "127.0.0.1", resolve);
+      });
+      const apiPort = (apiServer.address() as AddressInfo).port;
+      baseApiUrl = `http://127.0.0.1:${apiPort}`;
+
+      const mcpConfig: McpConfig = {
+        nodeEnv: "test",
+        port: 0,
+        logLevel: "info",
+        mcpResourceUrl,
+        apiBaseUrl: baseApiUrl,
+        apiResourceUrl,
+        oauthIssuerUrl: baseUrl,
+        oauthJwksUrl: `${baseApiUrl}/api/auth/jwks`,
+        oauthTokenEndpoint: `${baseApiUrl}/api/auth/oauth2/token`,
+        serviceClient: {
+          clientId: serviceClientId,
+          clientSecret: serviceClientSecret,
+        },
+      };
+
+      mcpServer = await startMcpServer(mcpConfig, { host: "127.0.0.1" });
+      const mcpPort = (mcpServer.address() as AddressInfo).port;
+      baseMcpUrl = `http://127.0.0.1:${mcpPort}`;
+    });
+
+    afterAll(async () => {
+      if (mcpServer) {
+        await shutdownMcpServer(mcpServer, { timeoutMs: 500 });
+      }
+      if (apiServer) {
+        await new Promise<void>((resolve) => {
+          apiServer.close(() => resolve());
+          apiServer.closeAllConnections();
+        });
+      }
+      if (connection) {
+        if (createdUserIds.length > 0) {
+          await connection.db
+            .delete(projects)
+            .where(inArray(projects.ownerId, createdUserIds));
+          await connection.db
+            .delete(oauthConsent)
+            .where(inArray(oauthConsent.userId, createdUserIds));
+          await connection.db
+            .delete(user)
+            .where(inArray(user.id, createdUserIds));
+        }
+        await connection.db
+          .delete(oauthClient)
+          .where(inArray(oauthClient.clientId, [serviceClientId, publicClientId]));
+        await connection.db.delete(jwks).where(inArray(jwks.id, [jwkId]));
+        await connection.db
+          .delete(oauthResource)
+          .where(
+            inArray(oauthResource.identifier, [mcpResourceUrl, apiResourceUrl]),
+          );
+        await connection.close();
+      }
+    });
+
+    it("supports /mcp resource metadata discovery, WWW-Authenticate, exact aud rejection, and RFC 8693 token exchange", async () => {
+      for (const metadataPath of [
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-protected-resource/mcp",
+      ]) {
+        const metaRes = await fetch(`${baseMcpUrl}${metadataPath}`);
+        expect(metaRes.status).toBe(200);
+        expect(await metaRes.json()).toMatchObject({
+          resource: mcpResourceUrl,
+        });
+      }
+
+      const unauthRes = await fetch(`${baseMcpUrl}${MCP_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(unauthRes.status).toBe(401);
+      expect(unauthRes.headers.get("www-authenticate")).toContain(
+        `resource_metadata="${originResourceUrl}/.well-known/oauth-protected-resource/mcp"`,
+      );
+
+      const [createdUser] = await connection.db
+        .insert(user)
+        .values({
+          name: "E2E Path MCP User",
+          email: `e2e-path-${randomUUID()}@example.com`,
+          emailVerified: true,
+        })
+        .returning();
+      createdUserIds.push(createdUser.id);
+
+      await connection.db.insert(oauthConsent).values({
+        clientId: publicClientId,
+        userId: createdUser.id,
+        referenceId: null,
+        scopes: ["projects:read"],
+        resources: [mcpResourceUrl],
+      });
+
+      const originOnlyToken = signTokenForAudience({
+        sub: createdUser.id,
+        aud: originResourceUrl,
+        scope: "projects:read",
+      });
+      const rejectedRes = await callMcp(
+        baseMcpUrl,
+        originOnlyToken,
+        "tools/call",
+        { name: "list_projects", arguments: {} },
+      );
+      expect(rejectedRes.status).toBe(401);
+
+      const validToken = signTokenForAudience({
+        sub: createdUser.id,
+        aud: mcpResourceUrl,
+        scope: "projects:read",
+      });
+      const okRes = await callMcp(baseMcpUrl, validToken, "tools/call", {
+        name: "list_projects",
+        arguments: {},
+      });
+      expect(okRes.status).toBe(200);
+      expect(okRes.body?.result?.isError).not.toBe(true);
+      const parsed = JSON.parse(okRes.body?.result?.content?.[0]?.text ?? "{}");
+      expect(parsed).toMatchObject({ projects: [] });
+    });
+  },
+);

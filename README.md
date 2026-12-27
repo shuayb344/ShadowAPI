@@ -226,7 +226,7 @@ Required:
 - `BETTER_AUTH_URL=https://shadowapi-yhav.onrender.com` (canonical OAuth 2.1 issuer and API origin, using `https://`)
 - `FRONTEND_URL=https://shadowapi-phi.vercel.app` (public Vercel frontend origin, using `https://`)
 - `API_RESOURCE_URL=https://shadowapi-yhav.onrender.com` (canonical REST API resource identifier, using `https://`)
-- `MCP_RESOURCE_URL=https://shadowapi-mcp.onrender.com` (canonical MCP resource identifier, using `https://`)
+- `MCP_RESOURCE_URL=https://shadowapi-mcp.onrender.com/mcp` (canonical MCP resource identifier matching the `/mcp` endpoint, using `https://`)
 - `MCP_SERVICE_CLIENT_ID` (`1..128` chars matching `[A-Za-z0-9._-]+`; must match `apps/mcp`)
 - `MCP_SERVICE_CLIENT_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace, not a placeholder; must match `apps/mcp`)
 - `AUTH_PROXY_CLIENT_IP_SECRET` (at least 32 UTF-8 bytes, no surrounding whitespace; same value as Vercel)
@@ -275,7 +275,7 @@ verified here.
 Required:
 
 - `NODE_ENV=production`
-- `MCP_RESOURCE_URL=https://shadowapi-mcp.onrender.com` (`https://`, origin only)
+- `MCP_RESOURCE_URL=https://shadowapi-mcp.onrender.com/mcp` (`https://`, matching the `/mcp` endpoint)
 - `API_BASE_URL=https://shadowapi-yhav.onrender.com` (`https://`, no query or fragment)
 - `API_RESOURCE_URL=https://shadowapi-yhav.onrender.com` (`https://`, origin only)
 - `OAUTH_ISSUER_URL=https://shadowapi-yhav.onrender.com` (`https://`, must match API `BETTER_AUTH_URL`)

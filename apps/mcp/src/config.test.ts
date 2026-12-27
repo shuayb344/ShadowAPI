@@ -304,15 +304,7 @@ describe("getMcpConfig", () => {
     }
   });
 
-  it("enforces origin-only resource URLs while normalizing trailing slashes and preserving endpoint paths", () => {
-    expect(() =>
-      getMcpConfig(
-        createProdEnv({
-          MCP_RESOURCE_URL: "https://mcp.shadowapi.com/mcp",
-        }),
-      ),
-    ).toThrow(McpConfigError);
-
+  it("enforces origin-only API_RESOURCE_URL while allowing MCP_RESOURCE_URL paths, normalizing trailing slashes, and preserving endpoint paths", () => {
     expect(() =>
       getMcpConfig(
         createProdEnv({
@@ -323,7 +315,7 @@ describe("getMcpConfig", () => {
 
     const config = getMcpConfig(
       createProdEnv({
-        MCP_RESOURCE_URL: "https://mcp.shadowapi.com/",
+        MCP_RESOURCE_URL: "https://mcp.shadowapi.com/mcp/",
         API_RESOURCE_URL: "https://api.shadowapi.com/",
         API_BASE_URL: "https://api.shadowapi.com/proxy/",
         OAUTH_ISSUER_URL: "https://api.shadowapi.com/",
@@ -332,7 +324,7 @@ describe("getMcpConfig", () => {
       }),
     );
 
-    expect(config.mcpResourceUrl).toBe("https://mcp.shadowapi.com");
+    expect(config.mcpResourceUrl).toBe("https://mcp.shadowapi.com/mcp");
     expect(config.apiResourceUrl).toBe("https://api.shadowapi.com");
     expect(config.apiBaseUrl).toBe("https://api.shadowapi.com/proxy");
     expect(config.oauthIssuerUrl).toBe("https://api.shadowapi.com");

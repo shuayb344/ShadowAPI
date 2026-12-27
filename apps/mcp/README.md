@@ -53,7 +53,7 @@ Key architectural boundaries:
 | `NODE_ENV` | Yes | — (`development` \| `test` \| `production`) | Required in all modes |
 | `PORT` | No | `3002` | Integer `1..65535` |
 | `LOG_LEVEL` | No | `info` | `debug` \| `info` \| `warn` \| `error` |
-| `MCP_RESOURCE_URL` | Yes (`https://`) | `http://localhost:3002` | Origin only, no query/fragment/credentials |
+| `MCP_RESOURCE_URL` | Yes (`https://`) | `http://localhost:3002` | Canonical MCP resource URL (e.g., `https://.../mcp`), no query/fragment/credentials |
 | `API_BASE_URL` | Yes (`https://`) | `http://127.0.0.1:3001` | Valid `http`/`https` URL, no query/fragment |
 | `API_RESOURCE_URL` | Yes (`https://`) | `http://127.0.0.1:3001` | Origin only, no query/fragment/credentials |
 | `OAUTH_ISSUER_URL` | Yes (`https://`) | `http://localhost:3000` | Valid `http`/`https` URL, no query/fragment |

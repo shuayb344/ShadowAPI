@@ -152,7 +152,7 @@ function validateOriginUrl(
   envName: string,
   value: string,
   mode: NodeEnv,
-  options: { allowLoopbackHttpOnly?: boolean } = {},
+  options: { allowLoopbackHttpOnly?: boolean; allowPath?: boolean } = {},
 ): string {
   let url: URL;
   try {
@@ -183,7 +183,7 @@ function validateOriginUrl(
     throw new Error(`${envName} must not include credentials`);
   }
 
-  if (url.pathname !== "/") {
+  if (!options.allowPath && url.pathname !== "/") {
     throw new Error(`${envName} must be an origin without a path`);
   }
 
@@ -195,7 +195,11 @@ function validateOriginUrl(
     throw new Error(`${envName} must not include a fragment`);
   }
 
-  return url.origin;
+  if (url.pathname === "/") {
+    return url.origin;
+  }
+  const normalizedPath = url.pathname.replace(/\/+$/, "");
+  return `${url.origin}${normalizedPath || ""}`;
 }
 
 function readBaseUrl(env: NodeJS.ProcessEnv, mode: NodeEnv): string {
@@ -208,7 +212,7 @@ function readOAuthOrigin(
   env: NodeJS.ProcessEnv,
   mode: NodeEnv,
   fallback: string,
-  options: { allowLoopbackHttpOnly?: boolean } = {},
+  options: { allowLoopbackHttpOnly?: boolean; allowPath?: boolean } = {},
 ): string {
   const raw = readOptionalValue(envName, env);
   if (!raw) {
@@ -375,7 +379,7 @@ export function getAuthConfig(
         env,
         mode,
         DEFAULT_DEV_MCP_RESOURCE_URL,
-        { allowLoopbackHttpOnly: true },
+        { allowLoopbackHttpOnly: true, allowPath: true },
       ),
       apiResourceUrl: readOAuthOrigin(API_RESOURCE_URL_ENV, env, mode, baseUrl),
       cookieDomain,

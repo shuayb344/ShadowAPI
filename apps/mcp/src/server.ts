@@ -18,6 +18,7 @@ import express, {
 import { ShadowApiClient } from "./api/client.js";
 import {
   createProtectedResourceMetadataRouter,
+  PROTECTED_RESOURCE_METADATA_PATHS,
 } from "./auth/metadata.js";
 import {
   createMcpTokenVerifier,
@@ -202,7 +203,7 @@ export function createMcpApp(
   });
 
   app.use(
-    "/.well-known/oauth-protected-resource",
+    [...PROTECTED_RESOURCE_METADATA_PATHS],
     metadataIpLimiter,
   );
   app.use(createProtectedResourceMetadataRouter(config));

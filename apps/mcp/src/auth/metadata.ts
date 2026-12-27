@@ -4,6 +4,12 @@ import { SHADOWAPI_OAUTH_SCOPES } from "./scopes.js";
 
 export const PROTECTED_RESOURCE_METADATA_PATH =
   "/.well-known/oauth-protected-resource";
+export const MCP_PROTECTED_RESOURCE_METADATA_PATH =
+  "/.well-known/oauth-protected-resource/mcp";
+export const PROTECTED_RESOURCE_METADATA_PATHS = [
+  PROTECTED_RESOURCE_METADATA_PATH,
+  MCP_PROTECTED_RESOURCE_METADATA_PATH,
+] as const;
 
 export interface ProtectedResourceMetadata {
   readonly resource: string;
@@ -34,7 +40,8 @@ function applyPublicDiscoveryCorsHeaders(res: Response): void {
 
 /**
  * Creates an Express router serving `GET`/`OPTIONS /.well-known/oauth-protected-resource`
- * publicly without authentication and without wildcard credentialed CORS.
+ * and `/.well-known/oauth-protected-resource/mcp` publicly without authentication
+ * and without wildcard credentialed CORS.
  */
 export function createProtectedResourceMetadataRouter(
   config: Pick<McpConfig, "mcpResourceUrl" | "oauthIssuerUrl">,
@@ -43,7 +50,7 @@ export function createProtectedResourceMetadataRouter(
   const metadata = buildProtectedResourceMetadata(config);
 
   router.all(
-    PROTECTED_RESOURCE_METADATA_PATH,
+    [...PROTECTED_RESOURCE_METADATA_PATHS],
     (req: Request, res: Response) => {
       applyPublicDiscoveryCorsHeaders(res);
 

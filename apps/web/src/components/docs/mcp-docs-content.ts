@@ -330,7 +330,7 @@ export const MCP_DOCS_EXAMPLES = {
   protectedResourceDiscovery: `curl -i https://<your-mcp-host>/.well-known/oauth-protected-resource`,
 
   protectedResourceResponse: `{
-  "resource": "https://<your-mcp-host>",
+  "resource": "https://shadowapi-mcp.onrender.com/mcp",
   "authorization_servers": [
     "https://<your-auth-host>"
   ],

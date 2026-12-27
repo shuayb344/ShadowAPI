@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   buildProtectedResourceMetadata,
   createProtectedResourceMetadataRouter,
+  MCP_PROTECTED_RESOURCE_METADATA_PATH,
   PROTECTED_RESOURCE_METADATA_PATH,
 } from "./metadata.js";
 import { SHADOWAPI_OAUTH_SCOPES } from "./scopes.js";
@@ -21,11 +22,13 @@ describe("OAuth Protected Resource Metadata", () => {
     }
   });
 
-  async function startMetadataServer() {
+  async function startMetadataServer(
+    mcpResourceUrl = "https://mcp.shadowapi.com",
+  ) {
     const app = express();
     app.use(
       createProtectedResourceMetadataRouter({
-        mcpResourceUrl: "https://mcp.shadowapi.com",
+        mcpResourceUrl,
         oauthIssuerUrl: "https://api.shadowapi.com",
       }),
     );
@@ -91,6 +94,38 @@ describe("OAuth Protected Resource Metadata", () => {
     });
     expect(postRes.status).toBe(405);
     expect(postRes.headers.get("allow")).toBe("GET, OPTIONS");
+  });
+
+  it("serves GET on both /.well-known/oauth-protected-resource and /.well-known/oauth-protected-resource/mcp with the configured resource", async () => {
+    const mcpResourceUrl = "https://mcp.shadowapi.com/mcp";
+    const baseUrl = await startMetadataServer(mcpResourceUrl);
+
+    for (const path of [
+      PROTECTED_RESOURCE_METADATA_PATH,
+      MCP_PROTECTED_RESOURCE_METADATA_PATH,
+    ]) {
+      const response = await fetch(`${baseUrl}${path}`);
+      const body = (await response.json()) as unknown;
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expect(response.headers.get("access-control-allow-credentials")).toBeNull();
+      expect(body).toEqual({
+        resource: mcpResourceUrl,
+        authorization_servers: ["https://api.shadowapi.com"],
+        scopes_supported: [...SHADOWAPI_OAUTH_SCOPES],
+        bearer_methods_supported: ["header"],
+      });
+
+      const optionsRes = await fetch(`${baseUrl}${path}`, {
+        method: "OPTIONS",
+        headers: { Origin: "https://antigravity.google" },
+      });
+      expect(optionsRes.status).toBe(204);
+      expect(optionsRes.headers.get("access-control-allow-origin")).toBe("*");
+      expect(optionsRes.headers.get("access-control-allow-credentials")).toBeNull();
+    }
   });
 
   it("does not expose an OAuth Authorization Server metadata endpoint", async () => {
