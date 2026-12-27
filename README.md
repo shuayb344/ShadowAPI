@@ -1,171 +1,149 @@
 # ShadowAPI
 
-A portfolio-grade API mocking and failure-simulation platform for frontend and backend
-developers. ShadowAPI lets you create hosted mock HTTP endpoints, configure multiple response
-scenarios, simulate delays and server errors, and inspect request history through a dashboard —
-without writing custom mocking code.
+**Hosted API mocking, failure simulation, and remote MCP control plane for frontend and backend developers.**
 
-> **Project status:** Phases 3, 4, 6, and 8 are implemented and locally tested; Phase 2 and Phase 7 have email/password, standalone web Google OAuth (verified in Firefox), Google OAuth MCP (VS Code Copilot), and Stage 1A/1B failure-simulation acceptance (`502`, `504`, `connection_reset`, `5,000 ms` `delayMs`) verified in production on 2026-12-27. GitHub Actions CI passed all four jobs (`api`, `web`, `mcp`, `e2e`) on `main` commit `59d757a183abff703d7c6f0ec997ded811b18646` (ESLint 9 across workspaces and `e2e/`, typecheck, production builds, migration drift check, and all 6 Playwright specs in `E2E_WEB_MODE=production`). Remaining pending items: `actionlint` validation, broader production security/OAuth edge-case testing, `30,000 ms` delay boundary, signed client-IP forwarding across Vercel → Render, API-key/CORS production probes, and temporary test-project cleanup.
-> See `PROJECT_STATUS.md` for verified implementation details and `DECISIONS.md` for architecture decisions.
+ShadowAPI lets you spin up hosted mock HTTP endpoints without writing custom mocking servers. Configure conditional response scenarios, inject realistic delays and server failures (`http_error`, `timeout`, `connection_reset`), test requests in a built-in workbench, inspect metadata-only execution history, and manage endpoints directly from AI coding clients via a remote Model Context Protocol (MCP) server.
 
-## Overview
+- **Live Application:** https://shadowapi-phi.vercel.app
+- **Product Documentation:** https://shadowapi-phi.vercel.app/docs (`/docs`)
+- **Remote MCP Guide:** https://shadowapi-phi.vercel.app/docs/mcp (`/docs/mcp`)
 
-Frontend developers need to test different UI states; backend developers need predictable
-responses when integrating with external APIs. ShadowAPI provides both without requiring developers
-to operate their own mock server infrastructure.
+---
 
-## Planned features
+## Core Features
 
-- **Authentication & ownership:** Email/password and Google authentication (Better Auth), with strict
-  backend ownership enforcement on all management operations.
-- **Projects & endpoints:** Projects group related endpoints. `projects.id` and `endpoints.id` are internal UUIDs. Public endpoint identifiers (`endpoints.public_id`) are backend-generated,
-  unique, and unpredictable, remaining stable across configuration updates.
-- **Path normalization & routing:** Safe segment-by-segment path decoding, trailing/repeated slash
-  normalization, HTTP 404 for unknown paths, and HTTP 405 with `Allow` headers for method mismatches.
-- **Multi-scenario evaluation:** Up to 20 scenarios per route (1 default `success` scenario and up
-  to 19 conditional scenarios). Evaluated using strict AND logic and priority numbers (1–1000).
-- **Flexible conditions:** Up to 20 conditions per scenario matching query parameters, JSON body
-  properties, request headers, and decoded path parameters using `equals`, `not_equals`, `exists`,
-  and `not_exists`.
-- **Response configuration:** Configurable HTTP status codes (200–599), JSON response body, custom
-  headers, and independent artificial delays (`delay_ms`, 0–30,000 ms). Bodyless status codes (204, 205, 304) and HEAD
-  responses enforce empty bodies.
-- **Failure simulation:** First-class support for simulating downstream outages: configured HTTP error
-  responses (`http_error`), simulated timeouts (`timeout`, HTTP 504), and connection resets (`connection_reset`).
-  Artificial delay is an independent timing property that applies to normal, error, and bodyless responses.
-- **API keys & CORS:** Optional per-endpoint API key management (CSPRNG generation, secure SHA-256 hash-only storage, one-time raw disclosure, display prefixes, optional future expiration, idempotent revocation, and multi-tenant isolation under `/api/projects/:projectId/endpoints/:endpointId/api-keys`), runtime mock API key authentication (`x-api-key` and `Authorization: Bearer` with public endpoint immunity, duplicate header safety, single-statement snapshot evaluation, revocation precedence over expiration, endpoint isolation, and CORS header preservation), and granular
-  CORS origin allowlists with preflight OPTIONS interception, exact-origin precedence, credentials protection, RFC 9110 header token validation, and scenario header protection.
-- **Atomic quotas:** Concurrency-safe monthly quota accounting in PostgreSQL. Handles first-request
-  monthly record initialization and subsequent increments. Only admitted mock executions consume quota;
-  rejected requests do not. Quota reductions below current usage are permitted.
-- **JSON-only request bodies:** Public mock requests accept `application/json` and
-  `application/*+json` bodies up to 1 MiB. A non-empty body with another media type is rejected with
-  HTTP 415 before quota admission and history recording. Requests with no body or a zero-length body
-  are accepted.
-- **Request execution history:** Best-effort asynchronous logging of request metadata (excluding full
-  bodies, credentials, and sensitive headers) with 7-day retention.
-- **Built-in tester:** Dashboard interface to execute mock requests and inspect response status, body,
-  headers, total duration, and simulation outcomes.
+- **Projects, Endpoints & Normalized Routing:** Organize endpoints under projects with unpredictable, URL-safe `ep_*` public identifiers that remain stable across edits. Paths are normalized segment-by-segment (preserving `%2F` boundaries, rejecting malformed encoding and control characters), returning `404` for unknown paths and `405` with an `Allow` header for method mismatches (`HEAD` falls back to `GET` with body suppression).
+- **Multi-Scenario Evaluation (Up to 20 per Route):** Every route starts with an atomic default `success` scenario (`200`) plus up to 19 conditional scenarios evaluated by priority (`1–1000`, deterministic tie-breaking) and strict AND logic across query parameters, JSON body properties, and request headers (`equals`, `not_equals`, `exists`, `not_exists`).
+- **Failure Simulation & Artificial Delays:**
+  - `http_error`: Returns configured `200–599` status codes, custom headers, and JSON/text bodies.
+  - `timeout`: Waits the simulated timeout duration (`5,000 ms` default) and returns HTTP `504 Gateway Timeout`.
+  - `connection_reset`: Terminates the underlying socket immediately without sending an HTTP response (note: behind Render/Cloudflare, the edge proxy synthesizes `HTTP/2 502` with `content-length: 0`).
+  - **Independent `delayMs` (`0–30,000 ms`):** Applies artificial latency before headers/body transmission on normal, `http_error`, and bodyless (`204`, `205`, `304`, `HEAD`) responses, cancelling timers on premature client disconnect.
+- **Built-in Request Tester (`/tester`):** Execute authenticated mock probes from the dashboard, cancel in-flight requests via `AbortController`, and inspect outcome classification (`success`, `http_error`, `timeout`, `connection_reset`, `response_too_large`, `aborted`, `network_error`), headers, formatted bodies, and total duration.
+- **Metadata-Only Request History & Atomic Monthly Quotas:** Records execution metadata asynchronously (status, duration, configured delay, matched scenario, failure type — never bodies, headers, cookies, or tokens) with automated 7-day retention cleanup. Monthly quotas (`10,000` requests/month default) are enforced atomically in PostgreSQL (`429` on exhaustion), while rejected pre-admission requests consume zero quota.
+- **Per-Endpoint API Keys & CORS:** Optional 256-bit CSPRNG API keys (`sh_live_*`) stored as SHA-256 hashes with one-time disclosure, expiration, and idempotent revocation; plus granular CORS origin allowlists with `OPTIONS` preflight short-circuiting.
+- **Authentication & Ownership Isolation:** Email/password and Google OAuth powered by self-hosted Better Auth, with strict backend ownership checks (`projects.owner_id = req.user.id`) and cascading account/project deletion.
+- **Remote MCP Server (`apps/mcp`):** Stateless Streamable HTTP MCP endpoint exposing 14 OAuth 2.1 + RFC 8693 token-exchanged tools for managing projects, endpoints, routes, scenarios, usage, and request history from MCP clients such as VS Code Copilot and Google Antigravity.
 
-See `PRODUCT_BRIEF.md` for full functional requirements and the deferred-feature list.
+---
 
-## Architecture
+## Screenshots & Demo
 
-- **Modular monolith:** One Express backend application hosts the authenticated management API and
-  the public mock-serving engine, organized into clean domain modules.
-- **Self-hosted Better Auth:** Better Auth runs inside Express, mounted on `/api/auth/*splat` ahead of
-  body parsers. Better Auth owns the `auth` schema; ShadowAPI owns the `public` schema in the same
-  PostgreSQL database. User IDs are verified UUIDs (`pg_catalog.gen_random_uuid()`).
-- **Same-origin proxy boundary:** The browser communicates exclusively with Next.js. Authentication
-  requests are forwarded via `/api/auth/[...path]`, keeping session cookies first-party (avoiding
-  Safari ITP and cross-origin cookie pitfalls). In production (`NODE_ENV=production` or `VERCEL=1`), the Next.js proxy signs
-  client-IP metadata with HMAC-SHA256 (`AUTH_PROXY_CLIENT_IP_SECRET`) and Express verifies the
-  signature before applying category-based authentication rate limiting and forwarding to Better Auth;
-  local development ignores forwarding headers and uses the socket IP. Public mock requests may call
-  the Express backend directly.
-- **PostgreSQL & Drizzle ORM:** PostgreSQL is the authoritative data store. Drizzle ORM provides typed
-  queries, and Drizzle Kit manages reviewed SQL migrations. `auth migrate` and `drizzle-kit push` are
-  prohibited. Migrations run manually through a locked runner; see `MIGRATIONS.md`.
-- **Declarative responses:** No user-supplied arbitrary JavaScript execution.
+### Dashboard & Endpoint Registry
+![ShadowAPI Dashboard and Endpoint Registry](docs/images/dashboard.png)
 
-## Technology stack
+### Scenario & Failure Simulation Builder
+![ShadowAPI Route Details and Conditional Scenario Builder](docs/images/scenario-builder.png)
 
-| Layer | Technology | Status |
+### Built-in Request Tester
+![ShadowAPI Request Tester Workbench](docs/images/request-tester.png)
+
+### Remote MCP Integration
+![ShadowAPI Remote MCP Integration](docs/images/mcp-integration.png)
+
+---
+
+## Architecture & Technology Stack
+
+- **Modular Monolith (`apps/api`):** One Express 5 + TypeScript application hosts both the authenticated management API and the public `/mock/:publicId/*` serving engine, organized into isolated domain modules (`auth`, `projects`, `endpoints`, `routes`, `scenarios`, `mock`, `quota`, `history`, `api-keys`, `cors`, `account`).
+- **Same-Origin Proxy Boundary (`apps/web`):** The browser communicates exclusively with Next.js 16, which proxies `/api/auth/*`, `/api/projects/*`, `/api/account`, and `/api/test-mock` to Express so session cookies stay first-party. In production (`NODE_ENV=production` or `VERCEL=1`), the auth proxy signs client-IP metadata with HMAC-SHA256 (`AUTH_PROXY_CLIENT_IP_SECRET`) for fail-closed Express verification and rate limiting. Public `/mock` traffic can call the Express origin directly.
+- **PostgreSQL & Drizzle ORM:** Better Auth owns the `auth` schema; ShadowAPI owns the `public` schema in the same PostgreSQL database (Neon in production). Drizzle Kit manages reviewed SQL migrations via a session-advisory-locked runner (`MIGRATIONS.md`).
+- **Remote MCP Service (`apps/mcp`):** Stateless Express 5 + `@modelcontextprotocol/sdk` service with zero direct database access. Validates `EdDSA` `at+jwt` tokens against JWKS and exchanges tokens via RFC 8693 to call `apps/api` over REST.
+
+| Layer | Technology | Deployment / Role |
 |---|---|---|
-| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS | Implemented public landing page (`/`), public documentation pages (`/docs`, `/docs/mcp`, committed in `d83c751`), auth pages (`/sign-up`, `/sign-in`, `/consent`), same-origin proxies (`/api/auth/*`, `/api/projects/*`, `/api/account`, `/api/test-mock`), and authenticated `(app)` workspace (`/dashboard`, `/endpoints`, `/endpoints/[endpointId]` with routes/scenarios/API keys/CORS/filtered history, `/tester`, `/settings` with account deletion); frontend refinement milestone (`fdd514d`..`415b7fd`) verified with 83 test files (907 tests) and `tsc` (production build and Playwright E2E-1 & E2E-2 were verified on `59baed9` and not re-run on `fdd514d`..`415b7fd`) |
-| Backend | Node.js (>= 22.9), Express 5, TypeScript | Implemented liveness (`GET /health`) and readiness (`GET /ready`) probes, Better Auth mounting, session middleware, project CRUD management endpoints (`{ project }` / `{ projects }` envelopes), authenticated account deletion cascade (`DELETE /api/account`), authenticated project monthly usage retrieval (`/api/projects/:projectId/usage`), endpoint management (creation, listing, retrieval, updating, deletion under `/api/projects/:projectId/endpoints` with `{ endpoint }` / `{ endpoints }` envelopes), per-endpoint CORS rule management (`/api/projects/:projectId/endpoints/:endpointId/cors`), per-endpoint API key management (`/api/projects/:projectId/endpoints/:endpointId/api-keys`), route path normalization, route CRUD (`POST`/`GET`/`PATCH`/`DELETE`), scenario CRUD (`GET`/`POST`/`PATCH`/`DELETE`) with prohibited response header rejection, atomic monthly quota admission (`apps/api/src/quota/`), best-effort asynchronous request history recording with shutdown draining (`apps/api/src/history/history.tracker.ts`, `apps/api/src/shutdown.ts`), authenticated request history retrieval (`GET /api/projects/:projectId/endpoints/:endpointId/history` rejecting blank numeric params), seven-day request history retention cleanup service and scheduler (`apps/api/src/history/history.retention.ts`), JSON 404 fallback for unknown `/api/*` routes, and public mock serving (`apps/api/src/mock/`) implementing route resolution, HTTP method matching, streaming request body parsing (1 MiB stream cap), conditional scenario evaluation (`mock.evaluator.ts`), artificial response delay (0–30,000 ms), failure simulation (`http_error`, `timeout`, `connection_reset`), monthly quota enforcement (HTTP 429), asynchronous history persistence, per-endpoint CORS runtime middleware & preflight handling, per-endpoint runtime API key authentication, prohibited & `Connection`-nominated response header filtering, and response dispatch under `/mock/:publicId/:path` |
-| Database | PostgreSQL, Drizzle ORM, Drizzle Kit | Implemented `auth`, `public`, and OAuth/JWKS schemas (migrations `0000`, `0001`, `0002`), runtime pool with graceful shutdown, and locked `db:migrate` runner |
-| Authentication | Better Auth 1.7.15 (self-hosted in Express) | Implemented backend mounting, `requireAuth` (session + delegated OAuth `at+jwt`), Google sign-in UI/config, OAuth 2.1 + RFC 8693 token exchange, PostgreSQL integration tests, and frontend client |
-| MCP Server | Express 5, `@modelcontextprotocol/sdk`, `jose` (`apps/mcp`) | Implemented and locally tested stateless Streamable HTTP MCP service with 14 tools, RFC 9728 metadata, RFC 8693 token exchange, and REST-only API boundary; deployed on Render and production-verified in VS Code Copilot with Google OAuth on 2026-12-27 (14/14 tools discovered, 14/14 tool types exercised, read-back persistence verified; broader security/OAuth edge-case/failure-mode testing pending) |
-| Deployment | Vercel (frontend), Render (API & MCP), Neon (PostgreSQL) | Deployed (`https://shadowapi-phi.vercel.app`, `https://shadowapi-yhav.onrender.com`, `https://shadowapi-mcp.onrender.com`, Neon PostgreSQL); initial smoke verification and Google OAuth MCP acceptance passed; broader security/failure-mode testing and remaining interactive web acceptance pending |
-| Testing | Vitest, Supertest, React Testing Library, Playwright | API 68 files / 2,004 tests, Web 83 files / 904+ tests, MCP 10 files / 92 tests, 6 Playwright E2E specs against production web build; GitHub Actions CI passed all 4 jobs on `main` commit `59d757a183abff703d7c6f0ec997ded811b18646` |
-| CI | GitHub Actions | Workflow (`.github/workflows/ci.yml`) runs `api`, `web`, `mcp`, and `e2e` with lint, typecheck, builds, tests, PostgreSQL service, migrations, migration drift check, E2E lint/typecheck, production-build E2E mode, timeouts, and SHA-pinned actions; verified passing on `59d757a183abff703d7c6f0ec997ded811b18646` |
-| Repository layout | npm workspace monorepo (`apps/web`, `apps/api`, `apps/mcp`) | Implemented |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS | Vercel (`https://shadowapi-phi.vercel.app`) — landing page, `/docs`, `/docs/mcp`, auth, management UI, `/tester` |
+| Backend API | Node.js (>= 22.9), Express 5, TypeScript | Render (`https://shadowapi-yhav.onrender.com`) — Better Auth, management REST API, `/mock` engine, retention scheduler |
+| MCP Server | Express 5, `@modelcontextprotocol/sdk`, `jose` | Render (`https://shadowapi-mcp.onrender.com/mcp`) — 14 OAuth 2.1 + RFC 8693 MCP tools |
+| Database | PostgreSQL 17, Drizzle ORM, Drizzle Kit | Neon PostgreSQL — `auth`, `public`, and OAuth/JWKS schemas |
+| Testing & CI | Vitest, Supertest, React Testing Library, Playwright, GitHub Actions | `api`, `web`, `mcp`, and `e2e` jobs with PostgreSQL 17 service container |
 
-See `DECISIONS.md` for the authoritative architectural decision records (ADR-001 through ADR-029).
+---
 
-## Development prerequisites
+## Testing & Production Verification
 
-- **Node.js >= 22.9.0** (declared in root `package.json` `engines`). The API scripts use Node's
-  built-in `--env-file-if-exists` flag, eliminating external dotenv dependencies.
-- npm (workspaces enabled).
-- Git.
-- Docker Engine and Docker Compose v2 for local PostgreSQL.
+### Implemented & Locally Tested vs. Production-Verified
+- **Automated Testing & CI (`cad67dc`):** GitHub Actions passed all four jobs (`api`, `web`, `mcp`, `e2e`) on commit `cad67dc`, covering ESLint 9 across all workspaces and `e2e/`, TypeScript typechecking, production builds, Drizzle migration drift checking, unit/integration suites (`68` API files / `2,004` tests, `83` Web files / `904+` tests, `10` MCP files / `92` tests), and `6/6` Playwright E2E specs in `E2E_WEB_MODE=production` (`auth-lifecycle`, `core-workflow`, `landing-mobile-nav`, `cors-workflow`, `authenticated-mobile-nav`, `route-lifecycle`). All core platform features (including API keys, CORS, quotas, and `30,000 ms` delay bounds) are implemented and covered by these local/CI suites.
 
-## Development setup
+### Production Acceptance Verification (2026-12-27)
+- **Service Smoke Checks:** Verified `200` on Vercel (`/`, `/docs/mcp`, `/sign-in`, `/api/auth/ok`, `/api/auth/get-session`), Render API (`/health`, `/ready` confirming Neon DB), OAuth/JWKS metadata (`/.well-known/oauth-authorization-server`, `/api/auth/jwks`), and Render MCP (`/health`, `/.well-known/oauth-protected-resource`, `401` challenge on `/mcp`).
+- **Standalone Web Google OAuth (Firefox):** Sign-in via `https://shadowapi-phi.vercel.app/sign-in` completed `/api/auth/callback/google`, redirected to `/dashboard`, and persisted the session across page refresh. *(Note: Chrome crashed with `SIGILL` on `accounts.google.com` on the test machine.)*
+- **Google OAuth MCP Acceptance:** VS Code Copilot discovered and exercised `14/14` MCP tools under Google OAuth with read-back persistence verified (`Google OAuth MCP Write Acceptance Test 2026-12-27`, project `96d24d0d-b552-435f-89cf-9eca9c296c50`); Google Antigravity discovered all 14 tools and successfully tested project listing and project details.
+- **Stage 1A & Stage 1B Failure-Simulation Acceptance (`Prod Failure Acceptance 2026-12-27`, `ep_u4ozRZITx6SQoBxjajFCaQ`):**
+  - `http_error` (`502`): `HTTP/2 502` with custom `x-failure-sim: http-error-502` header and JSON body (`0.366 s` direct `curl`; `171 ms` in `/tester` as `HTTP Error`).
+  - `timeout` (`504`): `HTTP/2 504` `Gateway Timeout` (`5.337 s` direct `curl`; `5,159 ms` in `/tester` as `HTTP Error` per `status >= 400` classification).
+  - `connection_reset`: Express recorded `statusCode: null` (`No response`) in `request_history`, while Render/Cloudflare's edge proxy returned `HTTP/2 502` (`content-length: 0`, no Express headers) in `0.577 s` direct `curl` and `219 ms` in `/tester` (3 origin hits observed from 2 probes).
+  - Artificial delay (`5,000 ms`): `HTTP/2 200` in `5.523 s` direct `curl` and `5,135 ms` (`Success`) in `/tester`.
+  - Read-back confirmed all 9 `request_history` entries and `9 / 10,000` monthly usage.
 
-### 1. Local PostgreSQL
+### Known Limitations & Remaining Checks
+- **Free-tier hosting latency:** Render Free spins down after 15 minutes idle (~1 min cold start) and Neon Free scales to zero after 5 minutes idle.
+- **Best-effort history:** Entries are written asynchronously and may be lost on crash or DB outage.
+- **Pending verification items:** `actionlint` validation on `.github/workflows/ci.yml`, `30,000 ms` max delay vs. host timeouts, signed client-IP forwarding across Vercel → Render, API-key/CORS production probes, broader OAuth edge cases/other MCP clients, and cleanup of the two temporary acceptance projects (`96d24d0d-b552-435f-89cf-9eca9c296c50` and `Prod Failure Acceptance 2026-12-27`) before final launch.
 
-The repository's Docker Compose setup runs a PostgreSQL instance with two databases:
-`shadowapi_dev` for development and `shadowapi_test` for integration tests.
+---
 
-Configure your local environment:
+## Local Development Setup
+
+### Prerequisites
+- **Node.js >= 22.9.0** (uses Node's built-in `--env-file-if-exists` flag)
+- **npm** (workspaces enabled)
+- **Docker Engine** and **Docker Compose v2** (for local PostgreSQL)
+
+### 1. Start Local PostgreSQL
+The repository's Docker Compose setup provisions `shadowapi_dev` (development) and `shadowapi_test` (integration tests):
+
 ```bash
 cp .env.example .env
-```
-Edit `.env` to set your private `POSTGRES_PASSWORD`.
-
-Start the database container:
-```bash
+# Edit .env to set POSTGRES_PASSWORD and BETTER_AUTH_SECRET (>= 32 UTF-8 bytes)
 docker compose up -d
-```
-
-Verify that the container is healthy:
-```bash
-docker compose ps
 docker compose exec postgres pg_isready -U shadowapi -d shadowapi_dev
 ```
 
-### 2. Install dependencies
+### 2. Install Dependencies
 
-From the repository root:
 ```bash
 npm install
 ```
 
-### 3. Run development servers
+### 3. Apply Database Migrations
 
-Start the backend API (Express; port **3001** by default):
 ```bash
-npm run dev:api
+npm run db:migrate --workspace=@shadowapi/api
 ```
 
-Start the frontend application (Next.js; port **3000** by default):
+### 4. Run Development Servers
+
 ```bash
+# Terminal 1 — Express API (default port 3001)
+npm run dev:api
+
+# Terminal 2 — Next.js Web App (default port 3000)
 npm run dev:web
 ```
 
-Verify the API liveness and readiness probes:
+Verify API liveness and readiness:
+
 ```bash
-curl http://localhost:3001/health
-# {"status":"ok","service":"shadowapi-api"}
-curl http://localhost:3001/ready
-# {"status":"ready"}
+curl http://localhost:3001/health   # {"status":"ok","service":"shadowapi-api"}
+curl http://localhost:3001/ready    # {"status":"ready"}
 ```
 
-### 4. Run tests, typecheck, and build
+### 5. Run Tests, Lint, Typecheck & Build
 
-Run all workspace unit/integration tests:
 ```bash
-npm test
+npm test              # Run all workspace unit & integration tests
+npm run test:e2e      # Run Playwright E2E suite (requires TEST_DATABASE_URL & BETTER_AUTH_SECRET)
+npm run lint          # Run ESLint 9 across workspaces and e2e/
+npm run typecheck     # Run TypeScript checks across workspaces and e2e/
+npm run build         # Build production bundles
 ```
 
-Run Playwright E2E authentication lifecycle tests (requires `TEST_DATABASE_URL` and `BETTER_AUTH_SECRET`):
-```bash
-npm run test:e2e
-```
+> **Test database safety:** Use only an approved, disposable test database. `TEST_DATABASE_URL` must end in `_test`, and remote test databases require `ALLOW_REMOTE_TEST_DATABASE=true`.
 
-Run TypeScript verification:
-```bash
-npm run typecheck
-```
+---
 
-Build production bundles:
-```bash
-npm run build
-```
-
-## Environment variables
+## Environment Variables
 
 | Variable | Used by | Description |
 |---|---|---|
@@ -195,26 +173,20 @@ npm run build
 | `POSTGRES_PASSWORD` | Docker Compose | Local PostgreSQL password in root `.env`. |
 | `POSTGRES_PORT` | Docker Compose | Optional host port; defaults to `5432`. |
 
-## Production environment contract
+---
 
-This section is the repository contract for environment values. It does not configure Render or
-Vercel directly, and live Render and Vercel dashboard settings are **not verified by this
-repository** even though the services are deployed.
+## Production Environment Contract
+
+This section is the repository contract for environment values. It does not configure Render or Vercel directly, and live Render and Vercel dashboard settings are **not verified by this repository** even though the services are deployed.
 
 ### Local development
 
-- Root `.env`: `NODE_ENV=development`, local `DATABASE_URL` and `TEST_DATABASE_URL`,
-  `BETTER_AUTH_URL=http://localhost:3000`, and a `BETTER_AUTH_SECRET` of at least 32 UTF-8 bytes
-  generated with `openssl rand -base64 32`.
+- Root `.env`: `NODE_ENV=development`, local `DATABASE_URL` and `TEST_DATABASE_URL`, `BETTER_AUTH_URL=http://localhost:3000`, and a `BETTER_AUTH_SECRET` of at least 32 UTF-8 bytes generated with `openssl rand -base64 32`.
 - `apps/web/.env.local`: `API_BASE_URL=http://127.0.0.1:3001`.
-- `AUTH_PROXY_CLIENT_IP_SECRET` is optional locally. Signed proxy authentication is disabled in
-  development and test.
-- The API development entry sets `NODE_ENV=development` only when it is absent. An explicit value
-  is never overridden.
+- `AUTH_PROXY_CLIENT_IP_SECRET` is optional locally. Signed proxy authentication is disabled in development and test.
+- The API development entry sets `NODE_ENV=development` only when it is absent. An explicit value is never overridden.
 - The template secret is a rejected placeholder. Replace it before starting the API.
-- The API test wrapper always sets `NODE_ENV=test`, so a local `.env` with `NODE_ENV=development`
-  cannot change test behavior. `npm start` is not the local development command; it requires
-  `NODE_ENV=production` and production-style secrets.
+- The API test wrapper always sets `NODE_ENV=test`, so a local `.env` with `NODE_ENV=development` cannot change test behavior. `npm start` is not the local development command; it requires `NODE_ENV=production` and production-style secrets.
 
 ### API on Render
 
@@ -237,8 +209,7 @@ Conditional (only if deploying under a shared custom parent domain, e.g. `app.ex
 
 Platform and deployment values:
 
-- `PORT` is normally supplied by Render. The application defaults to `3001` and binds the port it
-  receives. No repository deployment file sets this value.
+- `PORT` is normally supplied by Render. The application defaults to `3001` and binds the port it receives. No repository deployment file sets this value.
 - `TRUST_PROXY_HOPS` defaults to `0` (`false`, disabling Express `trust proxy`). In deployment, it must equal the real proxy hop count in front of Express. The correct Render value is **not verified** and must be confirmed against Render's actual proxy topology before deployment.
 
 Optional tuning and feature variables:
@@ -264,11 +235,7 @@ npm run db:migrate --workspace=@shadowapi/api
 
 Both the API runtime and `db:migrate` read `DATABASE_URL` (with `sslmode=verify-full` required for non-local hosts). Migration execution requires a **direct** Neon connection, never a transaction-mode connection pooler (`-pooler`). Because both read `DATABASE_URL`, the migration execution environment can supply a direct `DATABASE_URL` separately from the Render API runtime. The API runtime may use a pooled Neon connection only after staging verification confirms compatibility with `pg.Pool` startup parameters (`statement_timeout`, `idle_in_transaction_session_timeout`); pooled runtime compatibility is **not yet verified**. The full checklist, lock behavior, and recovery rules are in `MIGRATIONS.md`.
 
-Use `/health` as the recommended Render health-check path. It does not query PostgreSQL, so a
-database outage cannot restart the API. After deployment, check `/ready` once to confirm database
-connectivity. A bad `DATABASE_URL` can still start the process and pass `/health`; `/ready` is the
-database verification step. The actual Render health-check path is a dashboard setting and is not
-verified here.
+Use `/health` as the recommended Render health-check path. It does not query PostgreSQL, so a database outage cannot restart the API. After deployment, check `/ready` once to confirm database connectivity. The actual Render health-check path is a dashboard configuration and has not been independently verified.
 
 ### MCP on Render
 
@@ -310,176 +277,48 @@ Optional:
 
 - `NEXT_PUBLIC_APP_URL=https://shadowapi-phi.vercel.app` (explicit HTTPS frontend origin for OAuth continuation; falls back to `NEXT_PUBLIC_FRONTEND_URL` then `window.location.origin` in the browser).
 
-Do not set `DATABASE_URL`, `TEST_DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
-`GOOGLE_CLIENT_SECRET`, database tuning variables, `TRUST_PROXY_HOPS`, or `PORT` on Vercel. The web
-application does not read them.
-
-### Tests and CI
-
-The API tests use `TEST_DATABASE_URL` and `ALLOW_REMOTE_TEST_DATABASE`. The API test wrapper
-sets `NODE_ENV=test`, even when the root `.env` sets `development`. CI also sets `DATABASE_URL`,
-`BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` for the API job, and `API_BASE_URL` for the web job.
-The web production build runs
-with `NODE_ENV=production`, but runtime environment validation is skipped during the build phase.
-Runtime instrumentation validates when the Node.js server starts. If it fails, affected requests
-return HTTP 500; the process is not guaranteed to exit. Do not set `VERCEL=1` in CI unless the job
-also supplies a valid HTTPS API origin and proxy secret.
-
-Use only an approved, disposable test database. `TEST_DATABASE_URL` must end in `_test`, and remote
-test databases require `ALLOW_REMOTE_TEST_DATABASE=true`.
+Do not set `DATABASE_URL`, `TEST_DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_SECRET`, database tuning variables, `TRUST_PROXY_HOPS`, or `PORT` on Vercel. The web application does not read them.
 
 ### Secret rotation and matching
 
 `AUTH_PROXY_CLIENT_IP_SECRET` must be identical on Vercel and Render. To rotate it without downtime:
 
-1. Set the new value as `AUTH_PROXY_CLIENT_IP_SECRET` and keep the old value in
-   `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` on the API. Deploy the API.
+1. Set the new value as `AUTH_PROXY_CLIENT_IP_SECRET` and keep the old value in `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` on the API. Deploy the API.
 2. Update the Vercel web application to the new current secret. Deploy the web application.
 3. Remove `AUTH_PROXY_CLIENT_IP_PREVIOUS_SECRET` from the API after the web deployment is healthy.
 
-A mismatch fails closed: the API rejects signed authentication requests. Never reuse the Better
-Auth secret or proxy secret across environments.
+A mismatch fails closed: the API rejects signed authentication requests. Never reuse the Better Auth secret or proxy secret across environments.
 
-### PostgreSQL environment warning
+### Tests and CI environment behavior
 
-Configure `DATABASE_URL` explicitly. Do not set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, or
-`PGDATABASE` in the deployment environment. The API requires a host in the URL, but unrelated `PG*`
-variables can still influence `pg` connections and make the effective target differ from the URL.
+- The API test wrapper forces `NODE_ENV=test` regardless of `.env`; `TEST_DATABASE_URL` must end in `_test`, and remote test databases require `ALLOW_REMOTE_TEST_DATABASE=true` (plus `sslmode=verify-full`).
+- CI sets `DATABASE_URL`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` for the API job, and `API_BASE_URL` for the Web job.
+- The Next.js production build runs with `NODE_ENV=production` and skips runtime environment validation during build; runtime instrumentation validates at server start (failing requests with HTTP 500 if invalid). Never set `VERCEL=1` in CI unless the job also supplies a valid HTTPS `API_BASE_URL` and `AUTH_PROXY_CLIENT_IP_SECRET`.
 
-Database URLs are validated at startup, before the connection pool exists. A non-local host must
-carry exactly one `sslmode=verify-full`; `localhost` and `127.0.0.1` are exempt so local Docker
-development works without TLS. An IPv6 literal host such as `[::1]` is rejected, because `pg`
-passes the bracketed form to the resolver and the connection fails. The host must be in the URL
-authority and cannot be empty:
-`?host=`, `?port=`, `?statement_timeout=`, and `?idle_in_transaction_session_timeout=` are
-rejected because `pg` lets URL parameters override the pool configuration, and an empty-authority
-URL would otherwise fall back to `PGHOST`.
+### Database URL validation, pool & connection-loss handling
 
-### Database connections
+- **PostgreSQL URL validation:** Validated at startup before the pool exists. Non-local hosts require `sslmode=verify-full` (`localhost` and `127.0.0.1` are exempt; bracketed IPv6 `[::1]` is rejected). Host must appear in the URL authority, `?host=`, `?port=`, `?statement_timeout=`, and `?idle_in_transaction_session_timeout=` are rejected, and `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` must not be set alongside `DATABASE_URL`.
+- **Single process-wide pool:** One `pg` pool serves Drizzle and Better Auth (`connectionTimeoutMillis` `10000`, `statement_timeout` `15000`, `idle_in_transaction_session_timeout` `30000`, `max` `10` up to `50`, `idleTimeoutMillis` `30000`, `application_name` `shadowapi-api`). Idle client errors log the SQLSTATE or socket code only and let `pg-pool` recover without exiting or closing the pool.
+- **Connection-loss & HTTP `503` classification (`apps/api/src/db/errors.ts`):** Unreachable/restarting/slot-exhausted/dropped-socket errors (SQLSTATE class `08`, `57P01`/`57P02`/`57P03`, `53300` with server `severity`, Node socket/DNS codes with `syscall`/`errno`, dual-stack `AggregateError`, and codeless `pg` connection-loss/timeout wrappers) return HTTP `503` (`{"error":"Service Unavailable","message":"Database temporarily unavailable"}`). Constraint violations, invalid SQL, statement timeouts (`57014`), serialization failures, and programming errors return generic `500` without leaking details.
 
-One process-wide `pg` pool serves Drizzle and Better Auth. It is built from validated settings:
-`connectionTimeoutMillis` (default `10000`), server-side `statement_timeout` (default `15000`) and
-`idle_in_transaction_session_timeout` (default `30000`), `max` (default `10`, capped at `50`),
-`idleTimeoutMillis` `30000`, and `application_name` `shadowapi-api`. Keeping
-`idle_in_transaction_session_timeout` finite stops a leaked transaction from holding a pooled
-connection indefinitely, and `statement_timeout` bounds a single query server-side. All of them are
-read before the pool exists, so an invalid value stops startup without leaving a pool behind.
+### Health probes, request IDs & structured logging
 
-An idle pooled connection can fail independently of any request (server restart, network drop,
-terminated backend). The pool logs such an error with its SQLSTATE or socket code only — never the
-URL, credentials, host, query, or statement — and lets `pg-pool` discard that connection and open a
-new one. It does not exit the process, close the pool, or reconnect manually.
+- **Health, readiness & graceful shutdown:** `GET /health` (liveness, no DB query) returns `200` `{"status":"ok","service":"shadowapi-api"}` and is the recommended Render health-check path so a DB outage does not restart the API. `GET /ready` (readiness) runs `SELECT 1` on the shared pool with a fixed `2,000 ms` deadline, returning `200` `{"status":"ready"}` or `503` `{"status":"not_ready"}` (`Cache-Control: no-store`, concurrent checks share one in-flight query, timed-out queries destroy the connection rather than returning it to the pool, and only state changes are logged with SQLSTATE/socket code). On `SIGINT` or `SIGTERM`, graceful shutdown stops background jobs, closes the HTTP server, drains pending request-history writes, and closes the PostgreSQL pool; if shutdown exceeds its configured deadline, the process is forcefully terminated with exit code `1`.
+- **Request ID validation & correlation:** Incoming `X-Request-Id` is reused only if it matches `^[A-Za-z0-9._-]{1,128}$`; otherwise `crypto.randomUUID()` is generated. Attached to `req.id` and returned in `X-Request-Id` on all success and error responses (`404`, `413`, `429`, `500`, `503`), strictly for correlation (never auth, rate limiting, or routing).
+- **Structured logging & redaction (`apps/api/src/logging/`):** Single-line JSON (`time`, `level`, `service`, `event`, `requestId`), `debug`/`info`/`warn` to stdout and `error` to stderr, gated by `LOG_LEVEL` (default `info`). `request_completed` logs method, percent-decoded + redacted path (without query string), status, and duration (`/health` skipped; aborted requests logged once with `aborted: true`). Unexpected request errors emit `request_failed` with the request ID, error name, redacted message, and server-side stack trace; database-unavailable errors emit `database_unavailable` with only the SQLSTATE or socket code. Structural redaction hides sensitive keys (`authorization`, `cookie`, `set-cookie`, `password`, `token`, `secret`, `apiKey`, `x-api-key`, `databaseUrl`) at any depth, regex scrubbing masks PostgreSQL URLs, URL credentials, Bearer tokens, `sh_live_`/`sk_live_` keys, JWTs, and `password=`/`token=` assignments, and bodies, headers, cookies, query strings, API keys, and IPs are never logged. Stack traces, SQL, database credentials, host information, and sensitive error details are never returned to clients.
 
-A request that fails because the database is unreachable, restarting, out of connection slots, or
-whose socket was lost returns HTTP `503` with
-`{ "error": "Service Unavailable", "message": "Database temporarily unavailable" }`. The
-classification lives in `apps/api/src/db/errors.ts` and recognizes SQLSTATE class `08`,
-`57P01`/`57P02`/`57P03`, and `53300` (only from errors carrying the server's `severity` field),
-Node socket/DNS codes such as `ECONNREFUSED`, `ECONNRESET`, and `ETIMEDOUT` (only when Node attached
-`syscall`/`errno`), the dual-stack `AggregateError` Node 22 raises when every resolved address fails,
-and pg's codeless connection-loss errors, including the pg-pool
-`Connection terminated due to connection timeout` wrapper, `timeout expired`, and
-`Connection terminated unexpectedly`.
-Constraint violations, invalid SQL, statement timeouts (`57014`), serialization failures, and
-programming errors keep the generic `500` (`{ "error": "Internal Server Error", "message": "An
-unexpected error occurred" }`); no error detail, SQL, host, or credential is returned or retried.
-
-### Health and readiness probes
-
-`GET /health` is a liveness probe. It does not touch PostgreSQL or any other dependency and returns
-HTTP `200` with `{"status":"ok","service":"shadowapi-api"}` while the process runs, including
-during a database outage. `GET /ready` is a readiness probe. It runs `SELECT 1` on the same
-process-wide pool with a fixed 2,000 ms deadline that covers connection acquisition and query
-execution. It returns HTTP `200` with `{"status":"ready"}` when the database answers, and HTTP
-`503` with `{"status":"not_ready"}` when the check fails or no probe is configured. Both responses
-set `Cache-Control: no-store`, and neither exposes a SQLSTATE, host, URL, SQL, or driver message.
-
-If the deadline expires before a pooled connection is acquired, the HTTP response is sent at once
-and a connection that arrives later is released without running a query. If the query itself
-exceeds the deadline, that connection is destroyed instead of being returned to the pool with work
-still outstanding. Concurrent readiness requests share one in-flight check. Only readiness state
-changes are logged, with the SQLSTATE or socket code only.
-
-Use `/health` as the Render health-check path so a database outage cannot restart the API or block
-a deploy; use `/ready` for an external monitor or load balancer. No deployment configuration is
-stored in this repository.
-
-Migrations run separately with `npm run db:migrate --workspace=@shadowapi/api` and are never part of
-API startup. The runner holds a session advisory lock, so only one migration process can run at a
-time; see `MIGRATIONS.md` for the workflow and recovery guidance. Graceful shutdown
-(`SIGINT`/`SIGTERM`) stops background jobs, closes the HTTP server, drains pending history work, and
-closes the single pool with `pool.end()`; only a shutdown stuck past the deadline forces
-`process.exit(1)`.
-
-### Structured logging and request correlation
-
-The API writes one JSON object per line, using no logging dependency. The implementation is in
-`apps/api/src/logging/`. Every record carries `time`, `level`, `service` (`shadowapi-api`), `event`,
-`requestId` when one is available, and the fields supplied for that event. `debug`, `info`, and
-`warn` go to stdout; `error` goes to stderr. `LOG_LEVEL` sets the minimum level (`debug`, `info`,
-`warn`, or `error`; default `info`). An invalid value fails startup validation, and the error message
-names the variable only.
-
-Request correlation:
-
-- Every request gets an ID. An incoming `X-Request-Id` is reused only when it matches
-  `^[A-Za-z0-9._-]{1,128}$`; otherwise a UUID is generated with `crypto.randomUUID()`. Duplicate,
-  blank, oversized, and control-character values are replaced.
-- The ID is attached to `req.id` and returned in the `X-Request-Id` response header on success and
-  error responses, including `404`, `413`, `429`, `500`, and `503`.
-- The ID is for correlation only. It never affects authentication, authorization, rate limiting,
-  routing, or trust.
-
-One `request_completed` record is written per request with the request ID, HTTP method, path without
-its query string, status code, and duration in milliseconds. The path is percent-decoded for the log
-and then redacted, so an encoded credential is hidden even when another part of the path is malformed.
-Malformed escapes stay literal. The request URL used for routing is never changed. `/health` is skipped
-to keep health-check traffic out of the logs. An aborted connection is recorded once with `aborted: true`.
-
-Redaction policy:
-
-- The value of a sensitive key (`authorization`, `cookie`, `set-cookie`, `password`, `token`,
-  `secret`, `apiKey`, `x-api-key`, `databaseUrl`, and similar) becomes `[REDACTED]` at any nesting
-  depth.
-- Free-text fields are scrubbed for PostgreSQL connection URLs, URL credentials, bearer tokens,
-  `sh_live_`/`sk_live_` style API keys, JSON Web Tokens, and `password=`/`token=` style assignments.
-- Request bodies, response bodies, headers, cookies, query strings, API keys, and IP addresses must
-  never be logged. Redaction is a safety net, not permission, and it cannot detect every possible
-  secret format.
-
-An unexpected request error writes `request_failed` with the request ID, error name, redacted message,
-and a server-side stack trace. A database-unavailable error keeps the `503` response and writes
-`database_unavailable` with the SQLSTATE or socket code only — never the driver message, host, URL, or
-SQL. Client responses stay generic: no stack trace, error message, SQL, host, or credential is
-returned.
-
-## Testing status
-
-**Latest CI verification (`main` commit `59d757a183abff703d7c6f0ec997ded811b18646`):**
-- GitHub Actions CI passed all four jobs (`api`, `web`, `mcp`, and `e2e`) on commit `59d757a183abff703d7c6f0ec997ded811b18646`, running ESLint 9 across all workspaces and `e2e/`, TypeScript typechecking, production builds, Drizzle migration drift check, unit/integration suites, and all 6 Playwright specs (`E2E_WEB_MODE=production`). Historical CI run #23 also passed all four jobs on commit `67960c1`.
-
-## Current status and limitations
-
-- **Implementation, local testing, deployment, and production verification status:**
-  - **Deployed services:** Next.js web application on Vercel (`https://shadowapi-phi.vercel.app`), Express REST API on Render (`https://shadowapi-yhav.onrender.com`), MCP server on Render (`https://shadowapi-mcp.onrender.com`), and PostgreSQL on Neon.
-  - **Production verification status:** Initial production smoke verification, Google OAuth MCP acceptance in VS Code Copilot (14/14 tools discovered & exercised), standalone production Google OAuth in Firefox (`https://shadowapi-phi.vercel.app/sign-in` -> `/api/auth/callback/google` -> `/dashboard` with post-refresh session persistence), and Stage 1A/1B failure-simulation acceptance (`502` `http_error`, `504` `timeout`, `connection_reset`, and `5,000 ms` `delayMs` via direct Render API and Web `/tester`) passed on 2026-12-27, with 9 request-history entries and monthly usage accounting (9 / 10,000) verified. Temporary acceptance projects (`96d24d0d-b552-435f-89cf-9eca9c296c50` and `Prod Failure Acceptance 2026-12-27`) remain in production pending final cleanup.
-  - **Public documentation routes (`/docs`, `/docs/mcp`):** Implemented, locally tested, and committed/pushed in `d83c751`.
-  - **Pending hardening items:** `actionlint` validation, broader production security/OAuth edge-case testing, `30,000 ms` delay boundary vs. host timeouts, signed client-IP forwarding across Vercel → Render, API-key/CORS production probes, and temporary test-project cleanup remain pending.
-  - **Request history is best-effort:** Entries are recorded asynchronously and may be lost on crash or DB failure.
-  - **Free-tier hosting constraints:** Render Free cold-start latency (~1 min after 15 min idle) and Neon scale-to-zero latency are noted limitations to be reassessed before public launch.
+---
 
 ## Documentation
 
-- Local web documentation routes (when running `apps/web`):
-  - `/docs` — Public product documentation (`apps/web/src/app/docs/page.tsx`).
-  - `/docs/mcp` — Public remote MCP integration documentation (`apps/web/src/app/docs/mcp/page.tsx`).
-- `apps/mcp/README.md` — Remote MCP service setup, environment configuration, and tool summary.
-- `PRODUCT_BRIEF.md` — Product requirements, workflow, and limits.
-- `ROADMAP.md` — Phased implementation plan and exit criteria.
-- `PROJECT_STATUS.md` — Evidence-based implementation status and verified accomplishments.
-- `DECISIONS.md` — Architecture Decision Records (ADR-001 through ADR-029).
-- `MIGRATIONS.md` — Migration runbook: local, CI, and production workflow, lock behavior, schema
-  change guidelines, and recovery.
+- **Hosted Documentation:** [`/docs`](https://shadowapi-phi.vercel.app/docs) and [`/docs/mcp`](https://shadowapi-phi.vercel.app/docs/mcp)
+- **Repository Docs:**
+  - [PRODUCT_BRIEF.md](PRODUCT_BRIEF.md) — Product requirements, workflow, and limits
+  - [ROADMAP.md](ROADMAP.md) — Phased implementation plan and exit criteria
+  - [PROJECT_STATUS.md](PROJECT_STATUS.md) — Evidence-based implementation and production verification status
+  - [DECISIONS.md](DECISIONS.md) — Architecture Decision Records (ADR-001 through ADR-030)
+  - [MIGRATIONS.md](MIGRATIONS.md) — Migration runbook, advisory lock behavior, and recovery guidance
+  - [apps/mcp/README.md](apps/mcp/README.md) — Remote MCP service setup, environment configuration, and tool summary
 
 ## License
 
