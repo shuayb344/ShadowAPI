@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MCP_CLIENT_COMPATIBILITY,
+  MCP_DOCS_EXAMPLES,
   MCP_DOCS_GROUPS,
   MCP_DOCS_LIMITS,
   MCP_DOCS_SECTIONS,
   MCP_SCOPES,
   MCP_TOOLS,
+  MCP_TROUBLESHOOTING_GUIDE,
 } from "../mcp-docs-content";
 
 describe("mcp-docs-content metadata", () => {
@@ -79,6 +82,9 @@ describe("mcp-docs-content metadata", () => {
   });
 
   it("matches verified MCP limits and defaults", () => {
+    expect(MCP_DOCS_LIMITS.hostedMcpUrl).toBe(
+      "https://shadowapi-mcp.onrender.com/mcp",
+    );
     expect(MCP_DOCS_LIMITS.mcpEndpointPath).toBe("/mcp");
     expect(MCP_DOCS_LIMITS.metadataEndpointPath).toBe(
       "/.well-known/oauth-protected-resource",
@@ -92,5 +98,38 @@ describe("mcp-docs-content metadata", () => {
     expect(MCP_DOCS_LIMITS.defaultMaxBodyBytes).toBe(4_194_304);
     expect(MCP_DOCS_LIMITS.scopeCount).toBe(9);
     expect(MCP_DOCS_LIMITS.toolCount).toBe(14);
+  });
+
+  it("classifies all five MCP clients consistently as Configuration guide, documents Antigravity testing details, and includes 401/403/429 troubleshooting", () => {
+    expect(MCP_CLIENT_COMPATIBILITY).toHaveLength(5);
+    expect(
+      MCP_CLIENT_COMPATIBILITY.map((c) => ({
+        client: c.client,
+        classification: c.classification,
+      })),
+    ).toEqual([
+      { client: "VS Code GitHub Copilot", classification: "Configuration guide" },
+      { client: "Claude Desktop", classification: "Configuration guide" },
+      { client: "Claude Code", classification: "Configuration guide" },
+      { client: "OpenAI Codex", classification: "Configuration guide" },
+      { client: "Google Antigravity", classification: "Configuration guide" },
+    ]);
+
+    const antigravity = MCP_CLIENT_COMPATIBILITY.find(
+      (c) => c.client === "Google Antigravity",
+    );
+    expect(antigravity?.summary).toContain("~/.gemini/config/mcp_config.json");
+    expect(antigravity?.summary).toContain("OAuth authentication");
+    expect(antigravity?.summary).toContain("14 tools");
+    expect(antigravity?.summary).toContain("listing projects");
+    expect(antigravity?.summary).toContain("detailed project information");
+    expect(MCP_DOCS_EXAMPLES.antigravityConfig).toContain(
+      "~/.gemini/config/mcp_config.json",
+    );
+
+    const issuesText = MCP_TROUBLESHOOTING_GUIDE.map((t) => t.issue).join(" ");
+    expect(issuesText).toContain("401");
+    expect(issuesText).toContain("403");
+    expect(issuesText).toContain("429");
   });
 });

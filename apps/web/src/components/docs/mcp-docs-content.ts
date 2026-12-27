@@ -147,6 +147,7 @@ export const MCP_DOCS_SECTIONS: readonly McpDocsSectionMeta[] = [
  * sourced from `apps/mcp/src` and `apps/api/src/auth`.
  */
 export const MCP_DOCS_LIMITS = {
+  hostedMcpUrl: "https://shadowapi-mcp.onrender.com/mcp",
   mcpEndpointPath: "/mcp",
   metadataEndpointPath: "/.well-known/oauth-protected-resource",
   healthEndpointPath: "/health",
@@ -326,13 +327,104 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   },
 ];
 
+export interface McpClientCompatibilityEntry {
+  client: string;
+  classification: "Configuration guide";
+  summary: string;
+}
+
+export const MCP_CLIENT_COMPATIBILITY: readonly McpClientCompatibilityEntry[] =
+  [
+    {
+      client: "VS Code GitHub Copilot",
+      classification: "Configuration guide",
+      summary:
+        "Configure ShadowAPI as a remote Streamable HTTP server in .vscode/mcp.json using OAuth 2.1 with PKCE and CIMD.",
+    },
+    {
+      client: "Claude Desktop",
+      classification: "Configuration guide",
+      summary:
+        "Add ShadowAPI as a remote custom connector using Streamable HTTP and OAuth 2.1 with PKCE and CIMD.",
+    },
+    {
+      client: "Claude Code",
+      classification: "Configuration guide",
+      summary:
+        "Add ShadowAPI as an HTTP MCP server via the Claude Code CLI using OAuth 2.1 with PKCE and CIMD.",
+    },
+    {
+      client: "OpenAI Codex",
+      classification: "Configuration guide",
+      summary:
+        "Configure ShadowAPI as a remote HTTP MCP server in ~/.codex/config.toml using OAuth 2.1 with PKCE and CIMD.",
+    },
+    {
+      client: "Google Antigravity",
+      classification: "Configuration guide",
+      summary:
+        "Configure ShadowAPI as a remote HTTP MCP server in ~/.gemini/config/mcp_config.json using OAuth 2.1 with PKCE and CIMD. Successfully tested against the hosted endpoint with OAuth authentication, discovery of all 14 tools, listing projects, and retrieving detailed project information.",
+    },
+  ];
+
+export interface McpTroubleshootingEntry {
+  issue: string;
+  symptom: string;
+  resolution: string;
+}
+
+export const MCP_TROUBLESHOOTING_GUIDE: readonly McpTroubleshootingEntry[] = [
+  {
+    issue: "401 Unauthorized (token missing, expired, or invalid)",
+    symptom:
+      "HTTP 401 with WWW-Authenticate Bearer challenge on /mcp, or client reports expired/invalid MCP access token.",
+    resolution:
+      "Verify the client completed OAuth 2.1 + PKCE against the discovered authorization server (not a static PAT or API key). Default MCP access tokens expire after 600 seconds; re-authenticate in the client if expired.",
+  },
+  {
+    issue: "403 Forbidden / insufficient_scope",
+    symptom:
+      "Tool call fails with error: \"insufficient_scope\" and requiredScope (e.g., scenarios:write).",
+    resolution:
+      "The MCP token is valid, but the required resource scope was not approved during /consent. Re-authorize the connection and approve all requested scopes.",
+  },
+  {
+    issue: "429 Too Many Requests (rate limit exceeded)",
+    symptom:
+      "MCP server HTTP 429 with a Retry-After header and { error: \"too_many_requests\" }, or an upstream REST API/tool execution rate-limit error that may include retryAfterSeconds.",
+    resolution:
+      "Wait for the Retry-After header or retryAfterSeconds duration before retrying. Defaults are 120 req/min/IP and 300 req/min/user on apps/mcp, plus upstream management API limits.",
+  },
+  {
+    issue: "CIMD & Dynamic Client Registration (DCR) errors",
+    symptom:
+      "Client fails during OAuth registration with \"registration_not_supported\" or client metadata errors.",
+    resolution:
+      "DCR is disabled on ShadowAPI. Use a client that supports Client ID Metadata Documents (CIMD, mcp-2026-07-28) and ensure its client_id URL serves valid HTTPS metadata.",
+  },
+  {
+    issue: "Browser sign-in, /consent, or callback failures",
+    symptom:
+      "Browser login stalls, consent is rejected, or local/hosted OAuth callback fails to return to the client.",
+    resolution:
+      "Complete sign-in at /sign-in and approve scopes on /consent in the same browser session, and ensure the client's loopback/HTTPS redirect URI matches its CIMD metadata.",
+  },
+  {
+    issue: "Tool discovery (initialize / tools/list) failures",
+    symptom:
+      "Client connects to /mcp but fails to list the 14 tools.",
+    resolution:
+      "Confirm the client uses Streamable HTTP (POST /mcp) rather than stdio or legacy SSE-only transport, and check GET /health and GET /.well-known/oauth-protected-resource.",
+  },
+];
+
 export const MCP_DOCS_EXAMPLES = {
-  protectedResourceDiscovery: `curl -i https://<your-mcp-host>/.well-known/oauth-protected-resource`,
+  protectedResourceDiscovery: `curl -i https://shadowapi-mcp.onrender.com/.well-known/oauth-protected-resource`,
 
   protectedResourceResponse: `{
   "resource": "https://shadowapi-mcp.onrender.com/mcp",
   "authorization_servers": [
-    "https://<your-auth-host>"
+    "https://shadowapi-yhav.onrender.com"
   ],
   "scopes_supported": [
     "projects:read",
@@ -348,7 +440,32 @@ export const MCP_DOCS_EXAMPLES = {
   "bearer_methods_supported": ["header"]
 }`,
 
-  remoteEndpointUrl: `https://<your-mcp-host>/mcp`,
+  remoteEndpointUrl: `https://shadowapi-mcp.onrender.com/mcp`,
+
+  vscodeMcpConfig: `// .vscode/mcp.json
+{
+  "servers": {
+    "shadowapi": {
+      "type": "http",
+      "url": "https://shadowapi-mcp.onrender.com/mcp"
+    }
+  }
+}`,
+
+  claudeCodeCommand: `claude mcp add --transport http shadowapi https://shadowapi-mcp.onrender.com/mcp`,
+
+  codexConfig: `# ~/.codex/config.toml
+[mcp_servers.shadowapi]
+url = "https://shadowapi-mcp.onrender.com/mcp"`,
+
+  antigravityConfig: `// ~/.gemini/config/mcp_config.json
+{
+  "mcpServers": {
+    "shadowapi": {
+      "url": "https://shadowapi-mcp.onrender.com/mcp"
+    }
+  }
+}`,
 
   paginationInput: `{
   "limit": 25,

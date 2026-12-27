@@ -6,12 +6,14 @@ import { DocsCallout } from "../../../components/docs/DocsCallout";
 import { DocsCodeBlock } from "../../../components/docs/DocsCodeBlock";
 import { DocsSidebar } from "../../../components/docs/DocsSidebar";
 import {
+  MCP_CLIENT_COMPATIBILITY,
   MCP_DOCS_EXAMPLES,
   MCP_DOCS_GROUPS,
   MCP_DOCS_LIMITS,
   MCP_DOCS_SECTIONS,
   MCP_SCOPES,
   MCP_TOOLS,
+  MCP_TROUBLESHOOTING_GUIDE,
 } from "../../../components/docs/mcp-docs-content";
 import { PublicFooter } from "../../../components/public/PublicFooter";
 import { PublicHeader } from "../../../components/public/PublicHeader";
@@ -149,16 +151,70 @@ export default function McpDocsPage() {
                     ).
                   </li>
                 </ul>
-                <DocsCallout variant="note" title="Hosted Client Testing Status">
+                <DocsCallout variant="note" title="Client Compatibility & Protocol Support">
                   <p>
-                    The MCP server is deployed on Render, and the OAuth 2.1
-                    flow and RFC 8693 token exchange are implemented and verified
-                    in automated unit and two-server integration tests. Live
-                    hosted interoperability testing with external clients (such as
-                    Claude Desktop, Cursor, VS Code, Windsurf, ChatGPT, and CLI
-                    agents) remains unverified until tested.
+                    ShadowAPI&apos;s remote MCP server is deployed on Render at{" "}
+                    <code className="type-code text-foreground">
+                      {MCP_DOCS_LIMITS.hostedMcpUrl}
+                    </code>{" "}
+                    and verified across automated unit, Streamable HTTP, and
+                    two-server OAuth 2.1 + PKCE + CIMD + RFC 8693 integration
+                    tests. Configuration guides for compatible MCP clients are
+                    provided below.
                   </p>
                 </DocsCallout>
+
+                <div className="space-y-3 pt-2">
+                  <h3 className="type-card-title text-foreground">
+                    Client Support &amp; Setup Guides
+                  </h3>
+                  <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">
+                    {MCP_CLIENT_COMPATIBILITY.map((entry) => (
+                      <li key={entry.client}>
+                        <strong className="font-semibold text-foreground">
+                          {entry.client} — {entry.classification}:
+                        </strong>{" "}
+                        {entry.summary}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="space-y-3 pt-2">
+                  <h3 className="type-card-title text-foreground">
+                    Unsupported Clients &amp; Authentication Flows
+                  </h3>
+                  <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
+                    <li>
+                      <strong className="font-semibold text-foreground">
+                        stdio-only clients:
+                      </strong>{" "}
+                      ShadowAPI only exposes remote stateless Streamable HTTP at{" "}
+                      <code className="type-code text-foreground">/mcp</code>.
+                    </li>
+                    <li>
+                      <strong className="font-semibold text-foreground">
+                        Static bearer tokens, PATs, or API keys:
+                      </strong>{" "}
+                      <code className="type-code text-foreground">/mcp</code>{" "}
+                      rejects static tokens and requires OAuth 2.1{" "}
+                      <code className="type-code text-foreground">at+jwt</code>{" "}
+                      tokens.
+                    </li>
+                    <li>
+                      <strong className="font-semibold text-foreground">
+                        Clients without CIMD support or interactive browser
+                        sign-in:
+                      </strong>{" "}
+                      Dynamic Client Registration (DCR) is disabled, so clients
+                      that cannot use CIMD or complete browser{" "}
+                      <code className="type-code text-foreground">/sign-in</code>{" "}
+                      and{" "}
+                      <code className="type-code text-foreground">/consent</code>{" "}
+                      cannot authenticate.
+                    </li>
+                  </ul>
+                </div>
               </section>
 
               {/* 3. Connection & Discovery */}
@@ -204,6 +260,49 @@ export default function McpDocsPage() {
                   code={MCP_DOCS_EXAMPLES.protectedResourceResponse}
                   label="json"
                 />
+
+                <div className="space-y-3 pt-2">
+                  <h3 className="type-card-title text-foreground">
+                    Client Configuration Guides
+                  </h3>
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    Configure your client to connect to the hosted Streamable
+                    HTTP endpoint{" "}
+                    <code className="type-code text-foreground">
+                      {MCP_DOCS_LIMITS.hostedMcpUrl}
+                    </code>
+                    :
+                  </p>
+                  <DocsCodeBlock
+                    code={MCP_DOCS_EXAMPLES.vscodeMcpConfig}
+                    label="VS Code GitHub Copilot (.vscode/mcp.json)"
+                  />
+                  <DocsCodeBlock
+                    code={MCP_DOCS_EXAMPLES.claudeCodeCommand}
+                    label="Claude Code CLI"
+                  />
+                  <DocsCodeBlock
+                    code={MCP_DOCS_EXAMPLES.codexConfig}
+                    label="OpenAI Codex (~/.codex/config.toml)"
+                  />
+                  <DocsCodeBlock
+                    code={MCP_DOCS_EXAMPLES.antigravityConfig}
+                    label="Google Antigravity (~/.gemini/config/mcp_config.json)"
+                  />
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    <strong className="font-semibold text-foreground">
+                      Claude Desktop:
+                    </strong>{" "}
+                    Add{" "}
+                    <code className="type-code text-foreground">
+                      {MCP_DOCS_LIMITS.hostedMcpUrl}
+                    </code>{" "}
+                    as a remote custom connector in Settings rather than a
+                    local <code className="type-code text-foreground">stdio</code>{" "}
+                    entry, then complete OAuth sign-in and consent when
+                    prompted.
+                  </p>
+                </div>
               </section>
 
               {/* 4. Authentication, CIMD & Consent */}
@@ -588,6 +687,44 @@ export default function McpDocsPage() {
                     ms for management REST API calls.
                   </li>
                 </ul>
+
+                <div className="space-y-3 pt-4">
+                  <h3 className="type-card-title text-foreground">
+                    OAuth &amp; Connection Troubleshooting
+                  </h3>
+                  <div className="overflow-x-auto border border-border bg-surface">
+                    <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
+                      <thead className="border-b border-border bg-surface-elevated">
+                        <tr>
+                          <th className="px-4 py-2.5 font-display text-xs font-semibold text-foreground">
+                            Issue
+                          </th>
+                          <th className="px-4 py-2.5 font-display text-xs font-semibold text-foreground">
+                            Symptom
+                          </th>
+                          <th className="px-4 py-2.5 font-display text-xs font-semibold text-foreground">
+                            Resolution
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {MCP_TROUBLESHOOTING_GUIDE.map((item) => (
+                          <tr key={item.issue}>
+                            <td className="px-4 py-2.5 align-top font-medium text-foreground">
+                              {item.issue}
+                            </td>
+                            <td className="px-4 py-2.5 align-top text-xs leading-relaxed text-muted-foreground">
+                              {item.symptom}
+                            </td>
+                            <td className="px-4 py-2.5 align-top text-xs leading-relaxed text-muted-foreground">
+                              {item.resolution}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </section>
 
               {/* 10. Limitations & Deferred Features */}
@@ -602,13 +739,14 @@ export default function McpDocsPage() {
                 />
                 <DocsCallout
                   variant="limitation"
-                  title="Deferred & Unverified Capabilities"
+                  title="Transport & Authentication Boundaries"
                 >
                   <p>
-                    Remote Streamable HTTP + OAuth 2.1 + PKCE + CIMD is
-                    implemented, locally tested, and deployed on Render, while
-                    live external client interoperability testing remains
-                    unverified until tested.
+                    ShadowAPI exposes remote Streamable HTTP with OAuth 2.1 +
+                    PKCE + CIMD on Render. Local{" "}
+                    <code className="type-code text-foreground">stdio</code>{" "}
+                    transport, static personal access tokens, and Dynamic Client
+                    Registration are not supported.
                   </p>
                 </DocsCallout>
                 <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">

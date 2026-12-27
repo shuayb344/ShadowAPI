@@ -2,7 +2,7 @@
 
 Remote Model Context Protocol (MCP) server for ShadowAPI, providing authenticated access to ShadowAPI management operations over stateless Streamable HTTP without direct database access.
 
-> **Status:** Implemented, locally verified (including two-server E2E integration against `shadowapi_test`), and deployed on Render (`https://shadowapi-mcp.onrender.com`, backed by `https://shadowapi-yhav.onrender.com`). Production smoke verification passed for `/health`, `/.well-known/oauth-protected-resource`, and `/mcp` `401` challenge discovery; **live hosted browser-to-MCP client interoperability testing remains pending manual verification.**
+> **Status:** Implemented, locally verified (including two-server E2E integration against `shadowapi_test`), and deployed on Render (`https://shadowapi-mcp.onrender.com`, backed by `https://shadowapi-yhav.onrender.com`). Production smoke verification passed for `/health`, `/.well-known/oauth-protected-resource`, and `/mcp` `401` challenge discovery; hosted interoperability is verified in VS Code GitHub Copilot (Google OAuth, 14/14 tools discovered and exercised, persistence verified) and Google Antigravity (OAuth authentication, 14/14 tools discovered, project listing and detailed project retrieval tested), while Claude Desktop, Claude Code, and OpenAI Codex have configuration guides but remain unverified against the hosted endpoint.
 
 ---
 
@@ -74,10 +74,73 @@ Note: `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match the con
 
 ## Endpoints & OAuth Discovery
 
+- **Hosted Streamable HTTP endpoint**: `https://shadowapi-mcp.onrender.com/mcp`
 - `GET /health` — Unauthenticated liveness probe (`{ status: "ok", service: "shadowapi-mcp" }`).
 - `GET /.well-known/oauth-protected-resource` (and `OPTIONS` with public CORS) — RFC 9728 Protected Resource Metadata advertising `resource`, `authorization_servers`, the 9 supported `scopes_supported`, and `bearer_methods_supported: ["header"]`.
 - `ALL /mcp` — Stateless `StreamableHTTPServerTransport` endpoint protected by `requireBearerAuth` + `createMcpTokenVerifier`.
 - **CIMD & Consent**: `apps/api` uses Better Auth OAuth 2.1 with CIMD-first client discovery (`@better-auth/cimd`, `mcp-2026-07-28`), dynamic client registration disabled, and a frontend consent page (`FRONTEND_URL/consent`).
+
+---
+
+## Client Compatibility & Setup Guides
+
+- **VS Code GitHub Copilot — Configuration guide**: Configure ShadowAPI as a remote Streamable HTTP server in `.vscode/mcp.json` using OAuth 2.1 with PKCE and CIMD.
+- **Claude Desktop — Configuration guide**: Add `https://shadowapi-mcp.onrender.com/mcp` as a remote custom connector in Settings rather than a local `stdio` entry.
+- **Claude Code — Configuration guide**: Add ShadowAPI as an HTTP MCP server via the Claude Code CLI.
+- **OpenAI Codex — Configuration guide**: Configure ShadowAPI as a remote HTTP MCP server in `~/.codex/config.toml`.
+- **Google Antigravity — Configuration guide**: Configure ShadowAPI as a remote HTTP MCP server in `~/.gemini/config/mcp_config.json` using OAuth 2.1 with PKCE and CIMD. Successfully tested against the hosted endpoint with OAuth authentication, discovery of all 14 tools, listing projects, and retrieving detailed project information.
+
+### Configuration Examples
+
+```json
+// .vscode/mcp.json (VS Code GitHub Copilot)
+{
+  "servers": {
+    "shadowapi": {
+      "type": "http",
+      "url": "https://shadowapi-mcp.onrender.com/mcp"
+    }
+  }
+}
+```
+
+```bash
+# Claude Code CLI
+claude mcp add --transport http shadowapi https://shadowapi-mcp.onrender.com/mcp
+```
+
+```toml
+# ~/.codex/config.toml (OpenAI Codex)
+[mcp_servers.shadowapi]
+url = "https://shadowapi-mcp.onrender.com/mcp"
+```
+
+```json
+// ~/.gemini/config/mcp_config.json (Google Antigravity)
+{
+  "mcpServers": {
+    "shadowapi": {
+      "url": "https://shadowapi-mcp.onrender.com/mcp"
+    }
+  }
+}
+```
+
+### Unsupported Clients & Authentication Flows
+- **`stdio`-only clients**: Only stateless Streamable HTTP at `/mcp` is implemented.
+- **Static bearer tokens, PATs, or API keys**: `/mcp` rejects static tokens and requires OAuth 2.1 `at+jwt` tokens.
+- **Clients without CIMD support or interactive browser sign-in**: Dynamic Client Registration (DCR) is disabled, so clients that cannot use CIMD or complete browser `/sign-in` and `/consent` cannot authenticate.
+
+---
+
+## OAuth & Connection Troubleshooting
+
+- **`401 Unauthorized`**: Missing, malformed, or expired MCP access token (default lifetime `600s`), or wrong `aud`/`iss`. Ensure the client uses OAuth 2.1 + PKCE against the discovered authorization server (not a static PAT/API key) and re-authenticate if expired.
+- **`403 Forbidden` / `insufficient_scope`**: The MCP token is valid, but the required scope (e.g. `scenarios:write`) was not approved on `/consent`. Re-authorize and approve all requested scopes.
+- **`429 Too Many Requests`**: Rate limit exceeded (`120` req/min/IP or `300` req/min/user by default, or upstream REST API limits). Respect `retryAfterSeconds` / `Retry-After`.
+- **CIMD / DCR registration errors**: DCR is disabled; ensure the client supports CIMD (`mcp-2026-07-28`) and serves valid HTTPS metadata at its `client_id` URL.
+- **Browser `/sign-in`, `/consent`, or callback failures**: Complete sign-in and consent in the same browser session, and verify the client's redirect URI matches its CIMD metadata.
+- **Tool discovery (`initialize` / `tools/list`) failures**: Confirm the client uses Streamable HTTP (`POST /mcp`, not `stdio` or legacy SSE-only), and check `GET /health` and `GET /.well-known/oauth-protected-resource`.
 
 ---
 
@@ -135,4 +198,4 @@ Note: `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` must match the con
 - **Deployment & Verification**:
   - Deployed on Render (`https://shadowapi-mcp.onrender.com`) with `NODE_ENV=production` and `https://` OAuth/API endpoints (`https://shadowapi-yhav.onrender.com`).
   - Requires matching `MCP_SERVICE_CLIENT_ID` and `MCP_SERVICE_CLIENT_SECRET` (`>= 32` UTF-8 bytes) between `apps/api` and `apps/mcp`, and `AUTH_TOKEN_RATE_LIMIT_MAX` / `TOKEN_EXCHANGE_CLIENT_RATE_LIMIT_MAX` sized on `apps/api` for aggregate `apps/mcp` traffic.
-  - Live hosted browser-to-MCP client interoperability smoke tests remain pending production verification.
+  - Hosted interoperability is verified in VS Code GitHub Copilot (Google OAuth, 14/14 tools discovered and exercised, persistence verified) and Google Antigravity (OAuth authentication, 14/14 tools discovered, project listing and detailed project retrieval tested); Claude Desktop, Claude Code, and OpenAI Codex have configuration guides but remain unverified against the hosted endpoint.

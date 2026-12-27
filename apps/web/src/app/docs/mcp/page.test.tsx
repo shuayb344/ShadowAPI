@@ -5,10 +5,13 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { usePathname } from "next/navigation";
 
 import {
+  MCP_CLIENT_COMPATIBILITY,
   MCP_DOCS_GROUPS,
+  MCP_DOCS_LIMITS,
   MCP_DOCS_SECTIONS,
   MCP_SCOPES,
   MCP_TOOLS,
+  MCP_TROUBLESHOOTING_GUIDE,
 } from "../../../components/docs/mcp-docs-content";
 import { useSession } from "../../../lib/auth-client";
 import McpDocsPage, { metadata } from "./page";
@@ -105,9 +108,12 @@ describe("Public MCP Documentation Page (/docs/mcp)", () => {
     }
 
     // OAuth, PKCE, CIMD, RFC 8693, token lifetimes
-    expect(within(main).getByText(/600 seconds/i)).toBeDefined();
+    expect(within(main).getAllByText(/600 seconds/i).length).toBeGreaterThan(0);
     expect(within(main).getByText(/60-second/)).toBeDefined();
-    expect(within(main).getByText(/Dynamic Client Registration \(DCR\) is disabled/)).toBeDefined();
+    expect(
+      within(main).getAllByText(/Dynamic Client Registration \(DCR\) is disabled/)
+        .length,
+    ).toBeGreaterThan(0);
 
     // Pagination & rate limits
     expect(within(main).getByText(/default 25, max 100/)).toBeDefined();
@@ -118,21 +124,49 @@ describe("Public MCP Documentation Page (/docs/mcp)", () => {
     expect(within(main).getByText(/Strips responseBody from every returned summary item/i)).toBeDefined();
     expect(within(main).getAllByText(/confirm: true/).length).toBeGreaterThan(0);
 
-    // Deferred features & hosted client testing status
+    // Deferred features & hosted deployment
     expect(within(main).getByText(/No local stdio transport:/)).toBeDefined();
     expect(within(main).getByText(/No personal access tokens \(PATs\):/)).toBeDefined();
     expect(within(main).getAllByText(/deployed on Render/i).length).toBeGreaterThan(0);
-    expect(
-      within(main).getAllByText(/remains unverified until tested/i).length,
-    ).toBeGreaterThan(0);
     expect(
       within(main).getByText(/Missing required OAuth scope: scenarios:write/),
     ).toBeDefined();
 
     // Code examples & cross-link
     expect(
-      within(main).getByText(/curl -i https:\/\/<your-mcp-host>\/\.well-known\/oauth-protected-resource/),
+      within(main).getByText(
+        /curl -i https:\/\/shadowapi-mcp\.onrender\.com\/\.well-known\/oauth-protected-resource/,
+      ),
     ).toBeDefined();
+    expect(
+      within(main).getAllByText(MCP_DOCS_LIMITS.hostedMcpUrl).length,
+    ).toBeGreaterThan(0);
+
+    // Client support & configuration guides
+    const compatibilitySection = document.getElementById("compatibility")!;
+    expect(
+      within(compatibilitySection).getByText(/Client Support & Setup Guides/),
+    ).toBeDefined();
+    for (const entry of MCP_CLIENT_COMPATIBILITY) {
+      expect(
+        within(compatibilitySection).getByText(
+          `${entry.client} — ${entry.classification}:`,
+        ),
+      ).toBeDefined();
+    }
+
+    const discoverySection = document.getElementById("connection-discovery")!;
+    expect(
+      within(discoverySection).getByText(/Client Configuration Guides/),
+    ).toBeDefined();
+    expect(within(discoverySection).queryByText(/Unverified/)).toBeNull();
+
+    // Troubleshooting distinguishing 401, 403, and 429
+    const errorsSection = document.getElementById("errors-rate-limits")!;
+    for (const entry of MCP_TROUBLESHOOTING_GUIDE) {
+      expect(within(errorsSection).getByText(entry.issue)).toBeDefined();
+    }
+
     const productDocsLinks = within(main).getAllByRole("link", {
       name: /Product Documentation/i,
     });
