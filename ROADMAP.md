@@ -407,13 +407,12 @@ Tasks:
 **Outcome:** A publicly accessible deployment with documented constraints and presentation
 material.
 
-> **Progress: deployed; partial production verification passed.** Services are deployed (Next.js frontend on
-> Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon). Initial production smoke
-> verification and Google OAuth MCP acceptance in VS Code Copilot passed (14 tools discovered, 6 read-only tool
-> types executed across 10 calls; all 14 tools previously exercised via email/password). 8 remaining tools have not
-> yet been re-executed under Google authentication (7 write-capable tools and 1 read-only tool: `get_scenario`),
-> and web sign-in/mock round-trip smoke tests, backend hosting reassessment, and portfolio presentation materials
-> remain pending.
+> **Progress: deployed; Google OAuth MCP tool acceptance complete (2026-12-27).** Services are deployed
+> (Next.js frontend on Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon).
+> Initial production smoke verification and Google OAuth MCP acceptance in VS Code Copilot passed (14/14 tools
+> discovered, 14/14 tool types exercised under Google OAuth, and read-back persistence verified). Broader
+> production security testing, OAuth edge cases, failure-mode testing, web sign-in/mock round-trip smoke tests,
+> backend hosting reassessment, and portfolio presentation materials remain pending.
 
 Tasks:
 
