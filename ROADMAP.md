@@ -57,7 +57,7 @@ Tasks:
 > have been generated and successfully applied to `shadowapi_dev`.
 > Better Auth is mounted on Express ahead of body parsers (`apps/api/src/app.ts`). Continuous integration
 > workflow (`.github/workflows/ci.yml`) with `api`, `web`, `mcp`, and `e2e` jobs passed in GitHub Actions
-> run #23 on commit `67960c1` and subsequently passed all four jobs (`api`, `web`, `mcp`, `e2e`) on `main` commit `59d757a183abff703d7c6f0ec997ded811b18646` with ESLint 9, E2E lint/typecheck, job timeouts, SHA-pinned actions, migration drift check, `TEST_DATABASE_URL` guard, and `E2E_WEB_MODE=production`; `actionlint` validation remains outstanding. Phase 1 is partially complete.
+> run #23 on commit `67960c1` and subsequently passed all four jobs (`api`, `web`, `mcp`, `e2e`) on `main` commits `59d757a183abff703d7c6f0ec997ded811b18646` and `c7e5c02` with ESLint 9, E2E lint/typecheck, job timeouts, SHA-pinned actions, migration drift check, `TEST_DATABASE_URL` guard, and `E2E_WEB_MODE=production`; `actionlint` validation remains outstanding. Phase 1 is partially complete.
 
 Tasks:
 
@@ -72,12 +72,12 @@ Tasks:
   sole migration workflow. Docker Compose PostgreSQL with separate development and test databases
   is already configured (`34cd4ab`).
 - Establish validation, error handling, and test infrastructure.
-- Add CI (workflow authored in `.github/workflows/ci.yml` with parallel API and Web jobs, PostgreSQL 17 service container, migration step, typechecks, builds, and test suites; locally validated; remote execution on GitHub Actions unverified).
+- Add CI (workflow authored in `.github/workflows/ci.yml` with `api`, `web`, `mcp`, and `e2e` jobs, PostgreSQL 17 service container, migration step, typechecks, builds, and test suites; passing in GitHub Actions through `c7e5c02`).
 
 **Exit criteria**
 
-- [x] Frontend and backend build successfully in CI (GitHub Actions CI run #23 passed `api`, `web`, `mcp`, and `e2e` jobs on commit `67960c1`).
-- [x] Linting/formatting and type checking run in CI and pass (ESLint 9 configured across workspaces and E2E files; lint and typecheck verified locally on the current working tree; CI workflow updated but not yet run on that working tree).
+- [x] Frontend and backend build successfully in CI (GitHub Actions CI passed `api`, `web`, `mcp`, and `e2e` jobs on `67960c1`, `59d757a183abff703d7c6f0ec997ded811b18646`, and `c7e5c02`).
+- [x] Linting/formatting and type checking run in CI and pass (ESLint 9 configured across workspaces and E2E files; lint and typecheck pass locally and in GitHub Actions CI through `c7e5c02`).
 - [x] A migration runs against a local or disposable database (migrations 0000 and 0001 applied to `shadowapi_dev`).
 - [x] A separate local PostgreSQL test database is available for integration tests (`34cd4ab`).
 - [x] Health check endpoint responds.
@@ -102,7 +102,7 @@ ownership isolation.
 > integration tests covering ownership isolation and full cascading deletions. Backend account deletion cascade
 > (`DELETE /api/account`) is implemented and verified with 8 integration tests against PostgreSQL covering cascade
 > deletion across all 11 dependent tables, multi-user isolation, immediate session invalidation, and parameter immunity.
-> Google OAuth end-to-end flow and live browser-to-proxy-to-Express verification remain outstanding. Phase 2 is partially implemented pending live end-to-end verification.
+> Google OAuth end-to-end flow (MCP via VS Code Copilot & Antigravity; standalone web Google OAuth in Firefox) and local/CI E2E browser-to-proxy-to-Express verification (`auth-lifecycle.spec.ts`, `core-workflow.spec.ts`) have passed; Safari/ITP and broader OAuth edge-case checks remain pending. Phase 2 is complete for core workflows, with broader production edge-case checks pending in Phase 7.
 
 Tasks:
 
@@ -111,14 +111,17 @@ Tasks:
   foreign key complete via migrations 0000 and 0001).
 - Implement registration and sign-in (email/password registration, automatic sign-in, separate
   sign-in, frontend sign-up/sign-in pages, and protected dashboard complete; Google OAuth MCP flow
-  production-verified via VS Code Copilot, standalone web Google sign-in acceptance pending).
+  production-verified via VS Code Copilot and Antigravity; standalone web Google OAuth
+  production-verified in Firefox).
 - Implement backend session middleware (`requireAuth` complete and tested).
 - Validate the implemented `/api/auth/*` forwarding route and Better Auth with integration tests
   (Task 1B signed client-IP forwarding and Express authentication rate limiting implemented and
   verified locally in unit/integration tests; Google OAuth callback through `/api/auth/*`
-  production-verified during MCP sign-in, standalone web Google sign-in acceptance pending).
+  production-verified during MCP sign-in and standalone web Google sign-in in Firefox; signed
+  client-IP forwarding across Vercel → Render remains pending in Phase 7).
 - Integrate Google sign-in (configuration validation complete; Google OAuth MCP flow
-  production-verified via VS Code Copilot, standalone web Google sign-in acceptance pending).
+  production-verified via VS Code Copilot and Antigravity; standalone web Google OAuth
+  production-verified in Firefox).
 - Implement authorization and ownership checks (session middleware complete; project resource
   ownership checks complete and verified in integration tests).
 - Implement project management (create/list/view/rename/delete) (complete: backend POST, GET, GET /:id, PATCH, DELETE implemented and tested; frontend shell, `ProjectProvider`, dialogs, and dashboard empty state implemented and tested in `happy-dom` through `bedacc0`).
@@ -284,7 +287,7 @@ quotas are enforced; the built-in tester executes and displays mock requests.
 > bounded batching (500 records per batch, max 10 batches per run), transaction-level PostgreSQL advisory locks (`pg_try_advisory_xact_lock`),
 > graceful shutdown integration in `apps/api/src/shutdown.ts` (including pending history-write tracking and draining via `apps/api/src/history/history.tracker.ts` between HTTP server closure and database pool closure), and exact boundary enforcement.
 > Stage 1 execution infrastructure of the built-in request tester (`POST /api/test-mock`, `apps/web/src/lib/test-runner.ts`, and `apps/web/src/lib/api/test-mock.ts`) and **Task 2A security hardening** (committed in `8fc92e6`) are complete. **Task 2B (the Request Tester UI)** (`Sidebar.tsx`, `DashboardOverviewStats.tsx`, `RequestBuilder.tsx`, `ResponseInspector.tsx`, and `(app)/tester/page.tsx`) is implemented, locally verified, and committed in `0611690` on top of `8fc92e6` (445 passing frontend tests across 37 files, TypeScript typecheck, production build, and `git diff --check`; live multi-process integration remains unverified).
-> The endpoint detail page's read-only, paginated request-history view is implemented and locally verified (`apps/web/src/components/endpoints/RequestHistorySection.tsx`, committed in `c1b5dc9`). Dashboard Task 1 (Overview Statistics: `DashboardOverviewStats.tsx`, committed in `cdb5fbf`) and Dashboard Task 2 (Recent Projects + Endpoints Summary: `RecentProjectsPanel.tsx`, `DashboardEndpointsPanel.tsx`, committed in `2f938df`) are complete. The Recent Requests dashboard panel (Section 04) is implemented in `apps/web/src/components/dashboard/RecentRequestsPanel.tsx` with its data loader in `apps/web/src/app/(app)/dashboard/page.tsx`: it samples the six most recently created endpoints, fetches up to five history records per endpoint, and displays the six newest merged, deduplicated records, with loading, empty, error/retry, endpoint-unavailable, and project-switch states plus abort and stale-response protections (verified with 10 component tests and 29 dashboard page tests, 39 focused tests in total, the full frontend suite of 530 tests across 41 files, frontend TypeScript typecheck, and a production build; browser visual verification remains outstanding). API Keys UI, CORS UI, and frontend account deletion are implemented; all 10 Phase 4 exit criteria are complete, and nothing has been deployed.
+> The endpoint detail page's read-only, paginated request-history view is implemented and locally verified (`apps/web/src/components/endpoints/RequestHistorySection.tsx`, committed in `c1b5dc9`). Dashboard Task 1 (Overview Statistics: `DashboardOverviewStats.tsx`, committed in `cdb5fbf`) and Dashboard Task 2 (Recent Projects + Endpoints Summary: `RecentProjectsPanel.tsx`, `DashboardEndpointsPanel.tsx`, committed in `2f938df`) are complete. The Recent Requests dashboard panel (Section 04) is implemented in `apps/web/src/components/dashboard/RecentRequestsPanel.tsx` with its data loader in `apps/web/src/app/(app)/dashboard/page.tsx`: it samples the six most recently created endpoints, fetches up to five history records per endpoint, and displays the six newest merged, deduplicated records, with loading, empty, error/retry, endpoint-unavailable, and project-switch states plus abort and stale-response protections (verified with 10 component tests and 29 dashboard page tests, 39 focused tests in total, the full frontend suite of 530 tests across 41 files, frontend TypeScript typecheck, and a production build; browser visual verification remains outstanding). API Keys UI, CORS UI, and frontend account deletion are implemented; all 10 Phase 4 exit criteria are complete, services are deployed, and Stage 1A/1B failure-simulation acceptance passed in production on 2026-12-27 (`30,000 ms` delay boundary vs. host timeouts remains pending).
 
 Tasks:
 
@@ -296,7 +299,7 @@ Tasks:
 - Implement authenticated project monthly usage and quota retrieval endpoint (complete: implemented in `apps/api/src/quota/quota.service.ts` and `apps/api/src/projects/projects.router.ts` at `GET /api/projects/:projectId/usage`, verified with 49 integration tests; committed in `9fe0897`).
 - Implement Dashboard Overview Statistics (Task 1) (`Projects`, `Monthly Usage`, `Endpoints`, and `Quick Actions` in `DashboardOverviewStats.tsx` and `dashboard/page.tsx`) (complete: committed in `cdb5fbf`, verified with 10 dashboard tests, full frontend suite of 34 files / 412 tests, frontend typecheck, and production build).
 - Implement Dashboard Overview panels (Task 2) (`RecentProjectsPanel.tsx` for up to 5 recent projects with active-project inclusion, project switching, deterministic timestamp/ID sorting, and `"Date unavailable"` invalid-date fallback; `DashboardEndpointsPanel.tsx` for up to 6 active-project endpoints reusing existing APIs without additional requests, lifecycle-protected Public ID clipboard feedback, and Routes/Request History navigation) (complete: committed in `2f938df`, historical baseline: 34 passing test files, 419 passing frontend tests, TypeScript typecheck, production build, and `git diff --check`).
-- Implement the Recent Requests dashboard panel (Section 04) (`RecentRequestsPanel.tsx` plus the dashboard loader) (complete: samples the six most recently created endpoints, fetches up to five history records per endpoint, and displays the six newest merged, deduplicated records; loading, empty, error/retry, endpoint-unavailable, and project-switch states; abort and stale-response protections; verified with 10 component tests and 29 dashboard page tests [39 focused], the full frontend suite of 530 tests across 41 files, frontend TypeScript typecheck, and a production build; browser visual verification remains outstanding, and nothing is deployed).
+- Implement the Recent Requests dashboard panel (Section 04) (`RecentRequestsPanel.tsx` plus the dashboard loader) (complete: samples the six most recently created endpoints, fetches up to five history records per endpoint, and displays the six newest merged, deduplicated records; loading, empty, error/retry, endpoint-unavailable, and project-switch states; abort and stale-response protections; verified in `f12541b` with 10 component tests and 29 dashboard page tests [39 focused], 530 frontend tests across 41 files, frontend TypeScript typecheck, and production build; subsequently deployed and passing in CI).
 - Implement the built-in request tester:
   - **Stage 1 (Execution infrastructure):** Complete (`POST /api/test-mock`, `apps/web/src/lib/test-runner.ts`, and `apps/web/src/lib/api/test-mock.ts`).
   - **Task 2A (Security hardening):** Complete (committed in `8fc92e6`; `POST /api/test-mock` requires UUID `projectId` and `endpointId`, forwards session cookie to Express `GET /api/projects/:projectId/endpoints/:endpointId`, enforces Better Auth session + endpoint/project ownership, and executes `/mock` strictly with Express's authoritative `endpoint.publicId` without Express or schema changes; baseline: 426 passing frontend tests across 34 files).
@@ -352,7 +355,7 @@ Tasks:
 - Improve user-facing errors.
 - Document the API and configuration behavior.
 - Migration safety and recovery (Task 1J): a dedicated runner (`apps/api/src/db/migrate.ts`) uses one direct `pg` connection and a session advisory lock, fails fast when another process holds the lock, releases the lock on success and failure, and returns distinct exit codes. `db:generate` and `db:migrate` load the local root `.env`. The runbook is `MIGRATIONS.md`. (complete and committed locally; verified with 17 unit tests, 4 PostgreSQL integration tests, and 3 PostgreSQL recovery tests; no production migration or deployment).
-- Add/verify CI: Task 7 CI configuration authored (`.github/workflows/ci.yml`) with parallel `api` and `web` jobs, PostgreSQL 17 service container, Drizzle migrations, typecheck, production builds, and full test suites; locally validated (remote execution on GitHub Actions unverified).
+- Add/verify CI: Task 7 CI configuration authored (`.github/workflows/ci.yml`) with `api`, `web`, `mcp`, and `e2e` jobs, PostgreSQL 17 service container, Drizzle migrations, typecheck, production builds, and full test suites; passing in GitHub Actions through `c7e5c02`.
 
 **Exit criteria**
 
@@ -372,10 +375,10 @@ Tasks:
 **Outcome:** ShadowAPI can be used through an MCP-compatible client using a documented,
 authenticated MCP integration.
 
-> **Progress: implemented, locally verified, and deployed on Render.** The remote MCP service (`apps/mcp`) is
+> **Progress: implemented, locally/CI verified, deployed on Render, and production-verified with VS Code Copilot and Google Antigravity.** The remote MCP service (`apps/mcp`) is
 > designed, approved (`ADR-028`), implemented across C2.1–C2.2.5, verified with unit, HTTP
-> transport, and two-server PostgreSQL E2E tests, and deployed on Render. Live browser-to-MCP
-> interoperability testing remains pending production verification.
+> transport, and two-server PostgreSQL E2E tests, and deployed on Render (`https://shadowapi-mcp.onrender.com/mcp`).
+> In production on 2026-12-27, VS Code Copilot discovered and exercised 14/14 tools under Google OAuth with read-back persistence verified, and Google Antigravity discovered all 14 tools with project listing and detail retrieval verified; other documented clients (Claude Desktop, Claude Code, OpenAI Codex) and broader security/OAuth edge-case checks remain pending.
 
 Tasks:
 
@@ -407,13 +410,13 @@ Tasks:
 **Outcome:** A publicly accessible deployment with documented constraints and presentation
 material.
 
-> **Progress: deployed; Google OAuth MCP, standalone web Google OAuth, and Stage 1A/1B failure-simulation acceptance complete (2026-12-27).** Services are deployed
+> **Progress: deployed; Google OAuth MCP, standalone web Google OAuth, Stage 1A/1B failure-simulation acceptance, and portfolio presentation (`c7e5c02`) complete; remaining production checks pending.** Services are deployed
 > (Next.js frontend on Vercel, Express REST API on Render, MCP server on Render, and PostgreSQL on Neon).
 > Initial production smoke verification, Google OAuth MCP acceptance in VS Code Copilot (14/14 tools
-> discovered, 14/14 tool types exercised, read-back persistence verified), standalone web Google OAuth in Firefox,
-> and Stage 1A/1B failure-simulation acceptance (`502` `http_error`, `504` `timeout`, `connection_reset`, and `5,000 ms` `delayMs` via direct Render API and Web `/tester`) passed. Broader
+> discovered, 14/14 tool types exercised, read-back persistence verified), Google Antigravity MCP OAuth (all 14 tools discovered; project listing and detail retrieval verified), standalone web Google OAuth in Firefox,
+> Stage 1A/1B failure-simulation acceptance (`502` `http_error`, `504` `timeout`, `connection_reset`, and `5,000 ms` `delayMs` via direct Render API and Web `/tester`), and portfolio presentation (`c7e5c02`: `README.md` rewritten, four genuine screenshots under `docs/images/` with MCP screenshot redacted/reviewed and verified on GitHub, GitHub repository description/homepage/topics configured, CI passed all four jobs) are complete. Broader
 > production security testing, OAuth edge cases, `30,000 ms` delay boundary, signed client-IP forwarding across Vercel → Render, API-key/CORS production probes,
-> backend hosting reassessment, temporary test-project cleanup, and portfolio presentation materials remain pending.
+> backend hosting reassessment, and temporary test-project cleanup remain pending.
 
 Tasks:
 
@@ -421,9 +424,9 @@ Tasks:
 - Configure secrets and environment variables safely. *(Done on hosting platforms; dashboard values not verified by repository.)*
 - Reassess backend hosting and free-tier limits before the public launch (no keep-alive
   infrastructure added).
-- Run production smoke tests.
-- Document known limitations and deployment constraints.
-- Prepare screenshots, a demo, and an engineering explanation.
+- Run production smoke tests. *(Core smoke checks, Firefox Google OAuth, Stage 1A/1B failure simulation, VS Code Copilot MCP, and Antigravity MCP passed; broader security/edge-case, `30,000 ms` delay boundary, signed client-IP forwarding, and API-key/CORS probes remain pending.)*
+- Document known limitations and deployment constraints. *(Done — `README.md`, `DECISIONS.md`, `PROJECT_STATUS.md`.)*
+- Prepare screenshots, a demo, and an engineering explanation. *(Done for portfolio presentation in `c7e5c02`: `README.md` rewritten, four genuine screenshots added under `docs/images/` with MCP screenshot redacted/reviewed and verified on GitHub, and GitHub repository description/homepage/topics configured.)*
 
 **Exit criteria**
 
@@ -432,7 +435,7 @@ Tasks:
 - [ ] Backend hosting reassessed against the documented free-tier limitations.
 - [x] Production smoke tests pass for sign-in and a mock request round trip (standalone web Google OAuth verified in Firefox; Stage 1A/1B mock round trips verified via direct Render API and Web `/tester`).
 - [x] Known limitations (cold starts, history best-effort, free-tier caps) are documented.
-- [ ] Portfolio material (screenshots, demo, explanation) is prepared.
+- [x] Portfolio material (screenshots, README engineering explanation, and repository metadata) is prepared (`c7e5c02`: `README.md`, four screenshots in `docs/images/`, GitHub description/homepage/topics configured; no separate video demo claimed).
 
 ## Phase 8 — Public landing page experience
 

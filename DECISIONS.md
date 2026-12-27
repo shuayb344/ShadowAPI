@@ -182,10 +182,14 @@ deployment (Phase 7).
     verify email/password registration, automatic sign-in, separate sign-in, session verification,
     protected endpoint access, and sign-out invalidation against PostgreSQL.
   - **Management API proxy — implemented and verified.** `apps/web/src/app/api/projects/[[...path]]/route.ts` and `apps/web/src/lib/management-proxy.ts` forward management requests same-origin to Express; verified in unit tests and real-browser Playwright E2E (`e2e/core-workflow.spec.ts`).
-  - **Google OAuth — conditionally configured, not verified end-to-end.** The backend factory
-    registers the Google social provider if credentials are present, but credentials, callback,
-    and live OAuth flow are unverified.
-  - **End-to-end multi-process browser validation — locally verified (`e2e/auth-lifecycle.spec.ts`, `e2e/core-workflow.spec.ts`).** Hosted deployment remains unverified and nothing is deployed.
+  - **Google OAuth — verified in production.** The backend factory registers
+    the Google social provider; MCP OAuth is production-verified in
+    VS Code Copilot (14/14 tools exercised) and Google Antigravity
+    (14 tools discovered, project listing and detail retrieval verified).
+    Standalone web Google OAuth is production-verified in Firefox
+    (`/sign-in` → `/api/auth/callback/google` → `/dashboard`, with session
+    persistence after refresh).
+  - **End-to-end multi-process browser validation — locally and CI verified (`6/6` Playwright specs).** Hosted deployment is live on Vercel, Render, and Neon with standalone web Google OAuth (Firefox) and Stage 1A/1B mock round trips verified.
 - **Requirements (pending unless marked implemented):**
   - **Base URL:** set to the frontend's public origin so the OAuth callback URL is correct.
   - **Trusted origins:** include the frontend origin (and the Express public origin for mock
@@ -205,7 +209,7 @@ deployment (Phase 7).
 - **Consequences / open questions:** Self-hosting Better Auth inside Express is accepted in
   ADR-016, and the proxy architecture is accepted. The forwarding route, frontend client and pages,
   Express mounting, session middleware, management proxy, and database integration tests are implemented.
-  Live local end-to-end browser testing through the proxy is verified (`auth-lifecycle.spec.ts` and `core-workflow.spec.ts`), while hosted Google OAuth callback and production deployment verification remain to be completed.
+  Live local and CI end-to-end browser testing through the proxy is verified (`6/6` Playwright specs), and hosted Google OAuth callback is verified in production (Firefox + MCP); Safari/ITP, signed client-IP forwarding across Vercel → Render, and broader OAuth edge-case checks remain pending.
 
 ## ADR-005 — Named scenarios selected via a URL query parameter
 
@@ -301,7 +305,7 @@ deployment (Phase 7).
 - **Consequences / open questions:** Use free hosting during development and reassess backend
   hosting before the public portfolio launch. Do not add keep-alive infrastructure and do not
   switch providers silently. Confirm connection pooling and env-var configuration before
-  deployment. Re-check vendor limits before launch. No deployment is configured or verified yet.
+  deployment. Re-check vendor limits before launch. Services are deployed on Vercel, Render, and Neon (`/health` and `/ready` verified); backend hosting reassessment before final public launch remains open.
 - **Documented free-tier limitations:**
   - **Render Free** may introduce substantial cold-start latency (~1 minute after 15 minutes
     idle).
@@ -1339,7 +1343,7 @@ deployment (Phase 7).
 
 ## ADR-028 — Remote MCP service, OAuth 2.1 + RFC 8693 token exchange, and REST-only tool boundary
 
-- **Status:** Accepted (implemented and locally verified through C2.2.4; hosted deployment and live browser-to-MCP client smoke testing pending Phase 7)
+- **Status:** Accepted (implemented, locally/CI verified, deployed on Render, and production-verified in VS Code Copilot [14/14 tools discovered and exercised, persistence verified] and Google Antigravity [14 tools discovered; project listing and detail retrieval verified]; other MCP clients and broader security/OAuth edge cases pending)
 - **Context:** Phase 6 requires exposing ShadowAPI's management capabilities to MCP-compatible clients without bypassing Better Auth, scope authorization, or project ownership checks, and without allowing `apps/mcp` to access PostgreSQL or Drizzle directly.
 - **Decision:**
   - **Separate service & stateless transport:** `apps/mcp` runs as a dedicated Express service (`@shadowapi/mcp`, default port `3002`) serving `POST /mcp` over stateless `StreamableHTTPServerTransport` (`sessionIdGenerator: undefined`), plus `GET /health` and `GET /.well-known/oauth-protected-resource` (RFC 9728). Local `stdio` transport and PAT authentication remain deferred.
@@ -1357,13 +1361,13 @@ deployment (Phase 7).
     - Because MCP `ToolAnnotations` are advisory hints and `elicitInput` is incompatible with stateless `StreamableHTTPServerTransport`, sensitive mutations (`update_endpoint` with `isEnabled: false`, `update_route` with `isEnabled: false`, and all `update_scenario` calls) require an explicit `confirm: true` input parameter (stripped before API `PATCH`), validated prior to token exchange.
   - **Security & production readiness:** All URLs and `MCP_SERVICE_CLIENT_ID`/`MCP_SERVICE_CLIENT_SECRET` (`>= 32` UTF-8 bytes, `https://` URLs) are mandatory in `NODE_ENV=production`. HTTP `fetch` calls use `redirect: "error"` and bounded timeouts, `X-Request-Id` is validated, and credentials/tokens/raw bodies are redacted from errors and logs.
 - **Reasoning / trade-offs:** Separating `apps/mcp` behind RFC 8693 token exchange keeps user identity, consent verification, scope enforcement, and resource ownership strictly inside `apps/api` with a 60-second blast radius on delegated tokens, at the cost of one token-exchange hop per tool call.
-- **Consequences:** `apps/mcp` can be deployed independently of `apps/api` without database credentials. Hosted deployment and live browser-to-MCP client smoke testing remain Phase 7 work.
+- **Consequences:** `apps/mcp` can be deployed independently of `apps/api` without database credentials. Deployed on Render (`https://shadowapi-mcp.onrender.com/mcp`) and production-verified with VS Code Copilot and Google Antigravity; other MCP clients and broader security/OAuth edge cases remain pending.
 
 ---
 
 ## ADR-029 — Neon PostgreSQL direct connection strategy for initial single-instance deployment
 
-- **Status:** Accepted (strategy approved for initial single-instance Render API deployment; Neon provisioning and staging verification pending)
+- **Status:** Accepted (deployed on Render + Neon with `/ready` verified; Neon cold-start and pooled-runtime scaling reassessment remains open)
 - **Context:** ShadowAPI uses `DATABASE_URL` for both the `apps/api` runtime `pg.Pool` (`apps/api/src/db/client.ts`) and the `db:migrate` CLI runner (`apps/api/src/db/migrate.ts`). Neon provides both a direct PostgreSQL endpoint and a PgBouncer transaction-mode pooled endpoint (`-pooler`).
 - **Decision:** Use Neon's **direct** PostgreSQL connection endpoint for both API runtime and database migrations during the initial single-instance production deployment (Strategy A).
   - **Configuration:**
@@ -1408,7 +1412,7 @@ deployment (Phase 7).
 | 001 | Modular monolith | Accepted |
 | 002 | Single Express app (management + mock serving) | Accepted (in principle) |
 | 003 | PostgreSQL + Drizzle ORM | Accepted — one PostgreSQL database, Drizzle Kit migrations, Drizzle ORM query layer, pooled TCP `pg` runtime architecture, and locked `db:migrate` runner accepted |
-| 004 | Same-origin proxy auth boundary + Better Auth | Accepted — auth forwarding route, Better Auth Express mounting, session middleware, API integration tests, management API proxy (`37d297f`), and frontend sign-up/sign-in/dashboard implemented; Google OAuth MCP flow production-verified in VS Code Copilot; standalone web Google OAuth production-verified in Firefox (`59d757a`) |
+| 004 | Same-origin proxy auth boundary + Better Auth | Accepted — auth forwarding route, Better Auth Express mounting, session middleware, API integration tests, management API proxy (`37d297f`), and frontend sign-up/sign-in/dashboard implemented; Google OAuth MCP flow production-verified in VS Code Copilot & Antigravity; standalone web Google OAuth production-verified in Firefox |
 | 005 | URL-based named scenarios | Accepted (superseded and generalized by ADR-018) |
 | 006 | Stable routing identifiers | Superseded by ADR-019 (endpoints.public_id routing; projects.id is internal) |
 | 007 | Best-effort async history, no queue | Accepted — best-effort asynchronous request history recording, authenticated history retrieval endpoint, seven-day retention cleanup, endpoint history UI (with filters), and Request Tester UI implemented and verified |
@@ -1420,7 +1424,7 @@ deployment (Phase 7).
 | 013 | Resource limits and quotas | Accepted for revised limits (1 MiB payloads, 8 MiB transport parser, 30s delay, 20 scenarios per route, 20 conditions, condition and header size limits, 7-day retention) |
 | 014 | Initial hard-deletion semantics | Accepted (cascading deletes across endpoints, routes, scenarios, API keys, history, and usage) |
 | 015 | Approved initial data-model decisions | Accepted (hierarchy: projects → endpoints → routes → scenarios → scenario_conditions; updated by ADR-018–021) |
-| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, project CRUD, management API proxy (`37d297f`), and full account deletion cascade (`DELETE /api/account`) implemented; Google OAuth MCP flow production-verified in VS Code Copilot; standalone web Google OAuth production-verified in Firefox (`59d757a`) |
+| 016 | Self-hosted Better Auth persistence in one PostgreSQL database | Accepted for architecture — auth foundation, schema, migration steps 1 & 2, Express mounting, session middleware, email/password flows, project CRUD, management API proxy (`37d297f`), and full account deletion cascade (`DELETE /api/account`) implemented; Google OAuth MCP flow production-verified in VS Code Copilot & Antigravity; standalone web Google OAuth production-verified in Firefox |
 | 017 | Node.js >= 22.9 runtime baseline (built-in `.env` loading) | Accepted (tooling constraint) |
 | 018 | Scenario selection, conditional rules, priority evaluation, and comparison semantics | Accepted (maximum 20 scenarios per route, AND logic, priority 1–1000, default fallback; scenario CRUD, pure evaluator, and mock integration implemented and verified) |
 | 019 | Endpoint routing, path normalization, segment-by-segment decoding, and HTTP method handling | Accepted — endpoint CRUD, route path normalization, route CRUD, and public mock routing with HEAD/GET fallback implemented and verified |
@@ -1432,6 +1436,6 @@ deployment (Phase 7).
 | 025 | Production environment validation | Accepted — implemented and locally verified; deployment unverified |
 | 026 | Structured logging, request IDs, and redaction | Accepted — implemented and locally verified; deployment unverified |
 | 027 | HTTP timeouts, management rate limiting, pagination, creation caps, and database timeout classification | Accepted — implemented and locally verified; deployment unverified |
-| 028 | Remote MCP service, OAuth 2.1 + RFC 8693 token exchange, and REST-only tool boundary | Accepted — implemented and locally verified through C2.2.4; deployed on Render and production-verified in VS Code Copilot with Google OAuth on 2026-12-27 (14/14 tools discovered, 14/14 tool types exercised, read-back persistence verified; broader security, OAuth edge-case, and failure-mode testing pending) |
-| 029 | Neon PostgreSQL direct connection strategy for initial single-instance deployment | Accepted — Strategy A approved for initial single-instance deployment; Neon provisioning and staging verification pending |
+| 028 | Remote MCP service, OAuth 2.1 + RFC 8693 token exchange, and REST-only tool boundary | Accepted — implemented and locally/CI verified; deployed on Render and production-verified in VS Code Copilot (14/14 tools discovered and exercised, persistence verified) and Google Antigravity (14 tools discovered; project listing and detail retrieval verified); other MCP clients, broader security, and OAuth edge-case testing pending |
+| 029 | Neon PostgreSQL direct connection strategy for initial single-instance deployment | Accepted — Strategy A deployed on Render + Neon (`/ready` verified); Neon cold-start and pooled-runtime scaling reassessment open |
 | 030 | Frontend refinement UI patterns and responsive row actions | Accepted — `OverflowMenu` (transparent borderless trigger), `PublicHeader` mobile `<dialog>` `pointer-events-auto` + scroll lock, mobile action consolidation, `surface-hover-subtle`, and 36px `PasswordField` touch target implemented (`fdd514d`..`415b7fd`, `03edaca`..`a9ad9e0`); physical-device verification pending |
