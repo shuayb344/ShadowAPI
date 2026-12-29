@@ -322,4 +322,5 @@ A mismatch fails closed: the API rejects signed authentication requests. Never r
 
 ## License
 
-Not yet specified.
+ShadowAPI is licensed under the MIT License.
+See the [LICENSE](./LICENSE) file for details.
